@@ -3,7 +3,7 @@
 Sistem monitoring untuk prototype distribusi daya dan backup power DC 12 V (mirip UPS mini). ESP32 membaca tegangan dan arus PLN (adaptor) dan baterai, memindahkan beban ke baterai saat PLN padam (ATS), lalu mengirim data lewat MQTT. Data disimpan di Google Spreadsheet dan ditampilkan di dashboard web yang bisa diekspor ke CSV.
 
 Semua bagian bisa dijalankan tanpa hardware memakai simulator.
- 
+  
 ## Arsitektur
 
 ```
