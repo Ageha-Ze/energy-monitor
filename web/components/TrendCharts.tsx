@@ -69,7 +69,7 @@ const CHARTS: ChartDef[] = [
 function ChartTooltip({ active, payload, label, def }: TooltipContentProps<number, string> & { def: ChartDef }) {
   if (!active || !payload || payload.length === 0 || typeof label !== 'number') return null;
   return (
-    <div className="rounded-md border border-line bg-panel px-3 py-2 text-sm shadow-lg">
+    <div className="border border-line bg-panel px-3 py-2 text-sm shadow-md">
       <div className="num mb-1 text-xs text-muted">{formatDateTime(label)}</div>
       {def.series.map((s) => {
         const item = payload.find((p) => p.dataKey === s.key);
@@ -93,7 +93,7 @@ function ChartTooltip({ active, payload, label, def }: TooltipContentProps<numbe
 function OneChart({ def, points, from, to }: { def: ChartDef; points: ChartPoint[]; from: number; to: number }) {
   const fmt = axisFormatterFor(to - from);
   return (
-    <div className="flex flex-col gap-2 rounded-md bg-panel-2 p-3 ring-1 ring-line">
+    <div className="flex flex-col gap-2 border border-line bg-canvas p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">
           {def.title} <span className="font-normal text-muted">({def.unit})</span>

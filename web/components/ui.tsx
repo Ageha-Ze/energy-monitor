@@ -1,11 +1,13 @@
 import type { ReactNode } from 'react';
+import type { Tone } from '@/lib/diagram';
 
+/** Square-cornered HMI panel with a thin title strip. */
 export function Panel({
   title,
   right,
   children,
   className = '',
-  bodyClassName = 'p-4',
+  bodyClassName = 'p-3',
   id,
 }: {
   title: string;
@@ -17,12 +19,9 @@ export function Panel({
 }) {
   const headingId = id ? `${id}-title` : undefined;
   return (
-    <section
-      aria-labelledby={headingId}
-      className={`flex flex-col rounded-lg border border-line bg-panel shadow-sm ${className}`}
-    >
-      <header className="flex min-h-11 flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2">
-        <h2 id={headingId} className="text-[13px] font-semibold uppercase tracking-[0.14em] text-muted">
+    <section aria-labelledby={headingId} className={`flex min-w-0 flex-col border border-line bg-panel ${className}`}>
+      <header className="flex min-h-9 flex-wrap items-center justify-between gap-2 border-b border-line bg-panel-2 px-3 py-1.5">
+        <h2 id={headingId} className="text-xs font-bold uppercase tracking-[0.12em] text-muted">
           {title}
         </h2>
         {right}
@@ -32,27 +31,27 @@ export function Panel({
   );
 }
 
-/** Big readout: value and unit, readable from across the room. */
-export function Readout({
-  value,
-  unit,
-  size = 'lg',
-  tone,
-}: {
-  value: string;
-  unit?: string;
-  size?: 'xl' | 'lg' | 'md';
-  tone?: string;
-}) {
-  const cls =
-    size === 'xl' ? 'text-5xl sm:text-6xl' : size === 'lg' ? 'text-4xl sm:text-[2.75rem]' : 'text-2xl sm:text-3xl';
-  return (
-    <span className={`num inline-flex items-baseline gap-1.5 font-semibold leading-none ${cls} ${tone ?? 'text-ink'}`}>
-      {value}
-      {unit ? <span className="text-base font-medium text-muted sm:text-lg">{unit}</span> : null}
-    </span>
-  );
-}
+export const TONE_DOT: Record<Tone, string> = {
+  ok: 'bg-ok text-ok',
+  warn: 'bg-warn text-warn',
+  crit: 'bg-crit text-crit',
+  idle: 'bg-idle text-idle',
+};
+
+/** Solid colored status cell (white text), like an HMI status table. */
+export const TONE_CELL: Record<Tone, string> = {
+  ok: 'bg-cell-ok text-white',
+  warn: 'bg-cell-warn text-white',
+  crit: 'bg-cell-crit text-white',
+  idle: 'bg-cell-idle text-white',
+};
+
+export const TONE_TEXT: Record<Tone, string> = {
+  ok: 'text-ok',
+  warn: 'text-warn',
+  crit: 'text-crit',
+  idle: 'text-muted',
+};
 
 export function Led({ tone, pulse = false, label }: { tone: string; pulse?: boolean; label?: string }) {
   return (
@@ -60,16 +59,43 @@ export function Led({ tone, pulse = false, label }: { tone: string; pulse?: bool
       role={label ? 'img' : undefined}
       aria-label={label}
       aria-hidden={label ? undefined : true}
-      className={`inline-block h-3 w-3 shrink-0 rounded-full ${tone} ${pulse ? 'led-pulse' : ''}`}
-      style={{ boxShadow: '0 0 0 3px color-mix(in srgb, currentColor 18%, transparent)' }}
+      className={`inline-block h-2.5 w-2.5 shrink-0 rounded-full ${tone} ${pulse ? 'led-pulse' : ''}`}
+      style={{ boxShadow: '0 0 0 3px color-mix(in srgb, currentColor 20%, transparent)' }}
     />
   );
 }
 
-export function Tag({ children, tone }: { children: ReactNode; tone: string }) {
+export function Cell({ tone, children, className = '' }: { tone: Tone; children: ReactNode; className?: string }) {
+  return <span className={`inline-flex min-w-24 items-center justify-center px-2 py-1 text-xs font-bold uppercase tracking-wide ${TONE_CELL[tone]} ${className}`}>{children}</span>;
+}
+
+/** Segmented control used for range presets and filters. */
+export function Segmented<K extends string>({
+  options,
+  value,
+  onChange,
+  label,
+}: {
+  options: ReadonlyArray<{ key: K; label: string }>;
+  value: K;
+  onChange: (k: K) => void;
+  label: string;
+}) {
   return (
-    <span className={`inline-flex items-center rounded border px-2 py-0.5 text-xs font-semibold uppercase tracking-wider ${tone}`}>
-      {children}
-    </span>
+    <div role="group" aria-label={label} className="flex flex-wrap border border-line">
+      {options.map((o) => (
+        <button
+          key={o.key}
+          type="button"
+          aria-pressed={value === o.key}
+          onClick={() => onChange(o.key)}
+          className={`h-8 border-r border-line px-3 text-sm font-semibold last:border-r-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${
+            value === o.key ? 'bg-head-cell text-white' : 'bg-panel text-muted hover:bg-panel-2 hover:text-ink'
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
   );
 }

@@ -13,6 +13,21 @@ npm test && npm run lint && npm run typecheck
 
 Bila `NEXT_PUBLIC_TOPIC_PREFIX` kosong, live memakai generator demo. Bila `APPS_SCRIPT_URL` atau `APPS_SCRIPT_TOKEN` kosong, riwayat dan CSV memakai data demo.
 
+## Halaman
+
+Menu sidebar (bisa diciutkan, menjadi laci di layar kecil):
+
+| Rute | Menu | Isi |
+|---|---|---|
+| `/` | Sistem Daya | diagram satu garis, status sistem, pengukuran, kejadian terakhir |
+| `/tren` | Tren | grafik dengan pilihan rentang dan tombol CSV |
+| `/kejadian` | Log Kejadian | tabel kejadian dengan saringan |
+| `/alarm` | Alarm | alarm aktif dan riwayat alarm dari log kejadian |
+| `/ekspor` | Ekspor CSV | rentang preset atau atur sendiri (WIB) dan resolusi |
+| `/diagnostik` | Diagnostik | statistik koneksi dan status sistem |
+
+Koneksi MQTT dibuka sekali di `components/LiveProvider.tsx` (root layout) sehingga tetap tersambung saat pindah halaman.
+
 ## Variabel lingkungan
 
 | Nama | Sisi | Keterangan |

@@ -5,7 +5,7 @@ import type { LiveStats } from '@/lib/live';
 
 function Row({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-baseline justify-between gap-3 py-1.5">
+    <div className="flex items-baseline justify-between gap-3 px-2 py-1.5 odd:bg-panel-2">
       <dt className="text-sm text-muted">{label}</dt>
       <dd className="num truncate text-right text-sm font-medium">{value}</dd>
     </div>
@@ -37,7 +37,7 @@ export function Diagnostics({
   historySource: DataSource | null;
 }) {
   return (
-    <dl className="divide-y divide-line">
+    <dl className="border border-line">
       <Row label="Sumber live" value={demo ? 'Generator demo' : brokerHost(mqttUrl)} />
       <Row label="Sumber riwayat" value={historySource === null ? '-' : historySource === 'demo' ? 'Data demo' : 'Apps Script'} />
       <Row label="Status retained" value={status === null ? '-' : status.state === 'online' ? 'online' : 'offline (LWT)'} />

@@ -24,7 +24,7 @@ export function ThemeToggle() {
     <button
       type="button"
       onClick={toggle}
-      className="inline-flex h-10 items-center gap-2 rounded-md border border-line bg-panel px-3 text-sm font-semibold text-ink hover:bg-panel-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-util"
+      className="inline-flex h-9 w-9 items-center justify-center rounded-sm border border-line bg-panel text-ink hover:bg-panel-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       aria-label={dark ? 'Ganti ke mode terang' : 'Ganti ke mode gelap'}
       title={dark ? 'Mode terang' : 'Mode gelap'}
     >
@@ -38,7 +38,6 @@ export function ThemeToggle() {
           <path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z" />
         )}
       </svg>
-      <span className="hidden sm:inline">{dark ? 'Terang' : 'Gelap'}</span>
     </button>
   );
 }

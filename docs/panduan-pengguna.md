@@ -2,13 +2,11 @@
 
 Dashboard menampilkan kondisi sistem backup power secara langsung, menyimpan riwayat di Google Spreadsheet, dan bisa mengekspor data ke CSV. Dashboard hanya untuk melihat: tidak ada tombol yang mengendalikan perangkat. Semua waktu ditampilkan dalam WIB.
 
-## Bagian halaman
+## Tata letak
 
-### Header
+Di kiri ada sidebar menu (bisa diciutkan; di HP menjadi laci yang dibuka dengan tombol menu). Di atas ada header berisi nama halaman, nama perangkat, status koneksi, jam WIB, dan tombol tema terang atau gelap. Koneksi data live tetap tersambung saat berpindah halaman.
 
-Nama perangkat, status koneksi, jam, dan tombol tema terang atau gelap.
-
-| Status | Arti |
+| Status koneksi | Arti |
 |---|---|
 | Online | Perangkat tersambung dan data baru terus masuk |
 | Menunggu data | Dashboard sudah tersambung ke broker, data pertama belum datang |
@@ -18,45 +16,47 @@ Nama perangkat, status koneksi, jam, dan tombol tema terang atau gelap.
 
 Bila dashboard belum dikonfigurasi, muncul keterangan Mode demo: data yang tampil hanya contoh, bukan dari perangkat.
 
-### Banner alarm
-
-Muncul di bagian atas bila ada kondisi yang perlu perhatian:
+Banner alarm muncul di bagian atas bila ada kondisi yang perlu perhatian:
 
 - PLN padam: beban sedang dicatu baterai.
 - Baterai lemah: SOC rendah atau tegangan di bawah 11,5 V saat mengosongkan.
 - Baterai kritis: tegangan di bawah 11,0 V. Segera kembalikan PLN atau kurangi beban, karena sistem tidak memutus beban otomatis.
+
 Bila data tidak terbaru, banner memberi tanda bahwa angka yang tampil adalah data terakhir yang diterima.
 
-### Kartu ringkasan
+## Menu
 
-Sumber yang aktif (PLN atau baterai), daya beban, SOC baterai, energi yang masih bisa dipakai, dan perkiraan waktu bertahan bila mencatu dari baterai. Perkiraan waktu dihitung dari beban saat ini dan hanya perkiraan.
+### Sistem Daya
 
-### Diagram aliran daya
+Halaman utama.
 
-Gambar jalur PLN, baterai, relay, dan beban. Jalur yang sedang mengalirkan daya menyala dengan garis bergerak sesuai arah arus. Saat PLN aktif dan baterai mengisi, garis bergerak ke arah baterai. Saat PLN padam, jalur baterai ke beban yang menyala. Jalur yang tidak aktif berwarna abu-abu.
+- Diagram satu garis: PLN (adaptor), sensor, relay ATS CH1 dan CH2, bus beban, beban, serta baterai dengan charger. Saklar relay digambar tertutup atau terbuka sesuai sumber yang aktif. Garis punya tiga gaya: aliran (garis putus-putus bergerak sesuai arah arus, termasuk ke baterai saat mengisi), bertegangan (jalur bertegangan tetapi tidak mengalirkan daya), dan mati (abu-abu). Angka kecil di samping peralatan menunjukkan tegangan, arus, daya, SOC, energi, dan perkiraan waktu bertahan. Di layar kecil, diagram bisa digeser ke samping.
+- Status sistem: sumber aktif, kondisi PLN, kondisi baterai (mengisi, mengosongkan, lemah, kritis), dan koneksi perangkat, dengan warna hijau, kuning, atau merah.
+- Pengukuran: tegangan, arus, dan daya PLN dan baterai, daya beban, SOC, energi tersisa, dan perkiraan waktu bertahan. Arus baterai positif berarti mengisi, negatif berarti mengosongkan. Perkiraan waktu dihitung dari beban saat ini dan hanya perkiraan.
+- Kejadian terakhir: beberapa kejadian terbaru.
 
-### Panel sumber
+### Tren
 
-Tegangan, arus, dan daya untuk PLN (adaptor) dan baterai. Arus baterai positif berarti mengisi, negatif berarti mengosongkan.
+Grafik tegangan, arus, daya, dan SOC dalam rentang 15 menit, 1 jam, 6 jam, 24 jam, atau 7 hari. Rentang pendek memakai data mentah tiap 2 detik; rentang panjang memakai rata-rata per menit atau lebih. Grafik menggabungkan riwayat dari Spreadsheet dan data live. Tombol ekspor untuk rentang yang sedang tampil juga ada di sini.
 
-### Grafik tren
+### Log Kejadian
 
-Tegangan, arus, dan daya dalam rentang waktu yang dipilih: 15 menit, 1 jam, 6 jam, 24 jam, atau 7 hari. Rentang pendek memakai data mentah tiap 2 detik; rentang panjang memakai rata-rata per menit atau lebih. Grafik menggabungkan riwayat dari Spreadsheet dan data live.
+Tabel kejadian dengan waktu dan tingkat kepentingannya, misalnya PLN padam, ATS pindah ke baterai, PLN pulih, baterai lemah, perangkat menyala ulang.
+
+### Alarm
+
+Alarm yang sedang aktif dan riwayat alarm (kapan muncul dan kapan hilang), diambil dari log kejadian.
 
 ### Ekspor CSV
 
-Di panel grafik ada dua tombol:
+Pilih rentang waktu sendiri (dalam WIB) lalu unduh:
 
-- CSV pembacaan: tegangan, arus, daya, SOC, dan alarm untuk rentang waktu yang sedang dipilih.
-- CSV kejadian: daftar kejadian (PLN padam, pindah sumber, baterai lemah, dan lain-lain).
+- CSV pembacaan: tegangan, arus, daya, SOC, dan alarm. Resolusi bisa dipilih.
+- CSV kejadian: daftar kejadian.
 
 File bisa dibuka di Excel atau Google Sheets. Kolom waktu tersedia dalam UTC dan WIB.
 
-### Log kejadian
-
-Daftar kejadian terbaru dengan waktu dan tingkat kepentingannya, misalnya PLN padam, ATS pindah ke baterai, PLN pulih, baterai lemah, perangkat menyala ulang.
-
-### Diagnostik koneksi
+### Diagnostik
 
 Untuk pemeriksaan teknis: alamat broker, jumlah pesan yang diterima, pesan yang dibuang (misalnya dari perangkat lain atau dengan waktu tidak wajar), versi firmware, kekuatan sinyal WiFi, dan sumber riwayat.
 
