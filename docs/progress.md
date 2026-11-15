@@ -46,3 +46,10 @@ Celah kontrak terkumpul untuk revisi v1.0.1 (klarifikasi):
 - Diperbaiki dan diverifikasi ulang orkestrator: firmware T-03, S-01 sampai S-05 (`run-tests.mjs` PASS, 62.149 cek); bridge T-01, S-09, TLS 8883 (44 tes); simulator T-03 skenario `chatter`, S-05 (39 tes); apps-script T-02, R-01 (38 tes, integrasi 5x stabil); web T-01, R-10 (69 tes, lint, typecheck).
 - Ditunda (dicatat sebagai keterbatasan): T-04, S-06, S-07, S-08, sebagian besar R.
 - Belum: kompilasi ESP32 (disk C: penuh), review ulang QA untuk temuan tinggi, Fase 5 (README root, `docs/needs-device-testing.md`), Wokwi.
+
+## Fase 5, dokumentasi (2026-11-15)
+- `README.md` root: arsitektur, mulai cepat lokal, setup dari nol (Sheet dan Apps Script, bridge, Vercel, firmware), pin map, tes, keamanan dan keterbatasan.
+- `docs/needs-device-testing.md`: checklist uji perangkat bertahap (A sampai F), rincian di `firmware/NEEDS_DEVICE_TESTING.md`.
+- `docs/panduan-pengguna.md`: panduan dashboard untuk klien.
+- Alur nyata terverifikasi: simulator, broker publik (TLS 8883), bridge, Apps Script ter-deploy, Google Sheet, dashboard lokal. Repo di GitHub.
+- Belum: kompilasi ESP32 dan Wokwi, deploy Vercel (sedang dilakukan pengguna).
