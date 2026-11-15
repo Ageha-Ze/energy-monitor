@@ -105,6 +105,56 @@ export function sanitizeCell(value) {
   return value;
 }
 
+/**
+ * Reverses sanitizeCell for values read back from a cell (doGet JSON). Only strips the
+ * apostrophe when it guards one of the formula characters, so "'abc" stays as is.
+ */
+export function unsanitizeCell(value) {
+  if (typeof value === 'string' && /^'[=+\-@\t\r]/.test(value)) return value.slice(1);
+  return value;
+}
+
+/**
+ * Bucket alignment for range and export_csv kind=readings (contract v1.0.1).
+ * Bucketed resolutions widen [from, to) outward to whole buckets on the UTC epoch grid;
+ * raw (bucketS 0) keeps the requested bounds. The resolution is chosen before aligning.
+ */
+export function alignRange(fromTs, toTs, bucketS) {
+  if (!bucketS) return { from: fromTs, to: toTs };
+  return {
+    from: Math.floor(fromTs / bucketS) * bucketS,
+    to: Math.ceil(toTs / bucketS) * bucketS,
+  };
+}
+
+// Apps Script error codes and their retryable flag. Apps Script always answers HTTP 200.
+export const API_ERROR_RETRYABLE = {
+  UNAUTHORIZED: false,
+  BAD_REQUEST: false,
+  PAYLOAD_TOO_LARGE: false,
+  INVALID_ACTION: false,
+  INVALID_PARAM: false,
+  RANGE_TOO_LARGE: false,
+  LOCK_TIMEOUT: true,
+  INTERNAL: true,
+};
+
+// Web route handler codes: Apps Script codes plus UPSTREAM_UNAVAILABLE (route only).
+export const ROUTE_ERROR_RETRYABLE = { ...API_ERROR_RETRYABLE, UPSTREAM_UNAVAILABLE: true };
+
+// HTTP status used by the Next.js route handlers for each error code.
+export const ROUTE_ERROR_HTTP_STATUS = {
+  INVALID_PARAM: 400,
+  INVALID_ACTION: 400,
+  BAD_REQUEST: 400,
+  RANGE_TOO_LARGE: 413,
+  PAYLOAD_TOO_LARGE: 413,
+  UNAUTHORIZED: 502,
+  INTERNAL: 502,
+  LOCK_TIMEOUT: 503,
+  UPSTREAM_UNAVAILABLE: 503,
+};
+
 function byteLength(raw) {
   if (typeof raw === 'string') return new TextEncoder().encode(raw).length;
   return raw.byteLength;

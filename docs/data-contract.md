@@ -1,6 +1,6 @@
-# Kontrak data energy monitor (versi 1)
+# Kontrak data energy monitor (schema_version 1, revisi 1.0.1)
 
-Status: dibekukan untuk Fase 1. Sumber kebenaran mesin ada di `schema/`. Dokumen ini menjelaskan makna, aturan yang tidak bisa diekspresikan JSON Schema, API Apps Script, dan struktur Sheet. Bila dokumen ini dan `schema/*.schema.json` berbeda, schema yang benar dan dokumen ini harus diperbaiki.
+Status: beku. Revisi 1.0.1 (klarifikasi setelah Fase 2) tidak mengubah bentuk payload MQTT maupun `schema_version`; isinya klarifikasi perilaku API, QoS, dan satu kode error khusus route web. Daftar perubahan ada di Riwayat perubahan. Sumber kebenaran mesin ada di `schema/`. Dokumen ini menjelaskan makna, aturan yang tidak bisa diekspresikan JSON Schema, API Apps Script, dan struktur Sheet. Bila dokumen ini dan `schema/*.schema.json` berbeda, schema yang benar dan dokumen ini harus diperbaiki.
 
 Perubahan kontrak hanya oleh agent contract-architect atau orkestrator (lihat bagian Versi kontrak).
 
@@ -14,7 +14,7 @@ Perubahan kontrak hanya oleh agent contract-architect atau orkestrator (lihat ba
 | `status.schema.json` | Payload topik status (online dan offline/LWT) |
 | `post-body.schema.json` | Body doPost Apps Script |
 | `types.ts` | Tipe TypeScript untuk payload dan API Apps Script |
-| `index.js`, `index.d.ts` | Modul ESM kecil (dependensi hanya `ajv`): schema, konstanta, `createValidator`, `checkTsWindow`, `dedupKey`, `sanitizeCell`, `topicsFor`, `kindFromTopic`, `isValidTopicPrefix`, `EVENT_SEVERITY` |
+| `index.js`, `index.d.ts` | Modul ESM kecil (dependensi hanya `ajv`): schema, konstanta, `createValidator`, `checkTsWindow`, `dedupKey`, `sanitizeCell`, `unsanitizeCell`, `alignRange`, `topicsFor`, `kindFromTopic`, `isValidTopicPrefix`, `EVENT_SEVERITY`, `API_ERROR_RETRYABLE`, `ROUTE_ERROR_RETRYABLE`, `ROUTE_ERROR_HTTP_STATUS` |
 | `schemas.generated.js` | Dibangkitkan dari file `*.schema.json` (`npm run build`), jangan diedit manual |
 | `fixtures/valid/`, `fixtures/invalid/`, `fixtures/manifest.json` | Contoh payload dan hasil validasi yang diharapkan |
 | `test/` | Tes kontrak (`node:test`) dan cek keselarasan tipe |
@@ -45,13 +45,20 @@ Web dapat memakai paket ini lewat dependensi lokal `"energy-monitor-contract": "
 | Topik | Arah | QoS publish | Retain | Frekuensi |
 |---|---|---|---|---|
 | `{TOPIC_PREFIX}/telemetry` | ESP32 / simulator ke broker | 0 | tidak | tiap 2 detik |
-| `{TOPIC_PREFIX}/event` | ESP32 / simulator ke broker | 1 | tidak | saat kejadian |
-| `{TOPIC_PREFIX}/status` | ESP32 / simulator (dan LWT broker) | 1 | ya | saat connect, dan LWT saat putus |
+| `{TOPIC_PREFIX}/event` | ESP32 / simulator ke broker | 0 | tidak | saat kejadian |
+| `{TOPIC_PREFIX}/status` online | ESP32 / simulator | 0 | ya | saat connect |
+| `{TOPIC_PREFIX}/status` offline (LWT) | broker atas nama perangkat | 1 | ya | saat koneksi hilang |
 
-- Bridge subscribe ketiga topik (telemetry QoS 0, event dan status QoS 1). Status tidak diteruskan ke Apps Script; hanya dicatat log.
+- Bridge subscribe ketiga topik. Status tidak diteruskan ke Apps Script; hanya dicatat log.
 - Browser subscribe ketiga topik, read-only. Tidak ada topik perintah. Tidak ada wildcard di sisi publisher.
 - Payload: JSON UTF-8, satu objek per pesan, maksimal 1024 byte (`MAX_PAYLOAD_BYTES`). Ukuran telemetry tipikal sekitar 400 byte.
 - Satu prefix boleh dipakai lebih dari satu perangkat; pembeda perangkat adalah `device_id` di payload, bukan topik.
+
+### QoS (revisi 1.0.1)
+
+- Perangkat memakai PubSubClient yang hanya bisa publish QoS 0. Karena itu telemetry, event, dan status online dipublish QoS 0. LWT didaftarkan saat connect dengan QoS 1 dan retained (PubSubClient mendukung QoS untuk will). Status online tetap retained. Simulator mengikuti aturan yang sama agar perilakunya setara dengan perangkat.
+- Pelanggan (bridge, browser) subscribe event dan status dengan QoS 1; telemetry boleh QoS 0 atau 1. QoS efektif adalah minimum QoS publish dan QoS subscribe, jadi pesan dari perangkat tetap QoS 0 sampai ke pelanggan; QoS 1 di sisi subscribe hanya berpengaruh pada LWT.
+- Risiko: event bisa hilang tanpa jejak bila koneksi TCP putus tepat saat publish (tidak ada PUBACK dan tidak ada kirim ulang). Mitigasi: setiap event keadaan (`utility_down`, `utility_restored`, `ats_transfer`, `battery_low`, `battery_critical`, dan pasangan `_cleared`) juga tercermin di `alarms` dan `active_source` telemetry berikutnya, sehingga dashboard tetap menampilkan keadaan yang benar; yang hilang hanya baris riwayat event. Celah `seq` event di Sheet menandai event yang hilang. Firmware sebaiknya memasukkan event ke buffer bila klien tidak terhubung atau `publish()` mengembalikan false, lalu mengirimnya setelah reconnect (perlu diverifikasi di perangkat).
 
 ### Format `TOPIC_PREFIX`
 
@@ -153,7 +160,7 @@ Urutan saat PLN mati: `utility_down` (seq n) lalu `ats_transfer` (seq n+1). Saat
 
 Schema: `schema/status.schema.json` (`oneOf` online/offline).
 
-Online, dipublish firmware tepat setelah MQTT connect (QoS 1, retained):
+Online, dipublish firmware tepat setelah MQTT connect (QoS 0, retained):
 
 ```json
 { "schema_version": 1, "state": "online", "device_id": "em-proto-01", "boot_id": "3fa92c10", "ts": 1794707965, "fw_version": "1.0.0" }
@@ -197,6 +204,28 @@ Satu URL Web App (`.../exec`). Apps Script selalu menjawab HTTP 200 (ContentServ
 - Token salah atau tidak ada: `UNAUTHORIZED`. Pembandingan token di Apps Script dilakukan pada seluruh string (bukan prefix).
 - Rotasi: tambah token baru ke `API_TOKENS`, ganti env bridge dan web, lalu hapus token lama.
 
+### Urutan pemeriksaan (revisi 1.0.1)
+
+Kode error dari pemeriksaan pertama yang gagal yang dikembalikan; pemeriksaan berikutnya tidak dijalankan.
+
+doPost:
+
+1. Body kosong atau bukan teks: `BAD_REQUEST`.
+2. Body > 512 KB: `PAYLOAD_TOO_LARGE`.
+3. Bukan JSON, atau bukan objek JSON: `BAD_REQUEST` (token ada di dalam body, jadi parse harus lebih dulu).
+4. Token: `UNAUTHORIZED`.
+5. Bentuk body: `readings` atau `events` bukan array, atau ada properti top-level selain `token`, `readings`, `events`: `BAD_REQUEST` (pesan menyebut nama properti).
+6. `readings` > 500 atau `events` > 100: `PAYLOAD_TOO_LARGE`.
+7. Lock: `LOCK_TIMEOUT`. Lalu validasi per item (lihat doPost).
+
+doGet:
+
+1. Token: `UNAUTHORIZED`. Token diperiksa sebelum apa pun agar klien tanpa token tidak bisa memetakan action atau parameter.
+2. `action` tidak ada atau tidak dikenal: `INVALID_ACTION`.
+3. `device_id` tidak sesuai pola: `INVALID_PARAM`.
+4. Parameter khusus action (urutan bebas di dalam langkah ini): `INVALID_PARAM`.
+5. Batas jumlah titik atau baris: `RANGE_TOO_LARGE`.
+
 ### Format respons
 
 Sukses:
@@ -221,8 +250,29 @@ Gagal:
 | `RANGE_TOO_LARGE` | false | jumlah titik atau baris melebihi batas |
 | `LOCK_TIMEOUT` | true | `LockService` tidak dapat lock dalam 10 detik |
 | `INTERNAL` | true | error tak terduga (pesan tanpa stack trace) |
+| `UPSTREAM_UNAVAILABLE` | true | hanya dari route handler web, tidak pernah dari Apps Script (lihat Route handler web) |
+
+Tabel `retryable` tersedia sebagai `API_ERROR_RETRYABLE` (kode Apps Script) dan `ROUTE_ERROR_RETRYABLE` (kode route web) di `schema/index.js`; tipe `ApiErrorCode` dan `RouteErrorCode` di `types.ts`.
 
 Panduan bridge: kesalahan jaringan, HTTP non-200, respons bukan JSON, `LOCK_TIMEOUT`, `INTERNAL`: retry dengan backoff. `UNAUTHORIZED`: simpan antrian, retry dengan backoff panjang, log keras (konfigurasi salah, data jangan dibuang). `PAYLOAD_TOO_LARGE`: pecah batch. `BAD_REQUEST`: bug, log dan buang batch.
+
+### Route handler web (revisi 1.0.1)
+
+Route handler Next.js (`/api/latest`, `/api/range`, `/api/events`, `/api/export`) memakai amplop yang sama (`ok`, `data` atau `error`, `meta`; tipe `RouteError`), tetapi dengan status HTTP sungguhan. Kode dari Apps Script diteruskan apa adanya (kode, pesan, `retryable`). Route sendiri menghasilkan:
+
+- `INVALID_PARAM` untuk parameter browser yang gagal validasi sebelum Apps Script dipanggil.
+- `UPSTREAM_UNAVAILABLE` (retryable true) bila Apps Script tidak terjangkau: kesalahan jaringan atau DNS, timeout (saran 20 detik), atau HTTP 5xx atau 429 dari Google.
+- `INTERNAL` (retryable true) bila Apps Script menjawab HTTP lain selain 200 (misalnya 401, 403, 404 karena URL atau akses deployment salah) atau isi respons bukan JSON amplop kontrak (misalnya halaman login HTML). Ini biasanya salah konfigurasi.
+
+| Kode | HTTP route web |
+|---|---|
+| `INVALID_PARAM`, `INVALID_ACTION`, `BAD_REQUEST` | 400 |
+| `RANGE_TOO_LARGE`, `PAYLOAD_TOO_LARGE` | 413 |
+| `UNAUTHORIZED` | 502 (token server salah adalah masalah konfigurasi server, bukan izin browser) |
+| `INTERNAL` | 502 |
+| `LOCK_TIMEOUT`, `UPSTREAM_UNAVAILABLE` | 503 |
+
+Pemetaan ini tersedia sebagai `ROUTE_ERROR_HTTP_STATUS` di `schema/index.js`. Respons error route tidak di-cache (`cache-control: no-store`). Bridge tidak pernah menerima `UPSTREAM_UNAVAILABLE`; kegagalan jaringan di bridge tetap ditangani sebagai retry biasa.
 
 ### doPost
 
@@ -237,8 +287,8 @@ Content-Type `application/json` (Apps Script membaca `e.postData.contents`). Sch
 ```
 
 - `readings` dan `events` wajib ada (boleh array kosong). Maksimal 500 readings, 100 events, total 512 KB. Bridge mengirim batch telemetry tiap 15 detik (sekitar 8 item) dan event segera (`readings: []`).
-- Apps Script memvalidasi setiap item sesuai schema (validasi manual setara, uji dengan fixture). Item tidak valid ditolak sendiri-sendiri tanpa menggagalkan item lain. Body yang bentuknya salah ditolak seluruhnya dengan `BAD_REQUEST`.
-- Idempoten: item dengan kunci dedup yang sudah tersimpan dihitung `duplicate` dan tidak ditulis ulang. Deteksi duplikat wajib berlaku minimal untuk kunci yang diterima dalam 24 jam terakhir (cara implementasi bebas, misalnya kolom kunci dan CacheService).
+- Apps Script memvalidasi setiap item sesuai schema (validasi manual setara, uji dengan fixture). Item tidak valid ditolak sendiri-sendiri tanpa menggagalkan item lain. Body yang bentuknya salah ditolak seluruhnya dengan `BAD_REQUEST`, termasuk properti top-level tambahan (schema `additionalProperties: false`, fixture `invalid/post-body.extra-property.json`; validator paket memberi `SCHEMA_INVALID`, Apps Script menjawab `BAD_REQUEST`).
+- Idempoten: item dengan kunci dedup yang sudah tersimpan dihitung `duplicate` dan tidak ditulis ulang. Deteksi duplikat wajib berlaku minimal untuk kunci yang diterima dalam 24 jam terakhir. Mekanisme resmi ada di bagian Dedup Apps Script.
 - Penulisan dalam `LockService` dengan `setValues` per sheet (satu panggilan per sheet per request).
 
 Respons `data`:
@@ -251,11 +301,43 @@ Respons `data`:
 }
 ```
 
-`received = accepted + duplicate + rejected`. `rejected_items` maksimal 50 entri; angka hitungan yang menentukan. Kode item: `SCHEMA_INVALID`, `UNSUPPORTED_SCHEMA_VERSION`, `TS_IN_FUTURE`. Bila `ok: true`, bridge menghapus seluruh batch dari antrian (item yang ditolak tidak di-retry, hanya dicatat).
+`received = accepted + duplicate + rejected`. Item yang terulang di dalam satu batch juga dihitung `duplicate` (kemunculan pertama yang diterima). `rejected_items` maksimal 50 entri; angka hitungan yang menentukan. Kode item: `SCHEMA_INVALID`, `UNSUPPORTED_SCHEMA_VERSION`, `TS_IN_FUTURE`. Bila `ok: true`, bridge menghapus seluruh batch dari antrian (item yang ditolak tidak di-retry, hanya dicatat).
+
+### Dedup Apps Script (revisi 1.0.1)
+
+Mekanisme resmi: rentang `seq` per aliran disimpan di Script Properties, dibaca dan ditulis di dalam lock yang sama dengan penulisan baris.
+
+- Kunci properti: `dd|{kind}|{device_id}|{boot_id}` dengan `kind` = `telemetry` atau `event`.
+- Nilai: JSON `{ "u": <epoch detik update terakhir>, "r": [[lo, hi], ...] }`, daftar rentang `seq` inklusif yang sudah tersimpan, terurut dan digabung. Aliran tanpa celah cukup satu rentang.
+- Item duplikat bila `seq`-nya ada di salah satu rentang aliran tersebut.
+- State ditulis setelah baris berhasil ditulis. Kegagalan di antara keduanya menyebabkan duplikat di Sheet saat retry, tidak pernah data hilang.
+
+Batas yang diterima:
+
+| Batas | Nilai | Akibat bila terlampaui |
+|---|---|---|
+| Rentang per aliran | 200 (`DEDUP_MAX_RANGES`) | rentang dengan `seq` terendah dibuang; `seq` lama dari aliran yang sangat terfragmentasi (lebih dari 200 celah dalam satu boot) bisa diterima ulang sebagai baris ganda |
+| Umur aliran tanpa update | 2 hari (`DEDUP_STREAM_MAX_AGE_S`), dibersihkan trigger harian | item dari aliran yang sudah dibersihkan diterima ulang bila dikirim lagi. Syarat 24 jam tetap terpenuhi |
+| Jumlah aliran | 1000 (`DEDUP_MAX_STREAMS`), yang paling lama tidak diperbarui dibuang | sama seperti baris di atas |
+| Kuota Script Properties | 9 KB per nilai, 500 KB total (batas Google) | 200 rentang sekitar 5 KB, aman per nilai. Aliran normal kurang dari 100 byte; total hanya mendekati batas bila banyak aliran sangat terfragmentasi |
+| State rusak (JSON tidak valid) | dianggap kosong | item berikutnya diterima, mungkin duplikat |
+
+Karena `boot_id` baru setiap boot, aliran baru dibuat per boot dan `seq` yang mulai lagi dari 0 tidak bentrok. Dedup bridge (di memori) tetap lapisan pertama; dedup Apps Script menangani retry batch dari antrian bridge.
 
 ### doGet
 
-Parameter umum: `action` (wajib), `token` (wajib), `device_id` (opsional, pola `device_id`). Bila `device_id` tidak diberikan, dipakai `device_id` dari reading terbaru. Semua waktu epoch detik integer. Parameter yang tidak dikenal diabaikan.
+Parameter umum: `action` (wajib), `token` (wajib), `device_id` (opsional, pola `device_id`). Semua waktu epoch detik integer. Parameter yang tidak dikenal diabaikan.
+
+Default bila `device_id` tidak diberikan (revisi 1.0.1):
+
+| Action | Default |
+|---|---|
+| `latest`, `range`, `export_csv kind=readings` | `device_id` dari reading terbaru (sheet `readings`, lalu `readings_1m`); `null` bila belum ada data sama sekali |
+| `events`, `export_csv kind=events` | semua perangkat (tidak difilter) |
+
+Alasan: grafik dan readings tidak bisa mencampur perangkat dalam satu deret, sedangkan setiap baris event membawa `device_id` sendiri.
+
+**Sanitasi saat dibaca kembali (revisi 1.0.1).** Respons JSON doGet (`latest`, `range`, `events`) berisi nilai asli: apostrof penanda sanitasi dibuang (`unsanitizeCell`, hanya bila apostrof diikuti `=`, `+`, `-`, `@`, tab, atau CR). CSV berisi nilai yang disanitasi ulang (`sanitizeCell`) karena CSV dibuka di Excel atau Sheets yang mengevaluasi formula. Keterbatasan yang diterima: `detail` asli yang memang diawali apostrof lalu salah satu karakter tersebut kehilangan apostrofnya saat dibaca sebagai JSON. Bila Sheets sendiri sudah membuang apostrof saat `setValues`, `unsanitizeCell` tidak mengubah apa pun (perlu diverifikasi di Apps Script asli).
 
 #### `action=latest`
 
@@ -275,9 +357,18 @@ Parameter: `device_id` opsional.
 | `to` | tidak | waktu server | integer, eksklusif, `from < to` |
 | `downsample` | tidak | `auto` | `auto`, `raw`, `1m`, `5m`, `15m`, `1h` |
 
-Resolusi `auto` berdasarkan rentang `to - from`: <= 2 jam `raw`, <= 2 hari `1m`, <= 14 hari `15m`, lebih dari itu `1h`.
+Resolusi `auto` berdasarkan rentang yang diminta `to - from` (sebelum penyejajaran): <= 2 jam `raw`, <= 2 hari `1m`, <= 14 hari `15m`, lebih dari itu `1h`.
 
-Batas: jumlah titik maksimal 6000. Untuk `raw` dihitung dari jumlah reading aktual; untuk bucket dari `ceil((to - from) / bucket_s)`. Melebihi: `RANGE_TOO_LARGE`. Data mentah hanya tersimpan selama retensi `readings` (3 hari); `raw` di luar retensi mengembalikan titik yang ada saja (bisa kosong), bukan error.
+**Penyejajaran bucket (revisi 1.0.1).** Setelah resolusi ditentukan, untuk resolusi ber-bucket rentang dilebarkan ke luar menjadi bucket utuh pada grid epoch UTC: `from = floor(from / bucket_s) * bucket_s`, `to = ceil(to / bucket_s) * bucket_s` (fungsi `alignRange`). Rentang efektif tetap `[from, to)` (from inklusif, to eksklusif) dan dikembalikan di respons. Akibatnya setiap titik adalah bucket utuh, `ts` titik tidak pernah lebih kecil dari `from` efektif, dan hasilnya sama baik bucket dihitung dari `readings_1m` maupun dari `readings`. Bucket terakhir bisa berisi data parsial bila `to` efektif melewati waktu server. Untuk `raw` tidak ada penyejajaran: reading dengan `from <= ts < to`. Grid 1 jam UTC sama dengan grid jam WIB karena selisihnya 7 jam penuh.
+
+Batas: jumlah titik maksimal 6000. Untuk `raw` dihitung dari jumlah reading aktual; untuk bucket dari `(to - from) / bucket_s` setelah penyejajaran. Melebihi: `RANGE_TOO_LARGE`.
+
+**Data di luar retensi (revisi 1.0.1).** Bukan error. Respons berisi titik yang masih ada saja (bisa kosong), ditambah field opsional `available_from` di `data`:
+
+- `raw`: data mentah tersimpan selama `RAW_RETENTION_DAYS` (default 3 hari); `available_from = server_now - RAW_RETENTION_DAYS * 86400`.
+- Ber-bucket: `readings_1m` tersimpan di sheet utama selama `AGG_RETENTION_DAYS` (default 120 hari); yang lebih tua dipindah ke spreadsheet arsip bulanan yang tidak dibaca API. `available_from = server_now - AGG_RETENTION_DAYS * 86400`.
+- Nilai dibulatkan ke bawah ke menit. `available_from` hanya ada bila `from` efektif < `available_from`. Nilainya perkiraan (pembersihan berjalan harian, jadi data sedikit lebih tua mungkin masih ada). Dashboard menampilkan catatan bahwa data lebih lama tidak tersedia atau diarsipkan. Klien harus toleran bila field tidak ada.
+- `export_csv kind=readings` mengikuti aturan yang sama tanpa penanda (CSV berisi baris yang ada saja).
 
 Respons:
 
@@ -298,7 +389,7 @@ Respons:
 }
 ```
 
-`downsample` di respons adalah nilai hasil resolusi (tidak pernah `auto`). `points` urut naik menurut `ts`. Bucket tanpa data tidak dikirim (celah tetap celah). Tipe: `RangePoint` di `types.ts`.
+`downsample` di respons adalah nilai hasil resolusi (tidak pernah `auto`). `from` dan `to` di respons adalah rentang efektif setelah penyejajaran. `device_id` bernilai `null` dan `points` kosong bila belum ada data. `points` urut naik menurut `ts`. Bucket tanpa data tidak dikirim (celah tetap celah). Tipe: `RangePoint` di `types.ts`.
 
 Aturan agregasi per bucket (per `device_id`):
 
@@ -341,15 +432,25 @@ Cache maksimal 10 detik.
 | `from`, `to` | `to - 86400`, waktu server | seperti `range` |
 | `downsample` | `auto` | hanya untuk `readings`, aturan sama dengan `range` |
 | `type` | semua | hanya untuk `events` |
-| `device_id` | | seperti umum |
+| `device_id` | `readings`: perangkat reading terbaru; `events`: semua perangkat | lihat tabel default di doGet |
+
+Untuk `kind=events`, `from`/`to` memakai default yang sama (`to - 86400` sampai waktu server) dan tidak disejajarkan.
 
 Batas 50.000 baris data, lebih: `RANGE_TOO_LARGE`. Respons dibungkus JSON agar error seragam; route handler Next.js mengubahnya menjadi unduhan file.
+
+Nama file (revisi 1.0.1): `energy-{kind}-{device}-{from}-{to}.csv`
+
+- `{kind}`: `readings` atau `events`.
+- `{device}`: `device_id` yang dipakai sebagai filter; `all` bila tidak ada filter perangkat (`kind=events` tanpa `device_id`, atau `kind=readings` saat belum ada data sama sekali).
+- `{from}`, `{to}`: rentang efektif (readings: setelah penyejajaran) dalam UTC, format `YYYYMMDDTHHMMZ`.
+- Contoh: `energy-readings-em-proto-01-20261115T0000Z-20261116T0000Z.csv`, `energy-events-all-20261115T0000Z-20261116T0000Z.csv`.
+- Hanya berisi `a-z`, `0-9`, `-`, `T`, `Z`, dan `.`, sehingga aman untuk header `Content-Disposition`.
 
 ```json
 { "filename": "energy-readings-em-proto-01-20261115T0000Z-20261116T0000Z.csv", "content_type": "text/csv", "rows": 1440, "csv": "ts,time_utc,..." }
 ```
 
-Format CSV: UTF-8 tanpa BOM, pemisah koma, desimal titik, baris pertama header, akhir baris CRLF, kutip ganda sesuai RFC 4180 bila perlu. Boolean `true`/`false`, null sebagai sel kosong. `time_utc` format `YYYY-MM-DDTHH:MM:SSZ`, `time_wib` format `YYYY-MM-DD HH:MM:SS` zona Asia/Jakarta. Sel teks disanitasi seperti di Sheet (awalan apostrof) untuk mencegah injeksi formula di Excel.
+Format CSV: UTF-8 tanpa BOM, pemisah koma, desimal titik, baris pertama header, akhir baris CRLF, kutip ganda sesuai RFC 4180 bila perlu. Boolean `true`/`false`, null sebagai sel kosong. `time_utc` format `YYYY-MM-DDTHH:MM:SSZ`, `time_wib` format `YYYY-MM-DD HH:MM:SS` zona Asia/Jakarta. Sel teks disanitasi seperti di Sheet (awalan apostrof, `sanitizeCell`) untuk mencegah injeksi formula di Excel. Sanitasi diterapkan pada nilai asli (setelah `unsanitizeCell`), sehingga tidak pernah ada apostrof ganda.
 
 Kolom `kind=readings` (urutan tetap, satu baris per titik `range`):
 
@@ -386,7 +487,9 @@ Baris 1 setiap sheet adalah header dengan nama kolom persis seperti di bawah. Zo
 
 `bucket_ts, time, device_id, n, utility_v, utility_i, utility_p, battery_v, battery_i, battery_p, load_p, active_source, load_level, soc_pct, energy_wh_remaining, runtime_min_est, alarm_utility_down, alarm_battery_low, alarm_battery_critical, rssi` (kolom A sampai T).
 
-Agregasi mengikuti tabel di `action=range` dengan `bucket_s = 60`. Satu baris per `device_id` per menit. 20 kolom x 1.440 baris per hari = 28.800 sel per hari (sekitar 10 juta sel dalam 340 hari; arsip bulanan oleh apps-script-dev). Menit diagregasi setelah melewati jendela ts (disarankan menit yang berakhir lebih dari 20 menit lalu, lewat trigger waktu). Reading yang datang terlambat setelah menitnya teragregasi tetap tersimpan di `readings` tetapi tidak mengubah agregat (keterbatasan yang diterima).
+Agregasi mengikuti tabel di `action=range` dengan `bucket_s = 60`. Satu baris per `device_id` per menit. 20 kolom x 1.440 baris per hari = 28.800 sel per hari (sekitar 10 juta sel dalam 340 hari; arsip bulanan oleh apps-script-dev). Menit diagregasi setelah melewati jendela ts: menit yang berakhir lebih dari 20 menit lalu (`AGG_SETTLE_S = 1200`, lebih besar dari jendela bridge 900 detik), lewat trigger waktu tiap 15 menit. `AGG_WATERMARK` di Script Properties menandai batas: menit dengan `bucket_ts < AGG_WATERMARK` sudah ada di `readings_1m`. `range` membaca `readings_1m` di bawah watermark dan menghitung dari `readings` di atasnya.
+
+**Data terlambat (revisi 1.0.1, keputusan final).** Reading yang tiba setelah menitnya teragregasi (`ts < AGG_WATERMARK`) tetap disimpan di `readings` tetapi tidak mengubah `readings_1m`; tidak ada agregasi ulang. Konsekuensi: reading itu terlihat di `range` `raw` selama retensi mentah, tidak terlihat di resolusi ber-bucket, dan `n` agregat menit itu lebih kecil dari jumlah reading sebenarnya. Ini hanya terjadi bila antrian retry bridge mengirim data lebih dari sekitar 20 menit setelah `ts` (misalnya Apps Script lama tidak bisa dihubungi). Alasan: agregasi ulang membutuhkan pencarian dan penulisan ulang baris `readings_1m` di dalam doPost, mahal dan berisiko bentrok dengan trigger. Baris mentah dihapus retensi bila `ts < min(now - RAW_RETENTION_DAYS * 86400, AGG_WATERMARK)`.
 
 ### Sheet `events` (tanpa batas retensi)
 
@@ -394,13 +497,14 @@ Agregasi mengikuti tabel di `action=range` dengan `bucket_s = 60`. Satu baris pe
 
 ### Sanitasi injeksi formula
 
-Setiap nilai string yang ditulis ke sel (Sheet maupun CSV) dan diawali `=`, `+`, `-`, `@`, tab, atau carriage return diberi awalan apostrof `'`. Angka dan boolean tidak diubah. Referensi: `sanitizeCell` di `schema/index.js` (Apps Script menyalin logika yang sama). Field yang berpola ketat (`device_id`, `boot_id`, enum) tidak mungkin diawali karakter tersebut, tetapi sanitasi tetap diterapkan ke semua sel teks sebagai pertahanan berlapis. Sanitasi dilakukan oleh Apps Script, bukan bridge.
+Setiap nilai string yang ditulis ke sel (Sheet maupun CSV) dan diawali `=`, `+`, `-`, `@`, tab, atau carriage return diberi awalan apostrof `'`. Angka dan boolean tidak diubah. Referensi: `sanitizeCell` di `schema/index.js` (Apps Script menyalin logika yang sama). Field yang berpola ketat (`device_id`, `boot_id`, enum) tidak mungkin diawali karakter tersebut, tetapi sanitasi tetap diterapkan ke semua sel teks sebagai pertahanan berlapis. Sanitasi dilakukan oleh Apps Script, bukan bridge. Aturan saat data dibaca kembali (JSON: apostrof dibuang, CSV: disanitasi ulang) ada di bagian doGet.
 
 ## Versi kontrak
 
 - Satu nomor versi untuk seluruh kontrak: payload MQTT, body dan respons API Apps Script, kolom Sheet, CSV. Nilai sekarang `schema_version = 1`, ada di setiap telemetry, event, status, dan di `meta` respons API.
 - Karena `additionalProperties: false`, perubahan apa pun yang mengubah hasil validasi (menambah atau menghapus field, mengubah tipe, rentang, pola, enum) atau mengubah makna field, kolom Sheet, atau kolom CSV menaikkan versi menjadi N+1. Perubahan dokumentasi yang tidak mengubah validasi maupun makna tidak menaikkan versi.
 - Konsumen menerima versi di `SUPPORTED_SCHEMA_VERSIONS`; versi lain ditolak `UNSUPPORTED_SCHEMA_VERSION` (tidak dianggap sekadar schema invalid, agar mudah didiagnosis).
+- Versi paket `schema/package.json` (semver) mencatat revisi dokumen dan helper: major sama dengan `schema_version`; patch untuk klarifikasi perilaku, helper, fixture, kode error khusus route web, atau field respons API opsional yang aman diabaikan klien lama. Patch tidak mengubah payload MQTT, kolom Sheet, maupun kolom CSV, dan tidak menaikkan `schema_version`. Setelah paket berubah, `web` perlu `npm install` ulang (paket disalin karena `install-links=true`).
 
 Prosedur perubahan:
 
@@ -413,4 +517,5 @@ Prosedur perubahan:
 
 | Versi | Tanggal | Perubahan |
 |---|---|---|
-| 1 | 2026-11-15 | Versi awal. Tambahan dari spec: `schema_version`, `boot_id`, `alarms.battery_critical`, event `battery_critical_cleared`, counter `seq` terpisah per aliran. |
+| 1 (paket 1.0.0) | 2026-11-15 | Versi awal. Tambahan dari spec: `schema_version`, `boot_id`, `alarms.battery_critical`, event `battery_critical_cleared`, counter `seq` terpisah per aliran. |
+| 1 (paket 1.0.1) | 2026-11-15 | Klarifikasi setelah Fase 2, payload MQTT tetap. QoS publish perangkat 0 untuk telemetry, event, dan status online (LWT tetap QoS 1 retained). Urutan pemeriksaan doPost dan doGet (token sebelum action). Properti top-level ekstra di body doPost: `BAD_REQUEST`. Default `device_id` per action (`export_csv kind=events`: semua perangkat) dan pola nama file CSV. Penyejajaran bucket `from`/`to` ke luar. Field opsional `available_from` di respons `range`. Sanitasi saat dibaca kembali. Dedup Apps Script lewat Script Properties sebagai mekanisme resmi beserta batasnya. Data terlambat tidak mengubah agregat. Kode `UPSTREAM_UNAVAILABLE` dan pemetaan HTTP status route web. Helper `unsanitizeCell`, `alignRange`, dan tabel error di `index.js`; tipe `RouteErrorCode`, `RouteError`; fixture `post-body.extra-property.json`. |

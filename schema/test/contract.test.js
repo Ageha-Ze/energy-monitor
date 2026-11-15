@@ -10,6 +10,11 @@ import {
   checkTsWindow,
   dedupKey,
   sanitizeCell,
+  unsanitizeCell,
+  alignRange,
+  API_ERROR_RETRYABLE,
+  ROUTE_ERROR_RETRYABLE,
+  ROUTE_ERROR_HTTP_STATUS,
   isValidTopicPrefix,
   topicsFor,
   kindFromTopic,
@@ -102,6 +107,30 @@ test('sanitizeCell', () => {
   assert.equal(sanitizeCell(-5), -5);
   assert.equal(sanitizeCell(null), null);
   assert.equal(sanitizeCell(true), true);
+});
+
+test('unsanitizeCell reverses sanitizeCell only for guarded values', () => {
+  for (const s of ['=1+1', '+62', '-5', '@SUM(A1)', 'abc', '', 'utility->battery']) {
+    assert.equal(unsanitizeCell(sanitizeCell(s)), s);
+  }
+  assert.equal(unsanitizeCell("'abc"), "'abc");
+  assert.equal(unsanitizeCell(7), 7);
+  assert.equal(unsanitizeCell(null), null);
+});
+
+test('alignRange widens bucketed ranges to whole buckets, raw unchanged', () => {
+  assert.deepEqual(alignRange(1794704430, 1794708010, 60), { from: 1794704400, to: 1794708060 });
+  assert.deepEqual(alignRange(1794704400, 1794708000, 60), { from: 1794704400, to: 1794708000 });
+  assert.deepEqual(alignRange(1794704430, 1794708010, 3600), { from: 1794704400, to: 1794711600 });
+  assert.deepEqual(alignRange(1794704430, 1794708010, 0), { from: 1794704430, to: 1794708010 });
+});
+
+test('error code tables cover the TypeScript unions', () => {
+  assert.deepEqual(Object.keys(API_ERROR_RETRYABLE).sort(), Object.keys(keys.API_ERROR_CODE_SET).sort());
+  assert.deepEqual(Object.keys(ROUTE_ERROR_RETRYABLE).sort(), Object.keys(keys.ROUTE_ERROR_CODE_SET).sort());
+  assert.deepEqual(Object.keys(ROUTE_ERROR_HTTP_STATUS).sort(), Object.keys(keys.ROUTE_ERROR_CODE_SET).sort());
+  assert.equal(ROUTE_ERROR_RETRYABLE.UPSTREAM_UNAVAILABLE, true);
+  assert.equal(Object.hasOwn(API_ERROR_RETRYABLE, 'UPSTREAM_UNAVAILABLE'), false);
 });
 
 test('topic prefix rules', () => {

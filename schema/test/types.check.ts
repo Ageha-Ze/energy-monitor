@@ -3,6 +3,8 @@
 // the same lists equal the schema properties at runtime (Node 22 strips types).
 import type {
   Alarms,
+  ApiErrorCode,
+  RouteErrorCode,
   BatteryReading,
   DeviceEvent,
   EventSnapshot,
@@ -50,4 +52,12 @@ export const sampleTelemetry: Telemetry = {
   energy_wh_remaining: 38.98, runtime_min_est: null,
   alarms: { utility_down: false, battery_low: false, battery_critical: false },
   rssi: -61, uptime_s: 3042,
+};
+
+export const API_ERROR_CODE_SET: Record<ApiErrorCode, true> = {
+  UNAUTHORIZED: true, BAD_REQUEST: true, PAYLOAD_TOO_LARGE: true, INVALID_ACTION: true,
+  INVALID_PARAM: true, RANGE_TOO_LARGE: true, LOCK_TIMEOUT: true, INTERNAL: true,
+};
+export const ROUTE_ERROR_CODE_SET: Record<RouteErrorCode, true> = {
+  ...API_ERROR_CODE_SET, UPSTREAM_UNAVAILABLE: true,
 };

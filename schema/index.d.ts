@@ -1,4 +1,6 @@
 import type {
+  ApiErrorCode,
+  RouteErrorCode,
   DeviceEvent,
   EventSeverity,
   EventType,
@@ -54,6 +56,12 @@ export declare function dedupKey(
 ): string;
 
 export declare function sanitizeCell<T>(value: T): T | string;
+export declare function unsanitizeCell<T>(value: T): T | string;
+export declare function alignRange(fromTs: number, toTs: number, bucketS: number): { from: number; to: number };
+
+export declare const API_ERROR_RETRYABLE: Readonly<Record<ApiErrorCode, boolean>>;
+export declare const ROUTE_ERROR_RETRYABLE: Readonly<Record<RouteErrorCode, boolean>>;
+export declare const ROUTE_ERROR_HTTP_STATUS: Readonly<Record<RouteErrorCode, number>>;
 
 interface KindMap {
   telemetry: Telemetry;

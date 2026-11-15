@@ -31,3 +31,7 @@ Celah kontrak terkumpul untuk revisi v1.0.1 (klarifikasi):
 - Urutan cek token vs action di doGet.
 - Kode error untuk upstream tak terjangkau di route web.
 - PubSubClient hanya QoS 0 untuk publish (LWT tetap QoS 1).
+
+## Fase 3, integrasi (2026-11-15, berjalan)
+- Kontrak v1.0.1 (klarifikasi, schema_version tetap 1): lihat riwayat di `docs/data-contract.md`. `UPSTREAM_UNAVAILABLE` baru; perangkat publish QoS 0 kecuali LWT.
+- E2E lokal (broker aedes + mock + bridge + simulator + web dev) LULUS untuk skenario outage, corrupt, wifi, drain. Route web latest/range/events/export dan error 400 benar. Jalur WebSocket browser diverifikasi dengan klien mqtt Node; visual dashboard belum dicek (ekstensi Chrome tidak terhubung).

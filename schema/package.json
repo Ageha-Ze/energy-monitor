@@ -1,6 +1,6 @@
 {
   "name": "energy-monitor-contract",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "Kontrak data energy monitor v1: JSON Schema, tipe TypeScript, fixture, validator kecil.",
   "type": "module",

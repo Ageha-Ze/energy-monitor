@@ -261,6 +261,12 @@
       "note": "item reading tidak valid"
     },
     {
+      "file": "invalid/post-body.extra-property.json",
+      "kind": "post-body",
+      "expect": "SCHEMA_INVALID",
+      "note": "properti top-level tidak dikenal (Apps Script: BAD_REQUEST)"
+    },
+    {
       "file": "invalid/telemetry.malformed-json.txt",
       "kind": "telemetry",
       "expect": "INVALID_JSON",

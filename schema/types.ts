@@ -1,4 +1,4 @@
-// Energy monitor data contract v1. Must stay aligned with the *.schema.json files.
+// Energy monitor data contract v1 (package 1.0.1). Must stay aligned with the *.schema.json files.
 // Units: V, A, W, Wh, minutes, dBm, seconds. Epoch timestamps are integer seconds (UTC).
 
 export type SchemaVersion = 1;
@@ -81,7 +81,7 @@ export interface EventSnapshot {
   active_source: ActiveSource;
 }
 
-/** Topic {TOPIC_PREFIX}/event, QoS 1, not retained. */
+/** Topic {TOPIC_PREFIX}/event, published QoS 0 (PubSubClient), not retained. Also mirrored by telemetry alarms. */
 export interface DeviceEvent {
   schema_version: SchemaVersion;
   ts: EpochSeconds;
@@ -114,7 +114,7 @@ export interface StatusOffline {
   boot_id: string;
 }
 
-/** Topic {TOPIC_PREFIX}/status, QoS 1, retained. */
+/** Topic {TOPIC_PREFIX}/status, retained. Online published QoS 0, offline LWT QoS 1. */
 export type Status = StatusOnline | StatusOffline;
 
 export type MessageKind = 'telemetry' | 'event' | 'status';
@@ -152,6 +152,12 @@ export type ApiErrorCode =
   | 'LOCK_TIMEOUT'
   | 'INTERNAL';
 
+/**
+ * Codes returned by the web route handlers: every Apps Script code plus UPSTREAM_UNAVAILABLE
+ * (Apps Script unreachable, timeout, HTTP 5xx or 429). Apps Script itself never returns it.
+ */
+export type RouteErrorCode = ApiErrorCode | 'UPSTREAM_UNAVAILABLE';
+
 /** Per-item rejection codes inside a successful doPost response. */
 export type ItemRejectCode = 'SCHEMA_INVALID' | 'UNSUPPORTED_SCHEMA_VERSION' | 'TS_IN_FUTURE';
 
@@ -180,6 +186,17 @@ export interface ApiError {
 }
 
 export type ApiResponse<T> = ApiSuccess<T> | ApiError;
+
+/** Error envelope of the web route handlers (same shape, wider code set, real HTTP status). */
+export interface RouteError {
+  ok: false;
+  error: {
+    code: RouteErrorCode;
+    message: string;
+    retryable: boolean;
+  };
+  meta: ApiMeta;
+}
 
 export interface ItemCounts {
   received: number;
@@ -238,12 +255,19 @@ export interface RangePoint {
 /** action=range */
 export interface RangeResult {
   device_id: string | null;
+  /** Effective bounds: aligned outward to bucket_s for bucketed resolutions, as requested for raw */
   from: EpochSeconds;
   to: EpochSeconds;
   downsample: ResolvedDownsample;
   /** 0 for raw */
   bucket_s: number;
   points: RangePoint[];
+  /**
+   * Present only when from < available_from: data older than this (approximate, epoch seconds)
+   * is outside retention for this resolution (raw: RAW_RETENTION_DAYS, bucketed: archived
+   * readings_1m). Points before it may be missing. Clients must tolerate absence.
+   */
+  available_from?: EpochSeconds;
 }
 
 export interface StoredEvent extends DeviceEvent {
