@@ -1,0 +1,48 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schema.energy-monitor.invalid/v1/event.schema.json",
+  "title": "Event",
+  "description": "Payload topik {TOPIC_PREFIX}/event, dikirim saat kejadian, QoS 1, tidak retained. seq memakai counter event sendiri (terpisah dari telemetry), mulai 0 saat boot. Semua field wajib.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "ts", "device_id", "boot_id", "seq", "type", "detail", "snapshot"],
+  "properties": {
+    "schema_version": { "$ref": "common.schema.json#/$defs/schema_version" },
+    "ts": { "$ref": "common.schema.json#/$defs/ts" },
+    "device_id": { "$ref": "common.schema.json#/$defs/device_id" },
+    "boot_id": { "$ref": "common.schema.json#/$defs/boot_id" },
+    "seq": { "$ref": "common.schema.json#/$defs/seq" },
+    "type": {
+      "description": "Jenis kejadian (enum tertutup). Makna dan severity di docs/data-contract.md.",
+      "type": "string",
+      "enum": [
+        "boot",
+        "ats_transfer",
+        "utility_down",
+        "utility_restored",
+        "battery_low",
+        "battery_low_cleared",
+        "battery_critical",
+        "battery_critical_cleared"
+      ]
+    },
+    "detail": {
+      "allOf": [{ "$ref": "common.schema.json#/$defs/short_text" }],
+      "description": "Keterangan singkat untuk manusia, maksimal 120 karakter. Konsumen tidak boleh mem-parse isinya. Boleh string kosong."
+    },
+    "snapshot": {
+      "description": "Nilai penting saat kejadian (setelah kejadian berlaku, misalnya active_source sesudah transfer).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["utility_v", "battery_v", "battery_i", "load_p", "soc_pct", "active_source"],
+      "properties": {
+        "utility_v": { "$ref": "common.schema.json#/$defs/voltage_utility" },
+        "battery_v": { "$ref": "common.schema.json#/$defs/voltage_battery" },
+        "battery_i": { "$ref": "common.schema.json#/$defs/current_battery" },
+        "load_p": { "$ref": "common.schema.json#/$defs/power_load" },
+        "soc_pct": { "$ref": "common.schema.json#/$defs/soc_pct" },
+        "active_source": { "$ref": "common.schema.json#/$defs/active_source" }
+      }
+    }
+  }
+}

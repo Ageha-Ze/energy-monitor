@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://schema.energy-monitor.invalid/v1/common.schema.json",
+  "title": "Definisi bersama kontrak energy monitor v1",
+  "$defs": {
+    "schema_version": {
+      "description": "Versi kontrak. Integer, saat ini 1. Lihat docs/data-contract.md bagian Versi kontrak.",
+      "type": "integer",
+      "const": 1
+    },
+    "ts": {
+      "description": "Waktu pengukuran atau kejadian, epoch detik UTC (integer, BUKAN milidetik) dari NTP. Rentang sanity 2023-11-14 s.d. 2100-01-01. Jendela waktu (kuno/masa depan) dicek terpisah oleh checkTsWindow.",
+      "type": "integer",
+      "minimum": 1700000000,
+      "maximum": 4102444800
+    },
+    "device_id": {
+      "description": "Identitas perangkat, huruf kecil a-z, angka, tanda minus. Diawali huruf, 3 sampai 32 karakter. Contoh: em-proto-01.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]{2,31}$"
+    },
+    "boot_id": {
+      "description": "ID acak per boot, 8 karakter hex huruf kecil (32 bit dari esp_random). Berubah setiap reboot. Bagian dari kunci dedup.",
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}$"
+    },
+    "seq": {
+      "description": "Nomor urut per aliran (telemetry dan event punya counter terpisah), mulai 0 saat boot, naik 1 per pesan, uint32.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 4294967295
+    },
+    "active_source": {
+      "description": "Sumber yang sedang memberi daya bus beban.",
+      "type": "string",
+      "enum": ["utility", "battery"]
+    },
+    "voltage_utility": {
+      "description": "Tegangan adaptor utility, volt (V). 0 berarti adaptor mati. Batas bus INA219 26 V.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 26
+    },
+    "voltage_battery": {
+      "description": "Tegangan terminal baterai, volt (V). Nilai wajar VRLA 10 sampai 15 V; 0 bila baterai terlepas.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 20
+    },
+    "current_battery": {
+      "description": "Arus baterai bertanda, ampere (A). Positif = mengisi, negatif = mengosongkan. Batas INA219 plus minus 3,2 A.",
+      "type": "number",
+      "minimum": -3.2,
+      "maximum": 3.2
+    },
+    "power_load": {
+      "description": "Daya beban, watt (W). Tidak pernah negatif.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 85
+    },
+    "soc_pct": {
+      "description": "State of charge baterai, persen (%), 0 sampai 100.",
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100
+    },
+    "short_text": {
+      "description": "Teks pendek satu baris, maksimal 120 karakter, tanpa karakter kontrol (termasuk tab dan baris baru).",
+      "type": "string",
+      "maxLength": 120,
+      "pattern": "^[^\\u0000-\\u001F\\u007F]*$"
+    }
+  }
+}

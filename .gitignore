@@ -1,0 +1,15 @@
+node_modules/
+.next/
+.env
+.env.*
+!.env.example
+*.log
+dist/
+build/
+coverage/
+firmware/**/secrets.h
+firmware/**/build/
+bridge/data/
+*.queue.json
+.DS_Store
+.claude/settings.local.json

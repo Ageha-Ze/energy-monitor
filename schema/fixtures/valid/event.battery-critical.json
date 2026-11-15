@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "ts": 1794707990,
+  "device_id": "em-proto-01",
+  "boot_id": "3fa92c10",
+  "seq": 8,
+  "type": "battery_critical",
+  "detail": "V baterai < 11.0 V",
+  "snapshot": {
+    "utility_v": 0.02,
+    "battery_v": 10.97,
+    "battery_i": -1.02,
+    "load_p": 12.66,
+    "soc_pct": 52,
+    "active_source": "battery"
+  }
+}

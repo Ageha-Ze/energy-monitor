@@ -1,0 +1,30 @@
+{
+  "schema_version": 1,
+  "ts": 1794707996,
+  "device_id": "em-proto-01",
+  "boot_id": "3fa92c10",
+  "seq": 1600,
+  "utility": {
+    "v": 11.94,
+    "i": 2.03,
+    "p": 24.24
+  },
+  "battery": {
+    "v": 13.85,
+    "i": 0.62,
+    "p": 8.59
+  },
+  "load_p": 24.24,
+  "active_source": "utility",
+  "load_level": 2,
+  "soc_pct": 82,
+  "energy_wh_remaining": 26.88,
+  "runtime_min_est": 66.5,
+  "alarms": {
+    "utility_down": false,
+    "battery_low": false,
+    "battery_critical": false
+  },
+  "rssi": -61,
+  "uptime_s": 3042
+}

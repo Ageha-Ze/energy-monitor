@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "ts": 1794707990,
+  "device_id": "em-proto-01",
+  "boot_id": "3fa92c10",
+  "seq": 3,
+  "type": "utility_down",
+  "detail": "V adaptor < 10.5 V selama 300 ms",
+  "snapshot": {
+    "utility_v": 3.1,
+    "battery_v": 13.6,
+    "battery_i": 0.21,
+    "load_p": 12.2,
+    "soc_pct": 96.4,
+    "active_source": "utility"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "ts": 1794707990,
+  "device_id": "em-proto-01",
+  "boot_id": "3fa92c10",
+  "seq": 7,
+  "type": "boot",
+  "detail": "baris1\nbaris2",
+  "snapshot": {
+    "utility_v": 12.08,
+    "battery_v": 13.6,
+    "battery_i": 0.21,
+    "load_p": 12.2,
+    "soc_pct": 96.4,
+    "active_source": "utility"
+  }
+}

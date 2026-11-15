@@ -1,0 +1,276 @@
+{
+  "description": "Daftar fixture dan hasil yang diharapkan. reference_now dipakai sebagai waktu terima (nowS) untuk cek jendela ts. File .json divalidasi dengan validate(), file .txt dengan validateRaw().",
+  "reference_now": 1794708000,
+  "cases": [
+    {
+      "file": "valid/telemetry.utility-normal.json",
+      "kind": "telemetry",
+      "expect": "valid"
+    },
+    {
+      "file": "valid/telemetry.utility-level2-charging.json",
+      "kind": "telemetry",
+      "expect": "valid"
+    },
+    {
+      "file": "valid/telemetry.battery-discharging.json",
+      "kind": "telemetry",
+      "expect": "valid"
+    },
+    {
+      "file": "valid/telemetry.alarms-active.json",
+      "kind": "telemetry",
+      "expect": "valid"
+    },
+    {
+      "file": "valid/telemetry.runtime-null.json",
+      "kind": "telemetry",
+      "expect": "valid"
+    },
+    {
+      "file": "valid/telemetry.delayed-from-buffer.json",
+      "kind": "telemetry",
+      "expect": "valid"
+    },
+    {
+      "file": "valid/event.boot.json",
+      "kind": "event",
+      "expect": "valid"
+    },
+    {
+      "file": "valid/event.utility-down.json",
+      "kind": "event",
+      "expect": "valid"
+    },
+    {
+      "file": "valid/event.ats-transfer.json",
+      "kind": "event",
+      "expect": "valid"
+    },
+    {
+      "file": "valid/event.utility-restored.json",
+      "kind": "event",
+      "expect": "valid"
+    },
+    {
+      "file": "valid/event.battery-low.json",
+      "kind": "event",
+      "expect": "valid"
+    },
+    {
+      "file": "valid/event.battery-low-cleared.json",
+      "kind": "event",
+      "expect": "valid"
+    },
+    {
+      "file": "valid/event.battery-critical.json",
+      "kind": "event",
+      "expect": "valid"
+    },
+    {
+      "file": "valid/event.battery-critical-cleared.json",
+      "kind": "event",
+      "expect": "valid"
+    },
+    {
+      "file": "valid/status.online.json",
+      "kind": "status",
+      "expect": "valid"
+    },
+    {
+      "file": "valid/status.offline.json",
+      "kind": "status",
+      "expect": "valid"
+    },
+    {
+      "file": "valid/post-body.batch.json",
+      "kind": "post-body",
+      "expect": "valid"
+    },
+    {
+      "file": "valid/post-body.empty.json",
+      "kind": "post-body",
+      "expect": "valid"
+    },
+    {
+      "file": "invalid/telemetry.missing-field.json",
+      "kind": "telemetry",
+      "expect": "SCHEMA_INVALID",
+      "note": "battery hilang"
+    },
+    {
+      "file": "invalid/telemetry.missing-runtime.json",
+      "kind": "telemetry",
+      "expect": "SCHEMA_INVALID",
+      "note": "runtime_min_est wajib ada (boleh null)"
+    },
+    {
+      "file": "invalid/telemetry.wrong-type.json",
+      "kind": "telemetry",
+      "expect": "SCHEMA_INVALID",
+      "note": "soc_pct string"
+    },
+    {
+      "file": "invalid/telemetry.wrong-type-ts-float.json",
+      "kind": "telemetry",
+      "expect": "SCHEMA_INVALID",
+      "note": "ts bukan integer"
+    },
+    {
+      "file": "invalid/telemetry.ts-milliseconds.json",
+      "kind": "telemetry",
+      "expect": "SCHEMA_INVALID",
+      "note": "ts dalam milidetik"
+    },
+    {
+      "file": "invalid/telemetry.out-of-range-soc.json",
+      "kind": "telemetry",
+      "expect": "SCHEMA_INVALID",
+      "note": "soc_pct > 100"
+    },
+    {
+      "file": "invalid/telemetry.out-of-range-current.json",
+      "kind": "telemetry",
+      "expect": "SCHEMA_INVALID",
+      "note": "arus melebihi batas INA219"
+    },
+    {
+      "file": "invalid/telemetry.out-of-range-negative-load.json",
+      "kind": "telemetry",
+      "expect": "SCHEMA_INVALID",
+      "note": "load_p negatif"
+    },
+    {
+      "file": "invalid/telemetry.ts-too-old.json",
+      "kind": "telemetry",
+      "expect": "TS_TOO_OLD",
+      "note": "ts 901 s sebelum now"
+    },
+    {
+      "file": "invalid/telemetry.ts-in-future.json",
+      "kind": "telemetry",
+      "expect": "TS_IN_FUTURE",
+      "note": "ts 61 s setelah now"
+    },
+    {
+      "file": "invalid/telemetry.enum-source.json",
+      "kind": "telemetry",
+      "expect": "SCHEMA_INVALID",
+      "note": "active_source di luar enum"
+    },
+    {
+      "file": "invalid/telemetry.enum-load-level.json",
+      "kind": "telemetry",
+      "expect": "SCHEMA_INVALID",
+      "note": "load_level 3"
+    },
+    {
+      "file": "invalid/telemetry.extra-property.json",
+      "kind": "telemetry",
+      "expect": "SCHEMA_INVALID",
+      "note": "properti ekstra di root"
+    },
+    {
+      "file": "invalid/telemetry.extra-property-nested.json",
+      "kind": "telemetry",
+      "expect": "SCHEMA_INVALID",
+      "note": "properti ekstra di utility"
+    },
+    {
+      "file": "invalid/telemetry.bad-device-id.json",
+      "kind": "telemetry",
+      "expect": "SCHEMA_INVALID",
+      "note": "device_id melanggar pola"
+    },
+    {
+      "file": "invalid/telemetry.bad-boot-id.json",
+      "kind": "telemetry",
+      "expect": "SCHEMA_INVALID",
+      "note": "boot_id huruf besar"
+    },
+    {
+      "file": "invalid/telemetry.unsupported-version.json",
+      "kind": "telemetry",
+      "expect": "UNSUPPORTED_SCHEMA_VERSION",
+      "note": "schema_version 2"
+    },
+    {
+      "file": "invalid/event.enum-type.json",
+      "kind": "event",
+      "expect": "SCHEMA_INVALID",
+      "note": "type di luar enum"
+    },
+    {
+      "file": "invalid/event.missing-snapshot.json",
+      "kind": "event",
+      "expect": "SCHEMA_INVALID",
+      "note": "snapshot hilang"
+    },
+    {
+      "file": "invalid/event.detail-too-long.json",
+      "kind": "event",
+      "expect": "SCHEMA_INVALID",
+      "note": "detail > 120 karakter"
+    },
+    {
+      "file": "invalid/event.detail-control-char.json",
+      "kind": "event",
+      "expect": "SCHEMA_INVALID",
+      "note": "detail berisi newline"
+    },
+    {
+      "file": "invalid/event.ts-too-old.json",
+      "kind": "event",
+      "expect": "TS_TOO_OLD",
+      "note": "event 1 jam lalu"
+    },
+    {
+      "file": "invalid/status.offline-with-ts.json",
+      "kind": "status",
+      "expect": "SCHEMA_INVALID",
+      "note": "LWT tidak boleh membawa ts"
+    },
+    {
+      "file": "invalid/status.online-missing-ts.json",
+      "kind": "status",
+      "expect": "SCHEMA_INVALID",
+      "note": "online tanpa ts"
+    },
+    {
+      "file": "invalid/status.enum-state.json",
+      "kind": "status",
+      "expect": "SCHEMA_INVALID",
+      "note": "state di luar enum"
+    },
+    {
+      "file": "invalid/post-body.missing-token.json",
+      "kind": "post-body",
+      "expect": "SCHEMA_INVALID",
+      "note": "token hilang"
+    },
+    {
+      "file": "invalid/post-body.wrong-type.json",
+      "kind": "post-body",
+      "expect": "SCHEMA_INVALID",
+      "note": "readings bukan array"
+    },
+    {
+      "file": "invalid/post-body.invalid-item.json",
+      "kind": "post-body",
+      "expect": "SCHEMA_INVALID",
+      "note": "item reading tidak valid"
+    },
+    {
+      "file": "invalid/telemetry.malformed-json.txt",
+      "kind": "telemetry",
+      "expect": "INVALID_JSON",
+      "note": "JSON terpotong"
+    },
+    {
+      "file": "invalid/telemetry.too-large.txt",
+      "kind": "telemetry",
+      "expect": "PAYLOAD_TOO_LARGE",
+      "note": "lebih dari 1024 byte"
+    }
+  ]
+}

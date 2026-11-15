@@ -1,0 +1,34 @@
+{
+  "token": "EXAMPLE_ONLY_not_a_real_token_0123456789",
+  "readings": {
+    "schema_version": 1,
+    "ts": 1794707996,
+    "device_id": "em-proto-01",
+    "boot_id": "3fa92c10",
+    "seq": 1520,
+    "utility": {
+      "v": 12.08,
+      "i": 1.012,
+      "p": 12.23
+    },
+    "battery": {
+      "v": 13.62,
+      "i": 0.214,
+      "p": 2.91
+    },
+    "load_p": 12.23,
+    "active_source": "utility",
+    "load_level": 1,
+    "soc_pct": 96.4,
+    "energy_wh_remaining": 38.98,
+    "runtime_min_est": 191.2,
+    "alarms": {
+      "utility_down": false,
+      "battery_low": false,
+      "battery_critical": false
+    },
+    "rssi": -61,
+    "uptime_s": 3042
+  },
+  "events": []
+}
