@@ -13,3 +13,21 @@ Ringkasan per fase agar sesi baru bisa melanjutkan.
 - Keputusan: seq telemetry dan event terpisah; dedup `kind|device_id|boot_id|seq`; LWT offline statis tanpa ts; bridge menolak ts > 900 s lalu atau > 60 s ke depan; downsample auto|raw|1m|5m|15m|1h; API Apps Script selalu HTTP 200 `{ok, data|error, meta}`.
 - Tambahan: `alarms.battery_critical`, event `battery_critical_cleared`.
 - Terbuka: dedup 24 jam di Apps Script, data terlambat setelah menit teragregasi, cara web mengimpor `schema/`.
+
+## Fase 2, implementasi paralel (2026-11-15)
+Semua tes diverifikasi ulang oleh orkestrator:
+- `apps-script`: `npm test` 31 lulus. Code.gs + Lib.gs (logika murni dimuat di Node via vm). Dedup per boot di Script Properties, readings_1m 120 hari lalu arsip bulanan.
+- `bridge`: `npm test` 29 lulus (termasuk e2e aedes + simulator + bridge + mock). Port: broker TCP 1883, WS 8080 `/mqtt`, mock 8787.
+- `simulator`: `npm test` 29 lulus. `node src/cli.js --scenario demo --broker local`.
+- `web`: lint, build, `npm test` 54 lulus. Mode demo bila env kosong. `.npmrc install-links=true` (schema disalin, perlu `npm install` ulang setelah schema berubah).
+- `firmware`: `node firmware/test/run-tests.mjs` PASS (clang NDK ke wasm32). Kompilasi ESP32 BELUM: core sedang dipasang ulang ke `E:\arduino-cli-data` karena disk C: penuh.
+- Histeresis alarm ditambahkan ke `docs/assumptions.md`.
+
+Celah kontrak terkumpul untuk revisi v1.0.1 (klarifikasi):
+- export_csv kind=events: default device_id; nama file untuk events atau semua perangkat.
+- Properti ekstra di body doPost: kode error.
+- Apostrof sanitasi dibuang saat dibaca atau tidak.
+- Batas bucket from/to yang tidak sejajar menit; range > 120 hari (arsip).
+- Urutan cek token vs action di doGet.
+- Kode error untuk upstream tak terjangkau di route web.
+- PubSubClient hanya QoS 0 untuk publish (LWT tetap QoS 1).

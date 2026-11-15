@@ -44,6 +44,7 @@ Semua sebagai konstanta yang mudah diubah di firmware.
   - Saat utility aktif, V baterai >= 13,2 V dan arus isi < 0,05C (0,35 A) selama 10 menit: baterai dianggap penuh, SOC = 100 %.
   - Saat |i| < 0,1 A stabil 10 menit tanpa charger: SOC ditarik bertahap ke tabel tegangan istirahat (OCV) VRLA.
   - Saat boot: SOC awal dari tabel OCV (kurang akurat bila baterai baru diisi atau dibebani; dicatat di needs-device-testing).
+- Histeresis pemulihan alarm (ditambahkan Fase 2, dipakai simulator): `battery_low` hilang bila SOC > 61 % dan tidak sedang mengosongkan dengan V < 11,6 V. `battery_critical` (V < 11,0 V) hilang bila V > 11,1 V. Firmware harus memakai nilai yang sama.
 - Efek Peukert diabaikan. Pada beban 24 W (sekitar 2 A, 0,29C) kapasitas nyata VRLA 7 Ah lebih kecil dari nominal, jadi estimasi cenderung optimis. Konstanta kapasitas efektif bisa diturunkan setelah uji.
 - `energy_wh_remaining` = energi yang masih boleh dipakai sampai batas DoD: `max(0, (SOC - (100 - DoD)) / 100) * 7 Ah * 12 V`.
 - `runtime_min_est` = `energy_wh_remaining / load_p * 60`. Dihitung juga saat utility aktif (estimasi bila PLN mati sekarang). Bila `load_p < 0,5 W`, nilainya null.

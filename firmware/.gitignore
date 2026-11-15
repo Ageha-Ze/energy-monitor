@@ -1,0 +1,3 @@
+# Rahasia dan hasil build firmware (lapisan tambahan di samping .gitignore root)
+secrets.h
+build/
