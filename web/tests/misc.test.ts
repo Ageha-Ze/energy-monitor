@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import { createValidator } from 'energy-monitor-contract';
-import { errorEnvelope, httpStatusFor, isApiEnvelope, isAppsScriptEnvelope, upstreamHttpErrorCode } from '@/lib/api';
+import {
+  describeError,
+  errorEnvelope,
+  httpStatusFor,
+  isApiEnvelope,
+  isAppsScriptEnvelope,
+  nextAttemptMs,
+  remoteErrorMessage,
+  retryDelayMs,
+  upstreamHttpErrorCode,
+} from '@/lib/api';
 import { archiveNote } from '@/lib/series';
 import { resolvePublicConfig } from '@/lib/config';
 import { csvCell, eventsCsv, exportFilename, readingsCsv, safeFilename, timeUtc, timeWib } from '@/lib/csv';
@@ -145,5 +155,25 @@ describe('config, ranges, cache', () => {
     expect(c.get('a', 1)).toBeUndefined();
     c.set('z', 9, 0, 0);
     expect(c.get('z', 0)).toBeUndefined();
+  });
+});
+
+describe('remote retry text (R-10)', () => {
+  it('backoff grows and is capped', () => {
+    expect([0, 1, 2, 3, 4, 10].map(retryDelayMs)).toEqual([5000, 10000, 20000, 40000, 60000, 60000]);
+  });
+  it('schedules a retry only for retryable errors or periodic refresh', () => {
+    expect(nextAttemptMs(true, 0, 0)).toBe(5000);
+    expect(nextAttemptMs(true, 5, 30_000)).toBe(30_000);
+    expect(nextAttemptMs(false, 0, 0)).toBeNull();
+    expect(nextAttemptMs(false, 0, 60_000)).toBe(60_000);
+  });
+  it('mentions a retry only when one is scheduled', () => {
+    expect(describeError('UPSTREAM_UNAVAILABLE')).not.toMatch(/Dicoba/);
+    expect(describeError('LOCK_TIMEOUT')).not.toMatch(/Dicoba/);
+    expect(remoteErrorMessage('UPSTREAM_UNAVAILABLE', null)).not.toMatch(/Dicoba/);
+    expect(remoteErrorMessage('UPSTREAM_UNAVAILABLE', 10_000)).toBe(
+      'Apps Script sedang tidak terjangkau. Dicoba lagi otomatis dalam 10 detik.',
+    );
   });
 });

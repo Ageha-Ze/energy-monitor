@@ -2,6 +2,7 @@
 import mqtt from 'mqtt';
 import { createValidator, topicsFor } from 'energy-monitor-contract';
 import { createDedup } from './dedup.js';
+import { createGuard, createLogThrottle } from './guard.js';
 import { createPipeline } from './pipeline.js';
 import { createBatcher } from './batcher.js';
 import { createQueue } from './queue.js';
@@ -15,6 +16,7 @@ export function createBridge(cfg, { log, mqttConnect = mqtt.connect, fetchFn = g
     accepted: { telemetry: 0, event: 0 },
     duplicate: { telemetry: 0, event: 0 },
     rejected: {}, // code -> count
+    limited: { NOT_ALLOWED: 0, RATE_LIMITED: 0, BOOT_LIMIT: 0 },
     status: { online: 0, offline: 0, stale_offline: 0 },
     sent_ok: 0,
     send_failed: 0,
@@ -23,7 +25,18 @@ export function createBridge(cfg, { log, mqttConnect = mqtt.connect, fetchFn = g
 
   const queue = createQueue({ file: cfg.queueFile, maxItems: cfg.queueMaxItems, log: log.child('queue') });
   const dedup = createDedup({ ttlMs: cfg.dedupTtlMs, maxKeys: cfg.dedupMaxKeys });
-  const pipeline = createPipeline({ topicPrefix: cfg.topicPrefix, validator: createValidator(), dedup, nowMs });
+  // Missing guard fields (tests building cfg by hand) fall back to the guard defaults.
+  const guard = createGuard({
+    allowedDeviceIds: cfg.allowedDeviceIds ?? [],
+    telemetryPerS: cfg.rateTelemetryPerS,
+    telemetryBurst: cfg.rateTelemetryBurst,
+    eventsPerMin: cfg.rateEventsPerMin,
+    eventsBurst: cfg.rateEventsBurst,
+    newBootsPerHour: cfg.maxNewBootsPerHour,
+    nowMs,
+  });
+  const limitLog = createLogThrottle({ intervalMs: cfg.limitLogIntervalMs ?? 60000, nowMs });
+  const pipeline = createPipeline({ topicPrefix: cfg.topicPrefix, validator: createValidator(), dedup, guard, nowMs });
   const post = createSender({ url: cfg.appsScriptUrl, token: cfg.appsScriptToken, timeoutMs: cfg.httpTimeoutMs, fetchFn });
   const dispatcher = createDispatcher({
     queue,
@@ -74,6 +87,20 @@ export function createBridge(cfg, { log, mqttConnect = mqtt.connect, fetchFn = g
         stats.rejected[r.code] = (stats.rejected[r.code] ?? 0) + 1;
         log.warn('rejected', { kind: r.kind, code: r.code, detail: snippet(r.message, 120), payload: snippet(payload) });
         break;
+      case 'limited': {
+        stats.limited[r.code] += 1;
+        const hit = limitLog.hit(`${r.code}|${r.value.device_id}`);
+        if (hit) {
+          log.warn('dropped by guard', {
+            code: r.code,
+            kind: r.kind,
+            device_id: r.value.device_id,
+            boot_id: r.value.boot_id,
+            ...(hit.suppressed ? { suppressed_since_last_log: hit.suppressed } : {}),
+          });
+        }
+        break;
+      }
       case 'status': {
         const s = r.value;
         const prev = lastStatus.get(s.device_id);
@@ -99,6 +126,7 @@ export function createBridge(cfg, { log, mqttConnect = mqtt.connect, fetchFn = g
       accepted: stats.accepted,
       duplicate: stats.duplicate,
       rejected: stats.rejected,
+      limited: stats.limited,
       queue_jobs: queue.length,
       queue_items: queue.items,
       pending_readings: batcher.pending,
@@ -112,6 +140,9 @@ export function createBridge(cfg, { log, mqttConnect = mqtt.connect, fetchFn = g
     dispatcher,
     batcher,
     async start() {
+      if (!guard.allowlistEnabled) {
+        log.warn('ALLOWED_DEVICE_IDS is empty: accepting every device_id (set it in production)');
+      }
       const restored = queue.load();
       if (restored) log.info('queue restored from disk', { jobs: restored, items: queue.items });
 

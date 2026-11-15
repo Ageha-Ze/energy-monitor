@@ -82,21 +82,43 @@ function handlePost_(e) {
     try {
       // Dedup state is read inside the lock so concurrent requests see each other's writes.
       var store = PropertiesService.getScriptProperties();
-      plan = planPost(body, now, store.getProperties());
+      var props = store.getProperties();
+      plan = planPost(body, now, props);
       var ss = getSpreadsheet_();
       if (plan.readingRows.length) appendRows_(requireSheet_(ss, SHEET_READINGS), plan.readingRows, READINGS_TEXT_COLS);
       if (plan.eventRows.length) appendRows_(requireSheet_(ss, SHEET_EVENTS), plan.eventRows, EVENTS_TEXT_COLS);
       if (plan.readingRows.length || plan.eventRows.length) SpreadsheetApp.flush();
-      // Saved after the rows: a failure here causes a duplicate on retry, never a lost reading.
-      if (Object.keys(plan.dedupUpdates).length) store.setProperties(plan.dedupUpdates, false);
+      // Saved after the rows; failures are logged only, so the batch is not retried (T-02).
+      if (Object.keys(plan.dedupUpdates).length) saveDedupState_(store, props, plan.dedupUpdates, now);
+      // Bumped inside the lock so concurrent posts never compute the same generation.
+      if (plan.result.readings.accepted) bumpGeneration_('r');
+      if (plan.result.events.accepted) bumpGeneration_('e');
     } finally {
       lock.releaseLock();
     }
-    if (plan.result.readings.accepted) bumpGeneration_('r');
-    if (plan.result.events.accepted) bumpGeneration_('e');
     return successEnvelope(plan.result, now, false);
   } catch (err) {
     return internalError_(err, now);
+  }
+}
+
+/**
+ * Rows are already stored when this runs. Returning INTERNAL here would make the bridge resend
+ * the batch and write it again on every retry, so errors are logged and the request still succeeds.
+ * Trims the oldest streams first when near the cap, so the Properties quota is not exhausted.
+ */
+function saveDedupState_(store, props, updates, nowS) {
+  try {
+    var drop = dedupKeysToPruneOnPost(props, updates, nowS, DEDUP_POST_PRUNE_AT, DEDUP_POST_PRUNE_TO, DEDUP_POST_PRUNE_MAX);
+    for (var i = 0; i < drop.length; i++) store.deleteProperty(drop[i]);
+    if (drop.length) console.warn('dedup: ' + drop.length + ' aliran tertua dipangkas di doPost');
+  } catch (err) {
+    console.error('dedup prune gagal: ' + (err && err.message ? err.message : String(err)));
+  }
+  try {
+    store.setProperties(updates, false);
+  } catch (err) {
+    console.error('dedup state gagal disimpan, baris sudah tertulis: ' + (err && err.message ? err.message : String(err)));
   }
 }
 
@@ -405,7 +427,8 @@ function generation_(name) {
 
 function bumpGeneration_(name) {
   try {
-    CacheService.getScriptCache().put('gen|' + name, String(Date.now()), 21600);
+    var cache = CacheService.getScriptCache();
+    cache.put('gen|' + name, nextGeneration(cache.get('gen|' + name), Date.now()), 21600);
   } catch (err) {
     console.warn('bumpGeneration_ gagal: ' + err.message);
   }

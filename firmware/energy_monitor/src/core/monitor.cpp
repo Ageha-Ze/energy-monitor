@@ -30,7 +30,8 @@ class Text {
 }  // namespace
 
 void Monitor::begin(const Sample& first, uint32_t nowMs) {
-  last_ = first;
+  if (first.utilityOk) lastUtility_ = first.utility;
+  if (first.batteryOk) lastBattery_ = first.battery;
   soc_.begin(first.batteryOk ? ocvToSoc(first.battery.v) : 0.0f);
   windowStartMs_ = nowMs;
   const AtsEvents ev = ats_.begin(first.utility.v, first.utilityOk, nowMs);
@@ -44,10 +45,11 @@ void Monitor::begin(const Sample& first, uint32_t nowMs) {
 void Monitor::tick(uint32_t nowMs) { handleAts(ats_.tick(nowMs), nowMs); }
 
 void Monitor::onSample(const Sample& s, uint32_t nowMs, uint32_t uptimeS, int8_t rssi) {
-  last_ = s;
+  if (s.utilityOk) lastUtility_ = s.utility;
+  if (s.batteryOk) lastBattery_ = s.battery;
   handleAts(ats_.onSample(s.utility.v, s.utilityOk, nowMs), nowMs);
   if (s.batteryOk) soc_.update(s.battery.v, s.battery.i, !ats_.utilityDown(), nowMs);
-  avg_.add(s.utility, s.battery);
+  avg_.add(s.utility, s.utilityOk, s.battery, s.batteryOk);
   updateSnapshot();
   if ((uint32_t)(nowMs - windowStartMs_) >= cfg::kTelemetryPeriodMs) {
     emitTelemetry(nowMs, uptimeS, rssi);
@@ -63,14 +65,19 @@ void Monitor::handleAts(const AtsEvents& ev, uint32_t nowMs) {
       case AtsEvent::UtilityDown:
         downSinceMs_ = nowMs;
         updateSnapshot();
-        t.s("V adaptor < ").n(cfg::kUtilityDownV, 1).s(" V selama ").n(cfg::kUtilityDownMs, 0)
-            .s(" ms");
+        if (ats_.downReason() == DownReason::SensorFailure) {
+          t.s("sensor utility gagal > ").n(cfg::kUtilitySensorFailMs / 1000.0, 0).s(" s");
+        } else {
+          t.s("V adaptor < ").n(cfg::kUtilityDownV, 1).s(" V selama ")
+              .n(cfg::kUtilityDownMs, 0).s(" ms");
+        }
         emit(EventType::UtilityDown, d, nowMs);
         break;
       case AtsEvent::UtilityRestored:
         updateSnapshot();
+        // The hold that was just satisfied (grows with the anti chatter backoff).
         t.s("V adaptor > ").n(cfg::kUtilityUpV, 1).s(" V stabil ")
-            .n(cfg::kUtilityUpMs / 1000.0, 1).s(" s");
+            .n(ats_.restoreHoldMs() / 1000.0, 1).s(" s");
         emit(EventType::UtilityRestored, d, nowMs);
         break;
       case AtsEvent::Transfer:
@@ -83,10 +90,10 @@ void Monitor::handleAts(const AtsEvents& ev, uint32_t nowMs) {
 }
 
 void Monitor::updateSnapshot() {
-  snap_.utilityV = last_.utility.v;
-  snap_.batteryV = last_.battery.v;
-  snap_.batteryI = last_.battery.i;
-  snap_.loadP = loadPower(ats_.activeSource(), last_.utility, last_.battery);
+  snap_.utilityV = lastUtility_.v;
+  snap_.batteryV = lastBattery_.v;
+  snap_.batteryI = lastBattery_.i;
+  snap_.loadP = loadPower(ats_.activeSource(), lastUtility_, lastBattery_);
   snap_.socPct = soc_.socPct();
   snap_.source = ats_.activeSource();
 }
@@ -116,8 +123,9 @@ void Monitor::emitTelemetry(uint32_t nowMs, uint32_t uptimeS, int8_t rssi) {
   t.seq = telemetrySeq_++;
   t.ms = nowMs;
   t.uptimeS = uptimeS;
-  avg_.result(&t.utility, &t.battery);
-  avg_.reset();
+  const WindowResult w = avg_.finish(&t.utility, &t.battery);
+  if (!w.utilityFresh) ++windowStats_.utilityStaleWindows;
+  if (!w.batteryFresh) ++windowStats_.batteryStaleWindows;
   t.source = ats_.activeSource();
   t.loadP = loadPower(t.source, t.utility, t.battery);
   t.loadLevel = loadLevel(t.loadP);

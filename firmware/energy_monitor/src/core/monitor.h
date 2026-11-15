@@ -14,8 +14,15 @@
 struct Sample {
   Reading utility;
   Reading battery;
-  bool utilityOk = true;
+  bool utilityOk = true;   // false: reading invalid, ignored everywhere
   bool batteryOk = true;
+};
+
+// Telemetry windows whose channel had no valid sample (value repeated). Not in
+// the payload (contract v1 has no field for it), only for the serial log.
+struct SensorWindowStats {
+  uint32_t utilityStaleWindows = 0;
+  uint32_t batteryStaleWindows = 0;
 };
 
 class Monitor {
@@ -49,6 +56,7 @@ class Monitor {
     return ats_.utilityDown() ? (uint32_t)(nowMs - downSinceMs_) : 0;
   }
   uint32_t eventsDropped() const { return events_.dropped(); }
+  const SensorWindowStats& windowStats() const { return windowStats_; }
 
  private:
   void handleAts(const AtsEvents& ev, uint32_t nowMs);
@@ -60,7 +68,9 @@ class Monitor {
   SocEstimator soc_;
   AlarmEvaluator alarms_;
   Averager avg_;
-  Sample last_;
+  Reading lastUtility_;  // last valid readings (failed samples never overwrite)
+  Reading lastBattery_;
+  SensorWindowStats windowStats_;
   Snapshot snap_;
   uint32_t windowStartMs_ = 0;
   uint32_t downSinceMs_ = 0;

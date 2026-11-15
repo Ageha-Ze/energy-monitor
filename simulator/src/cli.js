@@ -2,21 +2,17 @@
 // CLI: node src/cli.js --scenario outage --broker local
 import { parseArgs } from 'node:util';
 import mqtt from 'mqtt';
-import { isValidTopicPrefix } from 'energy-monitor-contract';
 import { createSimulator } from './runner.js';
 import { SCENARIOS, getScenario } from './scenarios.js';
-
-const BROKERS = {
-  local: 'mqtt://localhost:1883',
-  hivemq: 'mqtt://broker.hivemq.com:1883',
-};
+import { BROKERS, resolveBroker, checkTopicPrefix } from './config.js';
 
 const HELP = `Simulator energy monitor
 
 Pemakaian: node src/cli.js [opsi]
 
   --scenario <nama>     ${[...Object.keys(SCENARIOS), 'demo'].join(' | ')} (default normal, env SIM_SCENARIO)
-  --broker <url|nama>   local | hivemq | mqtt://host:port (default env MQTT_URL atau local)
+  --broker <url|nama>   ${Object.keys(BROKERS).join(' | ')} | mqtt(s)://host:port (default env MQTT_URL atau local)
+                        hivemq = mqtts://broker.hivemq.com:8883 (TLS), hivemq-tcp = port 1883 tanpa TLS
   --prefix <prefix>     TOPIC_PREFIX (default env TOPIC_PREFIX, wajib)
   --device <id>         device_id (default env DEVICE_ID atau em-sim-01)
   --interval <ms>       interval telemetry (default 2000, env SIM_INTERVAL_MS)
@@ -49,15 +45,14 @@ if (opt.help) {
   process.exit(0);
 }
 if (opt.list) {
-  for (const [name, def] of Object.entries(SCENARIOS)) console.log(`${name.padEnd(8)} ${def.description} (faktor waktu ${def.timeFactor})`);
-  console.log(`${'demo'.padEnd(8)} semua skenario berurutan, berulang`);
+  for (const [name, def] of Object.entries(SCENARIOS)) console.log(`${name.padEnd(9)} ${def.description} (faktor waktu ${def.timeFactor})`);
+  console.log(`${'demo'.padEnd(9)} semua skenario berurutan, berulang`);
   process.exit(0);
 }
 
 const env = process.env;
 const scenarioName = opt.scenario ?? env.SIM_SCENARIO ?? 'normal';
 const brokerArg = opt.broker ?? env.MQTT_URL ?? 'local';
-const url = BROKERS[brokerArg] ?? brokerArg;
 const topicPrefix = opt.prefix ?? env.TOPIC_PREFIX;
 const deviceId = opt.device ?? env.DEVICE_ID ?? 'em-sim-01';
 const intervalMs = Number(opt.interval ?? env.SIM_INTERVAL_MS ?? 2000);
@@ -68,9 +63,14 @@ function fail(msg) {
   console.error(msg);
   process.exit(2);
 }
-if (!isValidTopicPrefix(topicPrefix)) {
-  fail('TOPIC_PREFIX tidak ada atau tidak valid. Contoh: emon/<32 hex>. Buat: node -e "console.log(require(\'crypto\').randomBytes(16).toString(\'hex\'))"');
+let url;
+try {
+  url = resolveBroker(brokerArg);
+} catch (e) {
+  fail(e.message);
 }
+const prefixError = checkTopicPrefix(topicPrefix);
+if (prefixError) fail(prefixError);
 if (!/^[a-z][a-z0-9-]{2,31}$/.test(deviceId)) fail('device_id tidak valid (pola ^[a-z][a-z0-9-]{2,31}$)');
 if (!Number.isFinite(intervalMs) || intervalMs < 50) fail('--interval minimal 50 ms');
 if (timeFactor !== null && !(timeFactor > 0)) fail('--time-factor harus > 0');

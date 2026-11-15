@@ -27,6 +27,10 @@ var DEDUP_MAX_RANGES = 200;
 var DEDUP_STREAM_MAX_AGE_S = 2 * 86400;
 var DEDUP_MAX_STREAMS = 1000;
 var DEDUP_PROP_PREFIX = 'dd|';
+// doPost trims the oldest streams once the count passes PRUNE_AT, down to PRUNE_TO, at most PRUNE_MAX deletes per request.
+var DEDUP_POST_PRUNE_AT = 950;
+var DEDUP_POST_PRUNE_TO = 900;
+var DEDUP_POST_PRUNE_MAX = 100;
 
 var TOKEN_PATTERN = /^[A-Za-z0-9_-]{32,128}$/;
 var DEVICE_ID_PATTERN = /^[a-z][a-z0-9-]{2,31}$/;
@@ -503,6 +507,36 @@ function dedupKeysToPrune(props, nowS, maxAgeS, maxStreams) {
   live.sort(function (a, b) { return b.u - a.u; });
   for (var i = maxStreams; i < live.length; i++) drop.push(live[i].k);
   return drop;
+}
+
+/**
+ * Keys doPost should delete before saving updates: none while the stream count (existing plus
+ * new) is at most pruneAt, else idle and oldest streams down to pruneTo. Streams in updates are kept.
+ */
+function dedupKeysToPruneOnPost(props, updates, nowS, pruneAt, pruneTo, maxDrop) {
+  var merged = {};
+  var count = 0;
+  Object.keys(props).forEach(function (k) {
+    if (k.indexOf(DEDUP_PROP_PREFIX) === 0) { merged[k] = props[k]; count++; }
+  });
+  Object.keys(updates).forEach(function (k) {
+    if (!Object.prototype.hasOwnProperty.call(merged, k)) count++;
+    merged[k] = updates[k];
+  });
+  if (count <= pruneAt) return [];
+  return dedupKeysToPrune(merged, nowS, DEDUP_STREAM_MAX_AGE_S, pruneTo)
+    .filter(function (k) { return !Object.prototype.hasOwnProperty.call(updates, k); })
+    .sort(function (a, b) { return parseSeqState(merged[a]).u - parseSeqState(merged[b]).u; })
+    .slice(0, maxDrop);
+}
+
+/**
+ * Cache generation counter (latest, events), so two posts in the same millisecond still change it. If the cache lost the counter,
+ * restart from the clock so old cached entries under small numbers are not reused.
+ */
+function nextGeneration(current, nowMs) {
+  var n = Number(current);
+  return String(current && isFinite(n) && n > 0 ? n + 1 : nowMs);
 }
 
 // ---------------------------------------------------------------------------

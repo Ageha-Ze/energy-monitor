@@ -39,3 +39,10 @@ Celah kontrak terkumpul untuk revisi v1.0.1 (klarifikasi):
 - Catatan: paket `energy-monitor-contract` disalin (install-links); setelah schema berubah hapus `node_modules/energy-monitor-contract` lalu `npm install file:../schema` di bridge, simulator, web.
 - Catatan: aedes 1.2 bisa membuang status retained (bug dedupe); dimatikan di broker lokal. HiveMQ tidak terdampak.
 - Firmware: kompilasi ESP32 tertunda. Unduhan core dihentikan Claude Code karena memori sistem rendah; menunggu keputusan pengguna.
+
+## Fase 4, QA dan perbaikan (2026-11-15)
+- Review QA: `docs/review-2026-11-15.md`, test plan `docs/test-plan.md` (0 kritis, 4 tinggi, 9 sedang, 11 rendah).
+- Broker: HiveMQ Cloud gratis tidak tersedia untuk akun baru, kembali ke broker publik `broker.hivemq.com` dengan mitigasi (keputusan pengguna). Proyek ini tugas kuliah; prioritas demo, bukan hardening produksi.
+- Diperbaiki dan diverifikasi ulang orkestrator: firmware T-03, S-01 sampai S-05 (`run-tests.mjs` PASS, 62.149 cek); bridge T-01, S-09, TLS 8883 (44 tes); simulator T-03 skenario `chatter`, S-05 (39 tes); apps-script T-02, R-01 (38 tes, integrasi 5x stabil); web T-01, R-10 (69 tes, lint, typecheck).
+- Ditunda (dicatat sebagai keterbatasan): T-04, S-06, S-07, S-08, sebagian besar R.
+- Belum: kompilasi ESP32 (disk C: penuh), review ulang QA untuk temuan tinggi, Fase 5 (README root, `docs/needs-device-testing.md`), Wokwi.

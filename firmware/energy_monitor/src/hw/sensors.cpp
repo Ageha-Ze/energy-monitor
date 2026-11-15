@@ -108,9 +108,11 @@ bool init(Adafruit_INA219& ina, uint8_t addr) {
   return true;
 }
 
-// Returns false when the sensor does not answer. Voltage = bus + shunt (source side).
-bool readOne(Adafruit_INA219& ina, uint8_t addr, bool& ready, float sign, float offset,
-             float gain, Reading* r) {
+// Returns false when the sensor does not answer. The caller decides the voltage:
+// utility = bus + shunt (VIN+, adaptor side); battery = bus only (VIN-, battery
+// terminal, QA S-01).
+bool readOne(Adafruit_INA219& ina, uint8_t addr, bool& ready, bool addShunt, float sign,
+             float offset, float gain, Reading* r) {
   if (!probe(addr)) {
     ready = false;
     return false;
@@ -120,12 +122,38 @@ bool readOne(Adafruit_INA219& ina, uint8_t addr, bool& ready, float sign, float 
     if (!ready) return false;
   }
   const float busV = ina.getBusVoltage_V();
-  const float shuntMv = ina.getShuntVoltage_mV();
   const float mA = ina.getCurrent_mA();
-  r->v = busV + shuntMv / 1000.0f;
+  r->v = addShunt ? busV + ina.getShuntVoltage_mV() / 1000.0f : busV;
   r->i = (sign * mA / 1000.0f) * gain + offset;
   r->p = r->v * r->i;
   return true;
+}
+
+// Frees a slave that holds SDA low (for example reset in the middle of a byte):
+// up to 9 SCL clocks until SDA is released, then a STOP, then restart Wire.
+// Open-drain style: a line is driven LOW or released (INPUT_PULLUP), never HIGH.
+void recoverBus() {
+  Wire.end();
+  pinMode(board::kPinSda, INPUT_PULLUP);
+  pinMode(board::kPinScl, INPUT_PULLUP);
+  delayMicroseconds(5);
+  for (int k = 0; k < 9 && digitalRead(board::kPinSda) == LOW; ++k) {
+    pinMode(board::kPinScl, OUTPUT);
+    digitalWrite(board::kPinScl, LOW);
+    delayMicroseconds(5);
+    pinMode(board::kPinScl, INPUT_PULLUP);
+    delayMicroseconds(5);
+  }
+  // STOP: SDA low -> high while SCL is high.
+  pinMode(board::kPinSda, OUTPUT);
+  digitalWrite(board::kPinSda, LOW);
+  delayMicroseconds(5);
+  pinMode(board::kPinScl, INPUT_PULLUP);
+  delayMicroseconds(5);
+  pinMode(board::kPinSda, INPUT_PULLUP);
+  delayMicroseconds(5);
+  Wire.begin(board::kPinSda, board::kPinScl);
+  Wire.setClock(board::kI2cHz);
 }
 
 }  // namespace
@@ -140,14 +168,21 @@ void Sensors::begin() {
 
 bool Sensors::simulated() const { return false; }
 
-Sample Sensors::read(uint32_t, bool, bool) {
+Sample Sensors::read(uint32_t nowMs, bool, bool) {
   Sample s;
-  s.utilityOk = readOne(inaUtility, board::kAddrInaUtility, utilityReady,
+  s.utilityOk = readOne(inaUtility, board::kAddrInaUtility, utilityReady, true,
                         board::kUtilityCurrentSign, board::kUtilityCurrentOffsetA,
                         board::kUtilityCurrentGain, &s.utility);
-  s.batteryOk = readOne(inaBattery, board::kAddrInaBattery, batteryReady,
+  s.batteryOk = readOne(inaBattery, board::kAddrInaBattery, batteryReady, false,
                         board::kBatteryCurrentSign, board::kBatteryCurrentOffsetA,
                         board::kBatteryCurrentGain, &s.battery);
+  if (health_.onRound(s.utilityOk, s.batteryOk, nowMs)) {
+    Serial.printf("[i2c] kedua INA219 gagal, pemulihan bus ke-%lu\n",
+                  (unsigned long)health_.stats().recoveries);
+    recoverBus();
+    utilityReady = batteryReady = false;  // re-init calibration on next read
+    busRecovered_ = true;
+  }
   return s;
 }
 

@@ -139,7 +139,7 @@ Bila token bocor: langsung set `API_TOKENS` ke token baru saja (langkah 5), lalu
 - **Data terlambat**: reading dengan `ts` di bawah `AGG_WATERMARK` tetap disimpan di `readings` (terlihat di `raw`) tetapi tidak mengubah `readings_1m`.
 - **Penulisan**: di dalam `LockService` script lock, satu `setValues` per sheet per request. Grid ditambah 2.000 baris sekaligus bila perlu, dan baris baru langsung diformat plain text sebelum diisi (agar `boot_id` seperti `12345678` tidak menjadi angka).
 - **Sanitasi**: setiap sel teks yang diawali `=`, `+`, `-`, `@`, tab, atau CR diberi awalan `'` (sama dengan `sanitizeCell` di `schema/index.js`), juga di CSV. Saat dibaca kembali untuk JSON, apostrof pelindung dibuang (`unsanitizeCell`) sehingga `detail` kembali seperti aslinya; CSV menyanitasi ulang nilai asli itu, jadi tidak pernah ada apostrof ganda.
-- **Cache** (CacheService, script cache): `latest` 5 detik, `events` 10 detik, `range` 30 detik (`raw`, `1m`) atau 300 detik (lebih kasar). `latest` dan `events` diinvalidasi saat ada reading atau event baru (penghitung generasi di cache). `range` hanya mengandalkan TTL, sesuai batas basi kontrak; kunci cache memakai parameter mentah, jadi permintaan tanpa `to` dalam 30 detik yang sama memakai hasil yang sama. Respons di atas 90 KB dipecah ke beberapa entri; di atas sekitar 1,8 MB tidak di-cache. `export_csv` tidak di-cache. Kunci cache tidak pernah memuat token.
+- **Cache** (CacheService, script cache): `latest` 5 detik, `events` 10 detik, `range` 30 detik (`raw`, `1m`) atau 300 detik (lebih kasar). `latest` dan `events` diinvalidasi saat ada reading atau event baru (penghitung generasi di cache yang naik 1 per doPost di dalam lock, jadi dua doPost dalam milidetik yang sama tetap mengganti generasi; bila penghitung hilang dari cache, mulai lagi dari jam dalam milidetik). `range` hanya mengandalkan TTL, sesuai batas basi kontrak; kunci cache memakai parameter mentah, jadi permintaan tanpa `to` dalam 30 detik yang sama memakai hasil yang sama. Respons di atas 90 KB dipecah ke beberapa entri; di atas sekitar 1,8 MB tidak di-cache. `export_csv` tidak di-cache. Kunci cache tidak pernah memuat token.
 
 ### Dedup 24 jam
 
@@ -148,7 +148,8 @@ Kunci kontrak `{kind}|{device_id}|{boot_id}|{seq}`. Karena `seq` naik 1 per pesa
 Keterbatasan:
 - Satu aliran menyimpan paling banyak 200 rentang. Bila data sangat sering hilang (celah `seq`), rentang paling lama dibuang, dan duplikat untuk `seq` yang sangat lama itu bisa lolos.
 - Aliran yang tidak menerima data selama 2 hari dihapus oleh trigger harian (jadi jaminan minimal 24 jam terpenuhi), dan paling banyak 1.000 aliran disimpan.
-- Status dedup disimpan setelah baris ditulis. Bila penyimpanan status gagal setelah baris tertulis, retry bridge bisa menghasilkan satu baris ganda (tidak pernah kehilangan data).
+- Agar kuota total Properties tidak habis di antara dua run trigger harian, `doPost` juga memangkas: bila jumlah aliran (termasuk yang baru) lebih dari 950, aliran dengan pembaruan tertua dihapus sampai tersisa 900 (maksimal 100 hapus per request, aliran yang sedang ditulis tidak pernah dihapus).
+- Status dedup disimpan setelah baris ditulis. Bila `setProperties` gagal (kuota, error sementara), kegagalan hanya dicatat `console.error` dan respons tetap `ok: true` karena baris sudah tersimpan; bridge menghapus batch sehingga tidak ada siklus retry yang menulis ulang. Akibatnya status dedup untuk batch itu hilang: bila batch yang sama tetap terkirim lagi (misalnya respons hilang di jaringan), bisa muncul satu baris ganda. Data tidak pernah hilang.
 - Bila Script Properties dihapus manual, dedup mulai dari kosong.
 
 ### Retensi dan perhitungan sel
@@ -182,7 +183,7 @@ Angka akun Google biasa (consumer); Google Workspace lebih longgar. Periksa hala
 | Waktu eksekusi per panggilan | 6 menit | `doPost` sekitar 8 sampai 500 item, jauh di bawah. Trigger dibatasi anggaran 60 detik (agregasi) dan sekitar 4 menit (retensi). |
 | Total runtime trigger per hari | 90 menit | 96 run agregasi x beberapa detik + 1 run retensi, perkiraan di bawah 15 menit. |
 | Eksekusi serentak | 30 per pengguna | Bridge mengirim berurutan; dashboard lewat cache route handler. Permintaan yang menunggu lock lebih dari 10 detik dijawab `LOCK_TIMEOUT` dan diulang bridge. |
-| Properties read/write | 50.000 per hari | Per `doPost` 1 baca + 1 tulis (token dari cache). Batch tiap 15 detik = sekitar 11.500 per hari. `doGet` biasanya 0 (token dan watermark dari cache). |
+| Properties read/write | 50.000 per hari | Per `doPost` 1 baca + 1 tulis (token dari cache), ditambah hapus aliran lama hanya saat lebih dari 950 aliran. Batch tiap 15 detik = sekitar 11.500 per hari. `doGet` biasanya 0 (token dan watermark dari cache). |
 | Ukuran nilai Properties | 9 KB per nilai, 500 KB total | Satu aliran dedup maksimal sekitar 5 KB (200 rentang). |
 | CacheService | nilai maksimal 100 KB, kunci 250 karakter, TTL maksimal 6 jam | Respons besar dipecah; kunci panjang di-hash MD5. |
 | Trigger | 20 per pengguna per script | Dipakai 2. |

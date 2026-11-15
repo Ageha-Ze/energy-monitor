@@ -299,3 +299,27 @@ test('envelope respons sesuai kontrak', () => {
   assert.deepEqual(JSON.parse(G.successJsonFromDataJson('{"a":1}', 7, true)),
     { ok: true, data: { a: 1 }, meta: { schema_version: 1, server_ts: 7, cached: true } });
 });
+
+test('dedupKeysToPruneOnPost: diam di bawah ambang, pangkas aliran tertua di atasnya', () => {
+  const now = 1794708000;
+  const props = { API_TOKENS: TOKEN };
+  for (let i = 0; i < 5; i++) props['dd|telemetry|a|0000000' + i] = JSON.stringify({ u: now - 100 + i, r: [[0, 1]] });
+  const updates = { 'dd|telemetry|a|new00000': JSON.stringify({ u: now, r: [[0, 0]] }) };
+  // 6 streams, threshold 6: nothing to do.
+  assert.deepEqual(plain(G.dedupKeysToPruneOnPost(props, updates, now, 6, 4, 10)), []);
+  // Over the threshold: the oldest go first, the stream being updated is kept.
+  assert.deepEqual(plain(G.dedupKeysToPruneOnPost(props, updates, now, 5, 4, 10)),
+    ['dd|telemetry|a|00000000', 'dd|telemetry|a|00000001']);
+  // Delete budget per request.
+  assert.deepEqual(plain(G.dedupKeysToPruneOnPost(props, updates, now, 5, 4, 1)), ['dd|telemetry|a|00000000']);
+  // Updating an existing stream does not count as a new one.
+  const upd2 = { 'dd|telemetry|a|00000000': JSON.stringify({ u: now, r: [[0, 2]] }) };
+  assert.deepEqual(plain(G.dedupKeysToPruneOnPost(props, upd2, now, 5, 4, 10)), []);
+});
+
+test('nextGeneration: penghitung naik, mulai dari jam bila kosong atau rusak', () => {
+  assert.equal(G.nextGeneration('41', 1000), '42');
+  assert.equal(G.nextGeneration(null, 1794708000123), '1794708000123');
+  assert.equal(G.nextGeneration('abc', 5), '5');
+  assert.equal(G.nextGeneration('0', 5), '5');
+});

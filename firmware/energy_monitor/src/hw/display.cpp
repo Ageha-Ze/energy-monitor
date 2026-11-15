@@ -9,7 +9,6 @@
 namespace {
 
 LiquidCrystal_I2C* lcd = nullptr;
-char shown[4][21];  // last text per row, only changed rows are rewritten
 
 bool probe(uint8_t addr) {
   Wire.beginTransmission(addr);
@@ -29,21 +28,29 @@ bool Display::begin() {
   lcd = new LiquidCrystal_I2C(addr_, 20, 4);
   lcd->init();
   lcd->backlight();
-  memset(shown, 0, sizeof shown);
   Serial.printf("[lcd] 20x4 di 0x%02X\n", addr_);
-  line(0, "Energy Monitor");
-  line(1, "fw " FW_VERSION);
+  // Splash written in full once at boot, before the ATS loop starts.
+  frame_.set(0, "Energy Monitor");
+  frame_.set(1, "fw " FW_VERSION);
+  frame_.invalidate();
+  while (frame_.nextDirty() >= 0) service();
   return true;
 }
 
-void Display::line(uint8_t row, const char* text) {
-  if (!lcd || row > 3) return;
-  char padded[21];
-  snprintf(padded, sizeof padded, "%-20.20s", text);
-  if (strcmp(padded, shown[row]) == 0) return;
-  memcpy(shown[row], padded, sizeof padded);
-  lcd->setCursor(0, row);
-  lcd->print(padded);
+void Display::service() {
+  if (!lcd) return;
+  const int next = frame_.nextDirty();
+  if (next < 0) return;
+  const uint8_t row = (uint8_t)next;
+  uint8_t from = 0, to = 0;
+  frame_.dirtySpan(row, &from, &to);
+  const uint32_t t0 = micros();
+  lcd->setCursor(from, row);
+  const char* text = frame_.wanted(row);
+  for (uint8_t k = from; k <= to; ++k) lcd->write((uint8_t)text[k]);
+  frame_.markShown(row);
+  const uint32_t us = micros() - t0;
+  if (us > maxRowUs_) maxRowUs_ = us;
 }
 
 void Display::render(const DisplayModel& m) {
@@ -52,11 +59,11 @@ void Display::render(const DisplayModel& m) {
   const char* src = m.transferring ? "PINDAH" : (m.source == Source::Battery ? "BATT" : "PLN");
   snprintf(b, sizeof b, "%-6s PLN:%-4s %s%s", src, m.alarms.utilityDown ? "MATI" : "OK",
            m.simulated ? "S" : " ", m.online ? "*" : "!");
-  line(0, b);
+  frame_.set(0, b);
   snprintf(b, sizeof b, "U %5.2fV %6.3fA", m.utilityV, m.utilityI);
-  line(1, b);
+  frame_.set(1, b);
   snprintf(b, sizeof b, "B %5.2fV %+6.3fA", m.batteryV, m.batteryI);
-  line(2, b);
+  frame_.set(2, b);
   const char* alarm = m.alarms.batteryCritical ? "KRIT" : (m.alarms.batteryLow ? "LOW" : "");
   if (m.runtimeValid && m.runtimeMin < 999.5f) {
     snprintf(b, sizeof b, "%3.0f%% %4.1fW %3.0fm %s", m.socPct, m.loadP, m.runtimeMin, alarm);
@@ -66,5 +73,5 @@ void Display::render(const DisplayModel& m) {
   } else {
     snprintf(b, sizeof b, "%3.0f%% %4.1fW --m %s", m.socPct, m.loadP, alarm);
   }
-  line(3, b);
+  frame_.set(3, b);
 }

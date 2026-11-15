@@ -49,6 +49,8 @@ export function Diagnostics({
       <Row label="Pesan diterima" value={String(stats.received)} />
       <Row label="Ditolak validasi" value={String(stats.rejected)} />
       <Row label="Duplikat, terlambat" value={`${stats.duplicate}, ${stats.outOfOrder}`} />
+      <Row label="Dibuang, ts masa depan" value={String(stats.future)} />
+      <Row label="Diabaikan, perangkat lain atau LWT lama" value={String(stats.ignored)} />
     </dl>
   );
 }

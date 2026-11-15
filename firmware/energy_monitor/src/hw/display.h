@@ -3,6 +3,7 @@
 
 #include <stdint.h>
 
+#include "../core/lcd_frame.h"
 #include "../core/types.h"
 
 struct DisplayModel {
@@ -22,10 +23,18 @@ struct DisplayModel {
 class Display {
  public:
   bool begin();  // false when no LCD answers on either address
+  // Composes the text only (no I2C traffic).
   void render(const DisplayModel& m);
+  // Writes at most one changed row. Call once per loop iteration (QA S-04).
+  void service();
+  // Forces a full redraw, spread over the next loop iterations (after bus recovery).
+  void invalidate() { frame_.invalidate(); }
   uint8_t address() const { return addr_; }
+  // Longest single-row write so far, microseconds (for the serial log).
+  uint32_t maxRowWriteUs() const { return maxRowUs_; }
 
  private:
-  void line(uint8_t row, const char* text);
+  LcdFrame frame_;
   uint8_t addr_ = 0;
+  uint32_t maxRowUs_ = 0;
 };

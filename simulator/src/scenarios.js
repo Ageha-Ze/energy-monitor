@@ -1,6 +1,7 @@
 // Scenario definitions. Times are physical seconds (scaled by timeFactor relative to wall clock).
 // Each step fires when `after` seconds passed since the previous step AND `until(state)` (if any) holds.
-// Step actions: utility (bool), load (1|2), wifi ('down'|'up'), corrupt (list), timeFactor, note, end.
+// Step actions: utility (bool), adaptor ('weak'|'normal'), load (1|2), wifi ('down'|'up'), corrupt (list),
+// timeFactor, note, end.
 
 export const CORRUPTIONS = [
   'malformed_json',
@@ -69,6 +70,17 @@ export const SCENARIOS = {
       { after: 20, utility: true, note: 'wifi: PLN pulih saat offline' },
       { after: 14, wifi: 'up', note: 'wifi: tersambung, kirim buffer (event dulu)' },
       { after: 20, end: true },
+    ],
+  },
+  chatter: {
+    description: 'Adaptor lemah (10,3 V berbeban, 12,1 V tanpa beban) selama 1 jam: waktu tunggu pulih bertingkat membatasi transfer',
+    timeFactor: 10,
+    steps: [
+      { after: 0, utility: true, load: 2, adaptor: 'normal', note: 'chatter: utility normal, beban 24 W' },
+      { after: 10, adaptor: 'weak', note: 'chatter: adaptor lemah, ATS bolak balik dengan tunggu pulih bertingkat' },
+      { after: 3600, adaptor: 'normal', note: 'chatter: adaptor normal kembali' },
+      { after: 0, until: (s) => s.source === 'utility', note: 'chatter: kembali ke utility' },
+      { after: 30, end: true },
     ],
   },
   corrupt: {

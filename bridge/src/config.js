@@ -2,6 +2,12 @@
 import { isValidTopicPrefix } from 'energy-monitor-contract';
 
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]{32,128}$/;
+const DEVICE_ID_PATTERN = /^[a-z][a-z0-9-]{2,31}$/;
+const MQTT_PROTOCOLS = ['mqtt:', 'mqtts:', 'ws:', 'wss:'];
+
+// Old placeholder prefixes that pass the pattern; using one means sharing a topic with every
+// copy of the repo on the public broker (QA S-09).
+export const EXAMPLE_PREFIXES = ['emon/ganti0dengan0hex0acak0minimal024'];
 
 function int(env, name, def, { min = 0, max = Number.MAX_SAFE_INTEGER } = {}) {
   const raw = env[name];
@@ -30,7 +36,12 @@ export function loadConfig(env = process.env) {
     }
   };
 
-  cfg.mqttUrl = env.MQTT_URL || 'mqtt://broker.hivemq.com:1883';
+  cfg.mqttUrl = env.MQTT_URL || 'mqtts://broker.hivemq.com:8883';
+  try {
+    if (!MQTT_PROTOCOLS.includes(new URL(cfg.mqttUrl).protocol)) throw new Error();
+  } catch {
+    errors.push('MQTT_URL must be mqtt://, mqtts:// (TLS), ws:// or wss:// with a host');
+  }
   cfg.mqttUsername = env.MQTT_USERNAME || undefined;
   cfg.mqttPassword = env.MQTT_PASSWORD || undefined;
   cfg.mqttClientId = env.MQTT_CLIENT_ID || `emon-bridge-${Math.random().toString(16).slice(2, 10)}`;
@@ -38,9 +49,25 @@ export function loadConfig(env = process.env) {
   cfg.mqttKeepaliveS = tryGet(() => int(env, 'MQTT_KEEPALIVE_S', 30, { min: 5, max: 600 }));
 
   cfg.topicPrefix = env.TOPIC_PREFIX;
-  if (!isValidTopicPrefix(cfg.topicPrefix)) {
+  if (EXAMPLE_PREFIXES.includes(cfg.topicPrefix)) {
+    errors.push('TOPIC_PREFIX is still the example value from .env.example; generate your own random segment');
+  } else if (!isValidTopicPrefix(cfg.topicPrefix)) {
     errors.push('TOPIC_PREFIX missing or invalid (pattern ^[a-z][a-z0-9-]{0,15}/[a-z0-9]{24,64}$)');
   }
+
+  // Abuse guard (public broker without auth). Empty allowlist = accept every device_id.
+  cfg.allowedDeviceIds = (env.ALLOWED_DEVICE_IDS ?? '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const badIds = cfg.allowedDeviceIds.filter((id) => !DEVICE_ID_PATTERN.test(id));
+  if (badIds.length) errors.push(`ALLOWED_DEVICE_IDS has invalid device_id: ${badIds.join(', ')} (pattern ^[a-z][a-z0-9-]{2,31}$)`);
+  cfg.rateTelemetryPerS = tryGet(() => int(env, 'RATE_TELEMETRY_PER_S', 2, { max: 1000 }));
+  cfg.rateTelemetryBurst = tryGet(() => int(env, 'RATE_TELEMETRY_BURST', 120, { min: 1, max: 100000 }));
+  cfg.rateEventsPerMin = tryGet(() => int(env, 'RATE_EVENTS_PER_MIN', 20, { max: 100000 }));
+  cfg.rateEventsBurst = tryGet(() => int(env, 'RATE_EVENTS_BURST', 40, { min: 1, max: 100000 }));
+  cfg.maxNewBootsPerHour = tryGet(() => int(env, 'MAX_NEW_BOOTS_PER_HOUR', 10, { max: 100000 }));
+  cfg.limitLogIntervalMs = tryGet(() => int(env, 'LIMIT_LOG_INTERVAL_MS', 60000, { min: 0 }));
 
   cfg.appsScriptUrl = env.APPS_SCRIPT_URL;
   if (!cfg.appsScriptUrl || !/^https?:\/\//.test(cfg.appsScriptUrl)) errors.push('APPS_SCRIPT_URL missing or not http(s)');
@@ -87,6 +114,7 @@ export function describeConfig(cfg) {
     topicPrefix: cfg.topicPrefix.split('/')[0] + '/***',
     appsScript,
     batchIntervalMs: cfg.batchIntervalMs,
+    allowedDeviceIds: cfg.allowedDeviceIds?.length ? cfg.allowedDeviceIds : 'all',
     queueFile: cfg.queueFile,
   };
 }

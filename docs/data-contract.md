@@ -62,7 +62,7 @@ Web dapat memakai paket ini lewat dependensi lokal `"energy-monitor-contract": "
 
 ### Format `TOPIC_PREFIX`
 
-Pola: `^[a-z][a-z0-9-]{0,15}/[a-z0-9]{24,64}$`, yaitu satu label pendek, garis miring, lalu segmen acak minimal 24 karakter huruf kecil dan angka. Contoh: `emon/3f9c2a7be41d4c0a9b8e7f6a5d4c3b2a`.
+Pola: `^[a-z][a-z0-9-]{0,15}/[a-z0-9]{24,64}$`, yaitu satu label pendek, garis miring, lalu segmen acak minimal 24 karakter huruf kecil dan angka. Contoh: `emon/3f9c2a7be41d4c0a9b8e7f6a5d4c3b2a`. Contoh ini hanya ilustrasi; jangan dipakai, karena di broker publik semua salinan repo akan berbagi topik yang sama.
 
 Buat segmen acak dengan, misalnya, `node -e "console.log(require('crypto').randomBytes(16).toString('hex'))"` (32 karakter hex, 128 bit). Tidak boleh mengandung `+`, `#`, `$`, spasi, huruf besar, atau garis miring di awal/akhir. Nilai hanya dari env (`TOPIC_PREFIX`), contoh di `.env.example`. Prefix ini terlihat oleh siapa pun yang membuka dashboard; itu diterima (lihat `docs/assumptions.md`).
 

@@ -25,7 +25,7 @@ export function createAlarms() {
           critical = true;
           out.push({ type: 'battery_critical', detail: `V baterai < ${CUTOFF_V} V` });
         }
-      } else if (!discharging || v >= CRITICAL_CLEAR_V) {
+      } else if (v > CRITICAL_CLEAR_V) {
         critical = false;
         out.push({ type: 'battery_critical_cleared', detail: '' });
       }

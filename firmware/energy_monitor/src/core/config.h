@@ -24,6 +24,20 @@ constexpr uint32_t kUtilityDownMs = 300;
 constexpr float kUtilityUpV = 11.5f;
 constexpr uint32_t kUtilityUpMs = 5000;
 constexpr uint32_t kDeadTimeMs = 50;       // minimum, break before make
+// Anti chatter (QA T-03): utility down again within kRelapseWindowMs after a
+// transfer back doubles the restore hold (5, 10, 20, ... s, capped). The hold
+// returns to kUtilityUpMs once utility has stayed up for kBackoffResetMs.
+constexpr uint32_t kRelapseWindowMs = 60000;
+constexpr uint32_t kUtilityUpMaxMs = 300000;
+constexpr uint32_t kBackoffResetMs = 600000;
+// Fallback (QA S-02): on utility and its INA219 unreadable longer than this,
+// move the load to the battery.
+constexpr uint32_t kUtilitySensorFailMs = 1000;
+
+// I2C bus recovery (QA S-02): both INA219 failing this many consecutive samples
+// triggers 9 SCL pulses + STOP, at most once per kI2cRecoverMinIntervalMs.
+constexpr uint32_t kI2cRecoverAfterFails = 5;
+constexpr uint32_t kI2cRecoverMinIntervalMs = 2000;
 
 // Load
 constexpr float kLoadLevel2W = 18.0f;      // >= this is level 2 (24 W load)

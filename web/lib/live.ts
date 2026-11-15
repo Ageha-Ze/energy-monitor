@@ -9,6 +9,10 @@ export const LIVE_BUFFER_MAX = 2000;
 export const EVENT_BUFFER_MAX = 300;
 /** Battery current below this magnitude is treated as idle (sensor noise). */
 export const BATTERY_IDLE_A = 0.02;
+/** Samples with ts further ahead of the browser clock than this are dropped (same limit as Apps Script TS_IN_FUTURE). */
+export const FUTURE_TS_TOLERANCE_S = 60;
+/** Distinct device_ids remembered for the multi-device warning. */
+export const SEEN_DEVICES_MAX = 10;
 
 export type BrokerState = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'offline' | 'error';
 
@@ -18,11 +22,17 @@ export interface LiveStats {
   duplicate: number;
   outOfOrder: number;
   ignored: number;
+  /** Dropped because ts is more than FUTURE_TS_TOLERANCE_S ahead of the browser clock. */
+  future: number;
 }
 
 export interface LiveState {
   /** Device the dashboard follows (configured, or first one seen). */
   deviceId: string | null;
+  /** True when deviceId came from NEXT_PUBLIC_DEVICE_ID. */
+  deviceConfigured: boolean;
+  /** Distinct device_ids seen on the prefix (bounded), in order of first appearance. */
+  seenDevices: string[];
   /** Sorted ascending by ts, deduplicated by boot_id and seq. */
   telemetry: Telemetry[];
   /** Sample with the greatest ts; late or replayed samples never replace it. */
@@ -40,6 +50,8 @@ export interface LiveState {
 export function initialLiveState(deviceId: string | null = null): LiveState {
   return {
     deviceId,
+    deviceConfigured: deviceId !== null,
+    seenDevices: [],
     telemetry: [],
     latest: null,
     latestAdvancedAtMs: null,
@@ -47,7 +59,7 @@ export function initialLiveState(deviceId: string | null = null): LiveState {
     status: null,
     statusReceivedAtMs: null,
     broker: 'idle',
-    stats: { received: 0, rejected: 0, duplicate: 0, outOfOrder: 0, ignored: 0 },
+    stats: { received: 0, rejected: 0, duplicate: 0, outOfOrder: 0, ignored: 0, future: 0 },
   };
 }
 
@@ -121,6 +133,26 @@ export function mergeEvents(
   return [...map.values()].sort((a, b) => (b.ts !== a.ts ? b.ts - a.ts : b.seq - a.seq));
 }
 
+/** True when a sample claims a time too far ahead of the browser clock (spoofed or broken clock). */
+export function isFutureTs(ts: number | undefined, nowMs: number, toleranceS = FUTURE_TS_TOLERANCE_S): boolean {
+  return ts !== undefined && ts > nowMs / 1000 + toleranceS;
+}
+
+/** Records a device_id; returns the same array when nothing changed. */
+export function noteDevice(seen: readonly string[], deviceId: string, max = SEEN_DEVICES_MAX): string[] {
+  if (seen.includes(deviceId) || seen.length >= max) return seen as string[];
+  return [...seen, deviceId];
+}
+
+/**
+ * Other devices seen on the prefix while following the first one automatically.
+ * Empty when NEXT_PUBLIC_DEVICE_ID is set (others are then ignored on purpose).
+ */
+export function otherDevices(state: Pick<LiveState, 'deviceId' | 'deviceConfigured' | 'seenDevices'>): string[] {
+  if (state.deviceConfigured) return [];
+  return state.seenDevices.filter((d) => d !== state.deviceId);
+}
+
 function acceptDevice(state: LiveState, deviceId: string): { ok: boolean; deviceId: string } {
   if (state.deviceId === null) return { ok: true, deviceId };
   return { ok: state.deviceId === deviceId, deviceId: state.deviceId };
@@ -134,6 +166,26 @@ export function liveReducer(state: LiveState, action: LiveAction): LiveState {
       return state.broker === action.state ? state : { ...state, broker: action.state };
     case 'rejected':
       return { ...state, stats: { ...state.stats, rejected: state.stats.rejected + 1 } };
+    case 'telemetry':
+    case 'event':
+    case 'status': {
+      // Checked before the device lock so a spoofed future sample cannot pick the followed device.
+      const ts = 'ts' in action.msg ? action.msg.ts : undefined;
+      if (isFutureTs(ts, action.nowMs)) {
+        return { ...state, stats: { ...state.stats, future: state.stats.future + 1 } };
+      }
+      const seenDevices = noteDevice(state.seenDevices, action.msg.device_id);
+      const next = seenDevices === state.seenDevices ? state : { ...state, seenDevices };
+      return reduceSample(next, action);
+    }
+  }
+}
+
+function reduceSample(
+  state: LiveState,
+  action: Extract<LiveAction, { type: 'telemetry' | 'event' | 'status' }>,
+): LiveState {
+  switch (action.type) {
     case 'telemetry': {
       const dev = acceptDevice(state, action.msg.device_id);
       if (!dev.ok) return { ...state, stats: { ...state.stats, ignored: state.stats.ignored + 1 } };

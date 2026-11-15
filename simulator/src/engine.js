@@ -144,6 +144,7 @@ export function createEngine({
       for (const a of actions) {
         if (a.timeFactor !== undefined) scenarioFactor = a.timeFactor;
         if (a.utility !== undefined) device.setUtility(a.utility);
+        if (a.adaptor !== undefined) device.setWeakAdaptor(a.adaptor === 'weak');
         if (a.load !== undefined) device.setLoadLevel(a.load);
         if (a.wifi) wifi = a.wifi;
         if (a.corrupt) corrupt = a.corrupt;

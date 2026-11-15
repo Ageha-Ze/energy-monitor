@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { EventsResult, LatestResult, RangeResult } from '@/lib/contract';
 import { publicConfig } from '@/lib/config';
-import { activeAlarms, classifyLink, mergeEvents } from '@/lib/live';
+import { activeAlarms, classifyLink, mergeEvents, otherDevices } from '@/lib/live';
 import { RANGE_PRESETS, DEFAULT_RANGE, presetFor, windowFor, type RangeKey } from '@/lib/ranges';
 import { formatDateTime } from '@/lib/format';
 import { archiveNote, mergeSeries } from '@/lib/series';
@@ -65,6 +65,7 @@ export function Dashboard() {
   const current = live.latest ?? latestData?.reading ?? null;
   const stale = link.state !== 'online';
   const alarms = activeAlarms(current);
+  const others = otherDevices(live);
 
   // Visible chart window slides with the clock; never cut off the newest device sample.
   const span = presetFor(rangeKey).spanS;
@@ -110,6 +111,17 @@ export function Dashboard() {
           ) : null}
 
           <AlarmBanner alarms={alarms} stale={stale} />
+
+          {others.length > 0 ? (
+            <div role="alert" className="rounded-lg border-2 border-warn bg-warn/12 px-4 py-3">
+              <div className="text-lg font-bold uppercase tracking-wider text-warn">Lebih dari satu perangkat terdeteksi</div>
+              <p className="text-base text-ink">
+                Dashboard mengikuti perangkat pertama, <span className="num font-semibold">{live.deviceId}</span>. Pesan dari{' '}
+                <span className="num font-semibold">{others.join(', ')}</span> diabaikan. Topik ini bisa dipakai pihak lain; isi
+                NEXT_PUBLIC_DEVICE_ID agar dashboard hanya mengikuti perangkat yang benar.
+              </p>
+            </div>
+          ) : null}
 
           {fromStore ? (
             <p className="text-sm text-muted">Menampilkan pembacaan terakhir yang tersimpan sambil menunggu data live.</p>

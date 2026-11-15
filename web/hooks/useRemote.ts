@@ -1,7 +1,8 @@
 'use client';
 // Polls one of our own route handlers. Keeps the last good data while refreshing or on error.
+// Retryable failures are retried with backoff even when periodic refresh is off.
 import { useEffect, useState } from 'react';
-import { describeError, isApiEnvelope, type DataSource } from '@/lib/api';
+import { isApiEnvelope, nextAttemptMs, remoteErrorMessage, type DataSource } from '@/lib/api';
 
 export interface RemoteState<T> {
   data: T | null;
@@ -26,26 +27,32 @@ export function useRemote<T>(url: string | null, refreshMs: number): RemoteState
     let ctrl: AbortController | null = null;
     let timer: ReturnType<typeof setTimeout> | null = null;
     let stopped = false;
+    let failures = 0;
 
     const load = async () => {
       ctrl?.abort();
       ctrl = new AbortController();
       setState((s) => ({ ...s, loading: true }));
+      let delay: number | null = refreshMs > 0 ? refreshMs : null;
       try {
         const res = await fetch(url, { signal: ctrl.signal, headers: { accept: 'application/json' } });
         const body: unknown = await res.json();
         if (!isApiEnvelope(body)) throw new Error('format');
         const source = (body as { source?: DataSource }).source ?? null;
         if (body.ok) {
+          failures = 0;
           setState({ data: body.data as T, error: null, loading: false, source, dataKey: url });
         } else {
-          setState((s) => ({ ...s, error: describeError(body.error.code), loading: false, source }));
+          const { code, retryable } = body.error;
+          delay = nextAttemptMs(retryable === true, failures++, refreshMs);
+          setState((s) => ({ ...s, error: remoteErrorMessage(code, delay), loading: false, source }));
         }
       } catch (e) {
         if (e instanceof DOMException && e.name === 'AbortError') return;
-        setState((s) => ({ ...s, error: describeError('NETWORK'), loading: false }));
+        delay = nextAttemptMs(true, failures++, refreshMs);
+        setState((s) => ({ ...s, error: remoteErrorMessage('NETWORK', delay), loading: false }));
       }
-      if (!stopped && refreshMs > 0) timer = setTimeout(load, refreshMs);
+      if (!stopped && delay !== null) timer = setTimeout(load, delay);
     };
     load();
 

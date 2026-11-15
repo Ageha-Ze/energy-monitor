@@ -4,7 +4,9 @@
 #include "core/ats.h"
 #include "core/battery.h"
 #include "core/config.h"
+#include "core/i2c_health.h"
 #include "core/json_writer.h"
+#include "core/lcd_frame.h"
 #include "core/monitor.h"
 #include "core/payloads.h"
 #include "core/ring_buffer.h"
@@ -134,10 +136,16 @@ void testAtsRestoreHysteresis() {
 
 void testAtsSensorFailureAndInterlock() {
   AtsController a;
-  a.begin(0.0f, false, 0);  // sensor missing at boot: stay on utility
+  a.begin(0.0f, false, 0);  // sensor missing at boot: start on utility
   CHECK(a.relayUtility() && !a.utilityDown());
-  for (uint32_t t = 100; t < 2000; t += 100) CHECK(a.onSample(0.0f, false, t).count == 0);
+  // Still unreadable after more than 1 s: fallback to the battery (QA S-02).
+  for (uint32_t t = 100; t <= 1000; t += 100) CHECK(a.onSample(0.0f, false, t).count == 0);
   CHECK(a.relayUtility());
+  AtsEvents f = a.onSample(0.0f, false, 1100);
+  CHECK(f.count == 1 && f.items[0] == AtsEvent::UtilityDown);
+  CHECK(a.downReason() == DownReason::SensorFailure);
+  f = a.tick(1150);
+  CHECK(f.count == 1 && f.items[0] == AtsEvent::Transfer && a.relayBattery());
 
   // Pseudo random voltages, tick every 10 ms: relays never both closed.
   AtsController b;
@@ -147,8 +155,9 @@ void testAtsSensorFailureAndInterlock() {
   for (uint32_t t = 10; t < 600000; t += 10) {
     if (t % 100 == 0) {
       rng = rng * 1664525u + 1013904223u;
-      // Long on/off periods plus random noise.
-      const bool on = ((t / 7000) % 3) != 0;
+      // On 70 s, off 7 s, plus random noise. On stays > 60 s after restore so the
+      // anti chatter backoff does not kick in (tested separately).
+      const bool on = ((t / 7000) % 11) != 0;
       const float v = (on ? 12.0f : 0.5f) + ((float)(rng >> 24) / 255.0f - 0.5f) * 0.8f;
       b.onSample(v, true, t);
     }
@@ -160,12 +169,21 @@ void testAtsSensorFailureAndInterlock() {
 }
 
 void testOcvAndEnergy() {
-  CHECK_NEAR(ocvToSoc(12.80f), 100.0, 1e-3);
+  // Shared table from docs/assumptions.md (QA S-05): every point both ways.
+  const float tableV[11] = {11.31f, 11.51f, 11.66f, 11.81f, 11.96f, 12.10f,
+                            12.24f, 12.37f, 12.50f, 12.62f, 12.73f};
+  for (int k = 0; k <= 10; ++k) {
+    CHECK_NEAR(ocvToSoc(tableV[k]), k * 10.0, 1e-3);
+    CHECK_NEAR(socToOcv((float)k * 10.0f), tableV[k], 1e-4);
+  }
   CHECK_NEAR(ocvToSoc(13.60f), 100.0, 1e-3);
-  CHECK_NEAR(ocvToSoc(12.24f), 50.0, 1e-3);
-  CHECK_NEAR(ocvToSoc(12.17f), 45.0, 1e-2);
+  CHECK_NEAR(ocvToSoc(12.80f), 100.0, 1e-3);
+  CHECK_NEAR(ocvToSoc(12.17f), 55.0, 1e-2);  // midway 12.10 .. 12.24
+  CHECK_NEAR(ocvToSoc(12.0f), 50.0 - 0.10 / 0.14 * 10.0, 1e-2);  // about 42.9 %
+  CHECK_NEAR(ocvToSoc(11.41f), 5.0, 1e-2);
   CHECK_NEAR(ocvToSoc(11.0f), 0.0, 1e-3);
-  CHECK_NEAR(socToOcv(50.0f), 12.24, 1e-3);
+  CHECK_NEAR(socToOcv(-5.0f), 11.31, 1e-4);
+  CHECK_NEAR(socToOcv(120.0f), 12.73, 1e-4);
   CHECK_NEAR(ocvToSoc(socToOcv(73.0f)), 73.0, 1e-2);
 
   CHECK_NEAR(energyWhRemaining(100.0f), 42.0, 1e-3);
@@ -265,10 +283,10 @@ void testSocRestCorrection() {
   SocEstimator s;
   s.begin(80.0f);
   uint32_t t = 0;
-  // Rest at 12.24 V (50 % in table), no charger.
-  for (; t < 600000; t += 1000) s.update(12.24f, 0.0f, false, t);
+  // Rest at 12.10 V (50 % in table), no charger.
+  for (; t < 600000; t += 1000) s.update(12.10f, 0.0f, false, t);
   CHECK_NEAR(s.socPct(), 80.0, 1e-3);  // hold time not yet elapsed
-  for (; t < 600000 + 1800000; t += 1000) s.update(12.24f, 0.0f, false, t);
+  for (; t < 600000 + 1800000; t += 1000) s.update(12.10f, 0.0f, false, t);
   // 30 min with tau 10 min: 50 + 30 * e^-3 ~ 51.5
   CHECK(s.socPct() < 53.0f && s.socPct() > 50.0f);
 
@@ -688,6 +706,408 @@ void testMonitorBatteryDrain() {
   dumpPayload("telemetry", "loop-drained", b);
 }
 
+
+// ---- Fase 4 (QA T-03, S-02, S-04, S-05) ----
+
+// Weak adaptor: 10.3 V with the load on relay CH1, 12.1 V unloaded.
+float weakAdaptorV(bool relayUtility) { return relayUtility ? 10.3f : 12.1f; }
+
+struct AtsRun {
+  AtsController a;
+  int transfers = 0, downs = 0, restores = 0;
+  uint32_t lastDown = 0;
+  uint32_t gaps[64] = {};  // down -> restored, ms
+  int nGaps = 0;
+  bool interlockOk = true;
+  void count(const AtsEvents& e, uint32_t t) {
+    for (uint8_t k = 0; k < e.count; ++k) {
+      if (e.items[k] == AtsEvent::Transfer) ++transfers;
+      if (e.items[k] == AtsEvent::UtilityDown) {
+        ++downs;
+        lastDown = t;
+      }
+      if (e.items[k] == AtsEvent::UtilityRestored) {
+        ++restores;
+        if (nGaps < 64) gaps[nGaps++] = t - lastDown;
+      }
+    }
+  }
+  // 10 ms ticks, a sample every 100 ms; voltage from the weak adaptor model.
+  void run(uint32_t from, uint32_t to) {
+    for (uint32_t t = from; t < to; t += 10) {
+      if (t % 100 == 0) count(a.onSample(weakAdaptorV(a.relayUtility()), true, t), t);
+      count(a.tick(t), t);
+      if (a.relayUtility() && a.relayBattery()) interlockOk = false;
+    }
+  }
+};
+
+void testAtsBackoffWeakAdaptor() {
+  static AtsRun r;
+  r.a.begin(12.1f, true, 0);  // boots unloaded, relay CH1 closes, voltage sags
+  r.run(10, 3600000);         // 1 hour
+
+  // Restore holds: 5, 10, 20, 40, 80, 160, 300, 300, ... s. The gap from
+  // utility_down to utility_restored is hold + 100 ms (first unloaded sample).
+  const uint32_t expected[] = {5000, 10000, 20000, 40000, 80000, 160000, 300000, 300000};
+  CHECK(r.nGaps >= 8);
+  for (int k = 0; k < 8 && k < r.nGaps; ++k) CHECK(r.gaps[k] == expected[k] + 100);
+  for (int k = 8; k < r.nGaps; ++k) CHECK(r.gaps[k] == 300000 + 100);
+  CHECK(r.a.restoreHoldMs() == 300000);
+  CHECK(r.interlockOk);
+  // Before the fix: 1359 transfers per hour. Now bounded by the 300 s cap.
+  CHECK(r.transfers <= 40);
+  CHECK(r.downs == r.restores + 1 || r.downs == r.restores);
+  t::out("    T-03 weak adaptor 1 h (ATS): transfers=");
+  t::outInt(r.transfers);
+  t::out(" utility_down=");
+  t::outInt(r.downs);
+  t::out(" utility_restored=");
+  t::outInt(r.restores);
+  t::out("\n");
+}
+
+void testAtsBackoffReset() {
+  AtsController a;
+  a.begin(12.0f, true, 0);
+  uint32_t t = 0;
+  auto feed = [&](float v, uint32_t ms) {
+    const uint32_t end = t + ms;
+    while (t < end) {
+      t += 10;
+      if (t % 100 == 0) a.onSample(v, true, t);
+      a.tick(t);
+    }
+  };
+  // Outage, restore after 5 s, relapse 10 s later: hold doubles to 10 s.
+  feed(0.0f, 2000);
+  CHECK(a.utilityDown() && a.restoreHoldMs() == 5000);
+  feed(12.0f, 5200);
+  CHECK(!a.utilityDown());
+  feed(12.0f, 10000);
+  feed(0.0f, 1000);
+  CHECK(a.utilityDown() && a.restoreHoldMs() == 10000);
+  // 9.9 s of good voltage is not enough any more.
+  feed(12.0f, 9900);
+  CHECK(a.utilityDown());
+  feed(12.0f, 300);
+  CHECK(!a.utilityDown());
+  // Down again after 61 s on utility: outside the 60 s window, no doubling.
+  feed(12.0f, 61000);
+  feed(0.0f, 1000);
+  CHECK(a.utilityDown() && a.restoreHoldMs() == 10000);
+  feed(12.0f, 10200);
+  CHECK(!a.utilityDown());
+  // Utility stable 10 min after the transfer back: hold resets to 5 s.
+  feed(12.0f, 599000);
+  CHECK(a.restoreHoldMs() == 10000);
+  feed(12.0f, 1500);
+  CHECK(a.restoreHoldMs() == 5000);
+  // A later relapse starts again from 5 s (the window closed with the reset).
+  feed(0.0f, 1000);
+  CHECK(a.utilityDown() && a.restoreHoldMs() == 5000);
+  feed(12.0f, 5200);
+  CHECK(!a.utilityDown());
+
+  // Cap at 300 s with a custom config.
+  AtsConfig c;
+  c.upMs = 200000;
+  AtsController b(c);
+  b.begin(0.0f, true, 0);
+  t = 0;
+  uint32_t tt = 0;
+  auto feedB = [&](float v, uint32_t ms) {
+    const uint32_t end = tt + ms;
+    while (tt < end) {
+      tt += 10;
+      if (tt % 100 == 0) b.onSample(v, true, tt);
+      b.tick(tt);
+    }
+  };
+  feedB(12.0f, 200200);
+  CHECK(!b.utilityDown());
+  feedB(0.0f, 1000);
+  CHECK(b.utilityDown() && b.restoreHoldMs() == 300000);  // 400 s capped
+}
+
+void testMonitorWeakAdaptorHour() {
+  static Monitor m;
+  Sample s;
+  s.battery = Reading{12.6f, -0.9f, -11.34f};
+  s.utility = Reading{12.1f, 0.0f, 0.0f};
+  m.begin(s, 0);
+  int transfers = 0, downs = 0, restores = 0, other = 0;
+  bool interlockOk = true;
+  EventRecord e;
+  TelemetryRecord tr;
+  for (uint32_t t = 10; t < 3600000; t += 10) {
+    m.tick(t);
+    if (m.relayUtility() && m.relayBattery()) interlockOk = false;
+    if (t % 100 == 0) {
+      const bool loaded = m.relayUtility();
+      s.utility.v = weakAdaptorV(loaded);
+      s.utility.i = loaded ? 1.1f : 0.0f;
+      s.utility.p = s.utility.v * s.utility.i;
+      // Charger present while mains is there; on battery the load discharges it.
+      s.battery = m.relayBattery() ? Reading{12.4f, -1.0f, -12.4f} : Reading{13.4f, 0.3f, 4.02f};
+      m.onSample(s, t, t / 1000, -60);
+    }
+    while (m.popEvent(&e)) {
+      if (e.type == EventType::AtsTransfer) ++transfers;
+      else if (e.type == EventType::UtilityDown) ++downs;
+      else if (e.type == EventType::UtilityRestored) ++restores;
+      else ++other;
+    }
+    while (m.popTelemetry(&tr)) {
+    }
+  }
+  CHECK(interlockOk);
+  CHECK(transfers <= 40 && transfers >= 20);
+  CHECK(m.eventsDropped() == 0);
+  t::out("    T-03 weak adaptor 1 h (Monitor): ats_transfer=");
+  t::outInt(transfers);
+  t::out(" utility_down=");
+  t::outInt(downs);
+  t::out(" utility_restored=");
+  t::outInt(restores);
+  t::out(" other=");
+  t::outInt(other);
+  t::out("\n");
+}
+
+void testAveragerSkipsFailedSamples() {
+  Averager a;
+  // Mixed window: failed samples carry garbage (zeros) and must not count.
+  a.add(Reading{12.0f, 1.0f, 0}, true, Reading{13.0f, 0.2f, 0}, true);
+  a.add(Reading{0.0f, 0.0f, 0}, false, Reading{12.0f, 0.4f, 0}, true);
+  a.add(Reading{12.2f, 1.2f, 0}, true, Reading{0.0f, 0.0f, 0}, false);
+  CHECK(a.utilityCount() == 2 && a.batteryCount() == 2);
+  Reading u, b;
+  WindowResult w = a.finish(&u, &b);
+  CHECK(w.utilityFresh && w.batteryFresh);
+  CHECK_NEAR(u.v, 12.1, 1e-5);
+  CHECK_NEAR(u.i, 1.1, 1e-5);
+  CHECK_NEAR(u.p, 12.1 * 1.1, 1e-4);
+  CHECK_NEAR(b.v, 12.5, 1e-5);
+  CHECK_NEAR(b.i, 0.3, 1e-5);
+
+  // Whole window failed on utility: previous value repeated, flagged as stale.
+  a.add(Reading{0.0f, 0.0f, 0}, false, Reading{12.8f, 0.1f, 0}, true);
+  a.add(Reading{0.0f, 0.0f, 0}, false, Reading{12.8f, 0.1f, 0}, true);
+  w = a.finish(&u, &b);
+  CHECK(!w.utilityFresh && w.batteryFresh);
+  CHECK_NEAR(u.v, 12.1, 1e-5);
+  CHECK_NEAR(u.i, 1.1, 1e-5);
+  CHECK_NEAR(b.v, 12.8, 1e-5);
+
+  // Nothing valid ever: zeros, not stale garbage.
+  Averager z;
+  z.add(Reading{9.9f, 9.9f, 0}, false, Reading{9.9f, 9.9f, 0}, false);
+  w = z.finish(&u, &b);
+  CHECK(!w.utilityFresh && !w.batteryFresh);
+  CHECK_NEAR(u.v, 0.0, 1e-6);
+  CHECK_NEAR(b.v, 0.0, 1e-6);
+}
+
+void testAtsSensorFallback() {
+  // Intermittent failures shorter than 1 s with a good sample between: no fallback.
+  AtsController a;
+  a.begin(12.0f, true, 0);
+  uint32_t t = 0;
+  for (int cycle = 0; cycle < 20; ++cycle) {
+    for (int k = 0; k < 9; ++k) {
+      t += 100;
+      CHECK(a.onSample(0.0f, false, t).count == 0);
+    }
+    t += 100;
+    CHECK(a.onSample(12.0f, true, t).count == 0);
+  }
+  CHECK(a.relayUtility() && !a.utilityDown());
+
+  // Exactly 1000 ms of failure is not "more than 1 s"; 1100 ms is.
+  const uint32_t t0 = t + 100;
+  for (t = t0; t <= t0 + 1000; t += 100) CHECK(a.onSample(0.0f, false, t).count == 0);
+  AtsEvents e = a.onSample(0.0f, false, t0 + 1100);
+  CHECK(e.count == 1 && e.items[0] == AtsEvent::UtilityDown);
+  CHECK(a.utilityDown() && a.downReason() == DownReason::SensorFailure);
+  CHECK(!a.relayUtility() && !a.relayBattery());
+  e = a.tick(t0 + 1100 + cfg::kDeadTimeMs);
+  CHECK(e.count == 1 && e.items[0] == AtsEvent::Transfer && a.relayBattery());
+
+  // On battery with the sensor still failing: stays, no event storm.
+  for (t = t0 + 1200; t < t0 + 60000; t += 100) {
+    CHECK(a.onSample(0.0f, false, t).count == 0);
+    CHECK(a.tick(t).count == 0);
+  }
+  CHECK(a.relayBattery());
+  // Sensor back with good voltage: normal restore after the hold.
+  const uint32_t t1 = t;
+  for (; t < t1 + 5000; t += 100) CHECK(a.onSample(12.0f, true, t).count == 0);
+  e = a.onSample(12.0f, true, t);
+  CHECK(e.count == 1 && e.items[0] == AtsEvent::UtilityRestored);
+  CHECK(a.downReason() == DownReason::None);
+
+  // Sensor failure during the dead time toward utility: back to battery.
+  AtsController b;
+  b.begin(0.0f, true, 0);
+  for (t = 100; t <= 5100; t += 100) b.onSample(12.0f, true, t);
+  CHECK(!b.utilityDown() && b.transferring());
+  for (t = 5200; t <= 6300; t += 100) b.onSample(0.0f, false, t);
+  CHECK(b.utilityDown());
+  b.tick(6400);
+  CHECK(b.relayBattery() && !b.relayUtility());
+}
+
+void testMonitorSensorFailure() {
+  static Monitor m;
+  Sample good;
+  good.utility = Reading{12.0f, 1.0f, 12.0f};
+  good.battery = Reading{13.5f, 0.2f, 2.7f};
+  m.begin(good, 0);
+  Sample bad = good;
+  bad.utilityOk = false;
+  bad.utility = Reading{};  // what a failed read leaves behind
+  TelemetryRecord tr;
+  EventRecord e;
+  // Window 1: every other utility sample fails. Average must stay about 12 V.
+  uint32_t t = 0;
+  for (int k = 0; k < 20; ++k) {
+    t += 100;
+    m.onSample((k % 2) ? bad : good, t, t / 1000, -60);
+    m.tick(t);
+  }
+  CHECK(m.popTelemetry(&tr));
+  CHECK_NEAR(tr.utility.v, 12.0, 1e-4);
+  CHECK_NEAR(tr.loadP, 12.0, 1e-3);
+  CHECK(m.windowStats().utilityStaleWindows == 0);
+  CHECK(m.snapshot().utilityV > 11.9f);  // snapshot ignores failed samples
+
+  // Utility sensor fails for good: telemetry repeats 12 V, ATS falls back.
+  bool down = false, transfer = false;
+  for (int k = 0; k < 20; ++k) {
+    t += 100;
+    m.onSample(bad, t, t / 1000, -60);
+    m.tick(t + 50);
+    while (m.popEvent(&e)) {
+      if (e.type == EventType::UtilityDown) {
+        down = true;
+        CHECK_STR(e.detail, "sensor utility gagal > 1 s");
+        CHECK_NEAR(e.snap.utilityV, 12.0, 1e-4);  // last valid value, not 0
+      }
+      if (e.type == EventType::AtsTransfer) transfer = true;
+    }
+  }
+  CHECK(down && transfer);
+  CHECK(m.relayBattery());
+  CHECK(m.popTelemetry(&tr));
+  CHECK_NEAR(tr.utility.v, 12.0, 1e-4);
+  CHECK(m.windowStats().utilityStaleWindows == 1);
+  CHECK(tr.source == Source::Battery && tr.alarms.utilityDown);
+  char b[cfg::kPayloadMax];
+  CHECK(serializeTelemetry(tr, makeId(), kTs, b, sizeof b) > 0);
+  dumpPayload("telemetry", "utility-sensor-failed", b);
+}
+
+void testI2cHealth() {
+  I2cHealth h;
+  uint32_t t = 0;
+  // One sensor failing alone never triggers a recovery.
+  for (int k = 0; k < 50; ++k, t += 100) CHECK(!h.onRound(false, true, t));
+  CHECK(h.stats().utilityFailures == 50 && h.stats().recoveries == 0);
+  // Both failing: recovery on the 5th consecutive round.
+  for (int k = 0; k < 4; ++k, t += 100) CHECK(!h.onRound(false, false, t));
+  CHECK(h.onRound(false, false, t));
+  t += 100;
+  CHECK(h.stats().recoveries == 1);
+  // Still stuck: next attempt only after 2 s.
+  int more = 0;
+  for (int k = 0; k < 19; ++k, t += 100) more += h.onRound(false, false, t) ? 1 : 0;
+  CHECK(more == 0);
+  CHECK(h.onRound(false, false, t));
+  CHECK(h.stats().recoveries == 2);
+  // A good round resets the run.
+  t += 100;
+  CHECK(!h.onRound(true, true, t));
+  for (int k = 0; k < 4; ++k) CHECK(!h.onRound(false, false, t += 100));
+  CHECK(h.stats().batteryFailures == 4 + 1 + 19 + 1 + 4);
+}
+
+void testLcdFrame() {
+  LcdFrame f;
+  // Fresh frame: every row is dirty (unknown glass content).
+  int seen = 0;
+  for (int r = f.nextDirty(); r >= 0; r = f.nextDirty()) {
+    f.markShown((uint8_t)r);
+    ++seen;
+  }
+  CHECK(seen == 4);
+  f.set(1, "U 12.00V  1.000A");
+  f.set(3, "80% 12.0W 105m");
+  CHECK_STR(f.wanted(1), "U 12.00V  1.000A    ");
+  // One row per call, round robin.
+  CHECK(f.nextDirty() == 1);
+  f.markShown(1);
+  CHECK(f.nextDirty() == 3);
+  f.markShown(3);
+  CHECK(f.nextDirty() == -1);
+  // Same text again: nothing to write.
+  f.set(1, "U 12.00V  1.000A");
+  CHECK(f.nextDirty() == -1);
+  // Only the changed span is written.
+  f.set(1, "U 12.03V  1.000A");
+  uint8_t a = 0, b = 0;
+  CHECK(f.nextDirty() == 1);
+  CHECK(f.dirtySpan(1, &a, &b) && a == 6 && b == 6);
+  f.markShown(1);
+  CHECK(!f.dirtySpan(1, &a, &b));
+  // Long text is cut to 20 columns.
+  f.set(0, "0123456789012345678901234");
+  CHECK_STR(f.wanted(0), "01234567890123456789");
+  // Round robin fairness: row 0 keeps changing, row 2 still gets its turn.
+  f.markShown(0);
+  f.set(2, "B 12.60V -1.000A");
+  f.set(0, "changing A");
+  CHECK(f.nextDirty() == 2 || f.nextDirty() == 0);
+  int r1 = f.nextDirty();
+  f.markShown((uint8_t)r1);
+  f.set(0, "changing B");
+  int r2 = f.nextDirty();
+  CHECK(r1 != r2);
+  // Invalidate: everything dirty again.
+  f.markShown((uint8_t)r2);
+  while (f.nextDirty() >= 0) f.markShown((uint8_t)f.nextDirty());
+  f.invalidate();
+  seen = 0;
+  for (int r = f.nextDirty(); r >= 0; r = f.nextDirty()) {
+    f.markShown((uint8_t)r);
+    ++seen;
+  }
+  CHECK(seen == 4);
+}
+
+void testCriticalRecoveryVoltageOnly() {
+  // QA S-05: battery_critical clears only by V > 11.1 V, whatever the current.
+  AlarmEvaluator c;
+  c.update(10.8f, -2.0f, 52.0f, true);
+  CHECK(c.state().batteryCritical);
+  // Charging (or current near zero) below 11.1 V does not clear.
+  AlarmEdges e = c.update(11.05f, 0.8f, 52.0f, false);
+  CHECK(c.state().batteryCritical && !e.criticalCleared);
+  e = c.update(11.1f, 0.0f, 52.0f, false);
+  CHECK(c.state().batteryCritical && !e.criticalCleared);
+  // Still discharging but above 11.1 V: clears.
+  e = c.update(11.12f, -1.5f, 52.0f, true);
+  CHECK(!c.state().batteryCritical && e.criticalCleared);
+  // Set again requires discharging and V < 11.0 V.
+  e = c.update(10.95f, 0.5f, 52.0f, false);
+  CHECK(!c.state().batteryCritical && !e.criticalSet);
+  e = c.update(10.95f, -0.5f, 52.0f, true);
+  CHECK(c.state().batteryCritical && e.criticalSet);
+  // Clears while charging once above 11.1 V.
+  e = c.update(11.3f, 0.9f, 52.0f, false);
+  CHECK(!c.state().batteryCritical && e.criticalCleared);
+}
+
 }  // namespace
 
 extern "C" int run_tests() {
@@ -709,6 +1129,15 @@ extern "C" int run_tests() {
   testEventAndStatusSerialization();
   testMonitorOutageScenario();
   testMonitorBatteryDrain();
+  testAtsBackoffWeakAdaptor();
+  testAtsBackoffReset();
+  testMonitorWeakAdaptorHour();
+  testAveragerSkipsFailedSamples();
+  testAtsSensorFallback();
+  testMonitorSensorFailure();
+  testI2cHealth();
+  testLcdFrame();
+  testCriticalRecoveryVoltageOnly();
   t::out("checks: ");
   t::outInt(t::checks());
   t::out(", failures: ");

@@ -375,3 +375,73 @@ test('retensi: data mentah lama dihapus setelah teragregasi, readings_1m diarsip
   assert.equal(res.data.readings.accepted, 1);
   assert.equal(env.sheet('readings').dataRows().length, 1);
 });
+
+test('cache latest: dua doPost dalam milidetik yang sama tetap mengganti generasi (R-01)', (t) => {
+  const env = setupEnv(T0 + 10);
+  const realNow = Date.now;
+  const frozen = realNow();
+  Date.now = () => frozen; // every call in this test sees the same millisecond
+  t.after(() => { Date.now = realNow; });
+  env.post({ token: TOKEN, readings: [reading(0)], events: [] });
+  assert.equal(env.get({ action: 'latest' }).data.reading.seq, 0);
+  assert.equal(env.get({ action: 'latest' }).meta.cached, true);
+  env.post({ token: TOKEN, readings: [reading(1)], events: [] });
+  const after = env.get({ action: 'latest' });
+  assert.equal(after.meta.cached, false);
+  assert.equal(after.data.reading.seq, 1);
+});
+
+test('doPost: setProperties gagal setelah baris tertulis tetap ok, tanpa siklus retry (T-02)', () => {
+  const env = setupEnv(T0 + 60);
+  const store = env.G.PropertiesService.getScriptProperties();
+  const original = store.setProperties;
+  let failures = 0;
+  store.setProperties = () => { failures++; throw new Error('Service invoked too many times: properties'); };
+  const errors = [];
+  const realError = console.error;
+  console.error = (m) => errors.push(String(m));
+  let res;
+  try {
+    const body = { token: TOKEN, readings: [reading(0), reading(1)], events: [] };
+    // A bridge resends only while the response is retryable; ok means the batch is dropped.
+    let attempts = 0;
+    do {
+      res = env.post(body);
+      attempts++;
+    } while ((!res.ok && res.error.retryable) && attempts < 5);
+    assert.equal(attempts, 1);
+  } finally {
+    store.setProperties = original;
+    console.error = realError;
+  }
+  assert.equal(res.ok, true, JSON.stringify(res));
+  assert.equal(res.data.readings.accepted, 2);
+  assert.equal(failures, 1);
+  assert.equal(env.sheet('readings').dataRows().length, 2);
+  assert.ok(errors.some((m) => /dedup/.test(m)));
+  // Cache generation still moved, so latest shows the stored row.
+  assert.equal(env.get({ action: 'latest' }).data.reading.seq, 1);
+});
+
+test('doPost: aliran dedup dipangkas saat mendekati batas', () => {
+  const env = setupEnv(T0 + 60);
+  const G = env.G;
+  for (let i = 0; i < G.DEDUP_POST_PRUNE_AT; i++) {
+    env.props.set('dd|telemetry|em-old-' + String(i).padStart(4, '0') + '|00000000', JSON.stringify({ u: T0 - 1000 + i, r: [[0, 1]] }));
+  }
+  const warnings = [];
+  const realWarn = console.warn;
+  console.warn = (m) => warnings.push(String(m));
+  let res;
+  try {
+    res = env.post({ token: TOKEN, readings: [reading(0)], events: [] });
+  } finally {
+    console.warn = realWarn;
+  }
+  assert.equal(res.ok, true);
+  const dd = [...env.props.keys()].filter((k) => k.startsWith('dd|'));
+  assert.equal(dd.length, G.DEDUP_POST_PRUNE_TO);
+  assert.ok(dd.includes('dd|telemetry|em-proto-01|' + reading(0).boot_id));
+  assert.ok(!dd.includes('dd|telemetry|em-old-0000|00000000'), 'tertua dibuang');
+  assert.ok(warnings.some((m) => /dipangkas/.test(m)));
+});

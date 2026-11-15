@@ -70,14 +70,40 @@ export function describeError(code: RouteErrorCode | 'NETWORK'): string {
     case 'UNAUTHORIZED':
       return 'Server tidak diizinkan mengakses Apps Script. Periksa token di server.';
     case 'LOCK_TIMEOUT':
-      return 'Apps Script sedang sibuk. Dicoba lagi otomatis.';
+      return 'Apps Script sedang sibuk.';
     case 'PAYLOAD_TOO_LARGE':
       return 'Data terlalu besar.';
     case 'UPSTREAM_UNAVAILABLE':
-      return 'Apps Script sedang tidak terjangkau. Dicoba lagi otomatis.';
+      return 'Apps Script sedang tidak terjangkau.';
     case 'NETWORK':
       return 'Server riwayat tidak dapat dihubungi.';
     case 'INTERNAL':
       return 'Terjadi galat di server riwayat. Periksa konfigurasi Apps Script.';
   }
+}
+
+export const RETRY_BASE_MS = 5_000;
+export const RETRY_MAX_MS = 60_000;
+
+/** Backoff for retryable failures: 5, 10, 20, 40, then 60 s. `attempt` starts at 0. */
+export function retryDelayMs(attempt: number): number {
+  return Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** Math.max(0, attempt));
+}
+
+/**
+ * Delay until the next automatic attempt after a failure, or null when none is scheduled.
+ * Retryable errors use backoff; a periodic refresh, if sooner, is used as is.
+ */
+export function nextAttemptMs(retryable: boolean, attempt: number, refreshMs: number): number | null {
+  const refresh = refreshMs > 0 ? refreshMs : null;
+  if (!retryable) return refresh;
+  const backoff = retryDelayMs(attempt);
+  return refresh === null ? backoff : Math.min(backoff, refresh);
+}
+
+/** Error text for the UI; mentions a retry only when one is actually scheduled. */
+export function remoteErrorMessage(code: RouteErrorCode | 'NETWORK', nextAttemptInMs: number | null): string {
+  const base = describeError(code);
+  if (nextAttemptInMs === null) return base;
+  return `${base} Dicoba lagi otomatis dalam ${Math.max(1, Math.round(nextAttemptInMs / 1000))} detik.`;
 }

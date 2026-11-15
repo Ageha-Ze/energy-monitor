@@ -1,7 +1,8 @@
-// VRLA 12 V open-circuit voltage table (typical values at rest, 25 C). Illustrative, not measured.
-const OCV_TABLE = [
-  [0, 10.8], [10, 11.3], [20, 11.58], [30, 11.75], [40, 11.9], [50, 12.05],
-  [60, 12.2], [70, 12.35], [80, 12.5], [90, 12.65], [100, 12.8],
+// Shared VRLA 12 V OCV table (rest, 25 C) from docs/assumptions.md, same as firmware.
+// Literature values, must be verified on the real battery. Linear interpolation.
+export const OCV_TABLE = [
+  [0, 11.31], [10, 11.51], [20, 11.66], [30, 11.81], [40, 11.96], [50, 12.1],
+  [60, 12.24], [70, 12.37], [80, 12.5], [90, 12.62], [100, 12.73],
 ];
 
 export function ocvFromSoc(soc) {

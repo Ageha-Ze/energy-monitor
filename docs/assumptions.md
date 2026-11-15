@@ -78,3 +78,12 @@ Semua sebagai konstanta yang mudah diubah di firmware.
 ## Lingkungan pengembangan
 
 - Node.js 22 tersedia. Mosquitto dan Docker tidak terpasang, jadi uji offline memakai broker MQTT embedded berbasis Node (aedes) yang dijalankan dari `bridge/` atau `simulator/`.
+
+## Tambahan Fase 4 (perbaikan QA, 2026-11-15)
+
+- Anti osilasi ATS: jendela 60 detik dihitung sejak `utility_restored`. Hasil uji adaptor lemah 1 jam: 33 transfer di firmware, 34 di simulator (sebelumnya 1359).
+- Sensor gagal: "lebih dari 1 detik" berarti lebih dari 1000 ms sejak sampel gagal pertama; boot tanpa sensor utility pindah ke baterai setelah sekitar 1,1 detik. Pemulihan bus I2C (9 pulsa SCL) hanya bila kedua INA219 gagal 5 sampel berturut-turut, paling sering sekali per 2 detik. Kesehatan sensor hanya di log `[diag]`; field `sensors_ok` diusulkan untuk kontrak v2.
+- Model baterai simulator punya "lutut" pengosongan: tegangan berbeban turun tambahan sampai 0,6 V di bawah SOC 10 %, agar skenario `drain` mencapai `battery_critical` (11,0 V) dengan tabel OCV baru. Ini hanya model simulasi, bukan perilaku yang diklaim untuk baterai asli.
+- Bridge: batas laju token bucket per `device_id` (default 2 telemetry/detik burst 120, 20 event/menit burst 40) dan maksimal 10 `boot_id` baru per jam. Burst dibuat besar agar isi buffer perangkat setelah WiFi pulih tidak dibuang. Nilai 0 mematikan batas.
+- Apps Script: state dedup dipangkas di doPost bila aliran lebih dari 950 (sampai 900, maksimal 100 hapus per request). Bila penyimpanan state dedup gagal setelah baris tertulis, respons tetap `ok: true`.
+- Firmware masih MQTT TCP 1883 tanpa TLS; bridge dan simulator memakai TLS 8883.

@@ -9,11 +9,13 @@ struct OcvPoint {
   float soc;
 };
 
-// Generic 12 V VRLA resting voltage table (about 25 C). Calibrate on the device.
+// Shared VRLA 12 V resting voltage table (25 C), identical to the simulator and
+// docs/assumptions.md (Fase 4, QA S-05). Generic literature values: calibrate on
+// the real battery.
 const OcvPoint kOcv[] = {
-    {11.51f, 0.0f},  {11.66f, 10.0f}, {11.81f, 20.0f}, {11.96f, 30.0f},
-    {12.10f, 40.0f}, {12.24f, 50.0f}, {12.37f, 60.0f}, {12.50f, 70.0f},
-    {12.62f, 80.0f}, {12.73f, 90.0f}, {12.80f, 100.0f},
+    {11.31f, 0.0f},  {11.51f, 10.0f}, {11.66f, 20.0f}, {11.81f, 30.0f},
+    {11.96f, 40.0f}, {12.10f, 50.0f}, {12.24f, 60.0f}, {12.37f, 70.0f},
+    {12.50f, 80.0f}, {12.62f, 90.0f}, {12.73f, 100.0f},
 };
 constexpr int kOcvLen = sizeof(kOcv) / sizeof(kOcv[0]);
 

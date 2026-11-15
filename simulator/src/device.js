@@ -2,7 +2,8 @@
 // (ATS, SOC estimator, alarms). Produces telemetry and event bodies (without envelope fields).
 import {
   UTILITY_NOMINAL_V, LOAD_W, BATTERY_R_OHM, CHARGE_MAX_A, FLOAT_A, CHARGE_POLARIZATION_V, CAPACITY_AH,
-  SUBSTEP_S, LOAD_LEVEL_THRESHOLD_W, DISCHARGING_I,
+  SUBSTEP_S, LOAD_LEVEL_THRESHOLD_W, DISCHARGING_I, KNEE_SOC_PCT, KNEE_SAG_V,
+  WEAK_ADAPTOR_LOADED_V, WEAK_ADAPTOR_UNLOADED_V,
 } from './constants.js';
 import { ocvFromSoc } from './battery.js';
 import { createAts } from './ats.js';
@@ -24,6 +25,7 @@ export function createDevice({ initialSoc = 95, random = Math.random } = {}) {
   const plant = {
     trueSoc: initialSoc,
     utilityPresent: true,
+    weakAdaptor: false,
     utilityV: UTILITY_NOMINAL_V,
     loadLevel: 1,
     // last computed electrical values (noise free)
@@ -55,7 +57,8 @@ export function createDevice({ initialSoc = 95, random = Math.random } = {}) {
       loadFromBattery = 0; // empty battery cannot deliver (simplification)
     }
     const battI = chg - loadFromBattery;
-    const battV = battI > 0 ? Math.min(13.8, ocv + CHARGE_POLARIZATION_V + battI * BATTERY_R_OHM) : ocv + battI * BATTERY_R_OHM;
+    const knee = battI < 0 ? KNEE_SAG_V * clamp((KNEE_SOC_PCT - plant.trueSoc) / KNEE_SOC_PCT, 0, 1) : 0;
+    const battV = battI > 0 ? Math.min(13.8, ocv + CHARGE_POLARIZATION_V + battI * BATTERY_R_OHM) : ocv + battI * BATTERY_R_OHM - knee;
     return { battI, battV, utilI, chargerOn };
   }
 
@@ -78,6 +81,10 @@ export function createDevice({ initialSoc = 95, random = Math.random } = {}) {
     setUtility(present) {
       plant.utilityPresent = present;
     },
+    /** Weak adaptor: 10.3 V with the load on it, 12.1 V when relay CH1 is open. */
+    setWeakAdaptor(weak) {
+      plant.weakAdaptor = Boolean(weak);
+    },
     setLoadLevel(level) {
       plant.loadLevel = level === 2 ? 2 : 1;
     },
@@ -87,7 +94,10 @@ export function createDevice({ initialSoc = 95, random = Math.random } = {}) {
       const n = Math.max(1, Math.round(dtS / SUBSTEP_S));
       const h = dtS / n;
       for (let k = 0; k < n; k++) {
-        const target = plant.utilityPresent ? UTILITY_NOMINAL_V : 0;
+        let target = plant.utilityPresent ? UTILITY_NOMINAL_V : 0;
+        if (plant.utilityPresent && plant.weakAdaptor) {
+          target = ats.source === 'utility' ? WEAK_ADAPTOR_LOADED_V : WEAK_ADAPTOR_UNLOADED_V;
+        }
         plant.utilityV += (target - plant.utilityV) * (1 - Math.exp(-h / 0.05));
         if (plant.utilityV < 0.01) plant.utilityV = 0;
 
@@ -136,6 +146,8 @@ export function createDevice({ initialSoc = 95, random = Math.random } = {}) {
         trueSoc: plant.trueSoc,
         source: ats.source,
         utilityPresent: plant.utilityPresent,
+        weakAdaptor: plant.weakAdaptor,
+        restoreWaitMs: ats.restoreWaitMs,
         loadLevel: plant.loadLevel,
         batteryV: plant.battV,
         alarms: { utility_down: ats.utilityDown, battery_low: alarms.low, battery_critical: alarms.critical },

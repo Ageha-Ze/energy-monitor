@@ -18,8 +18,8 @@ async function loadValidator() {
 
 /**
  * Validates one raw payload against the contract and turns it into a reducer action.
- * The ts window is not applied in the browser: the browser clock may be off, and late
- * samples from the device buffer are still useful for the chart.
+ * The contract ts window is not applied here: late samples from the device buffer are still
+ * useful for the chart. Only samples far in the future are dropped, in liveReducer.
  */
 function toAction(validator: Validator, kind: 'telemetry' | 'event' | 'status', raw: string | Uint8Array): LiveAction {
   const nowMs = Date.now();

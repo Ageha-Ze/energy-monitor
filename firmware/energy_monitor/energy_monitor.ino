@@ -86,6 +86,17 @@ static void logStatus(uint32_t now) {
       t.battery.i, t.loadP, t.socPct, t.energyWh, n.wifi, n.timeSynced, n.mqtt,
       (unsigned long)n.telemetryQueued, (unsigned long)n.eventsQueued,
       (unsigned long)n.telemetryDropped, (unsigned long)n.eventsDropped);
+  // Sensor health is not in the payload (contract v1), only logged here.
+  const I2cStats& i2c = sensors.i2cStats();
+  const SensorWindowStats& w = monitor.windowStats();
+  Serial.printf(
+      "[diag] ina_fail U=%lu B=%lu i2c_recover=%lu stale_win U=%lu B=%lu "
+      "hold_pulih=%lus lcd_row_max=%luus\n",
+      (unsigned long)i2c.utilityFailures, (unsigned long)i2c.batteryFailures,
+      (unsigned long)i2c.recoveries, (unsigned long)w.utilityStaleWindows,
+      (unsigned long)w.batteryStaleWindows,
+      (unsigned long)(monitor.ats().restoreHoldMs() / 1000),
+      (unsigned long)display.maxRowWriteUs());
 }
 
 static void renderLcd() {
@@ -166,16 +177,19 @@ void loop() {
     const Sample s = sensors.read(now, relays.utility(), relays.battery());
     monitor.onSample(s, now, uptimeS(), net.rssi());
     applyRelays();
+    if (sensors.takeBusRecovered()) display.invalidate();
   }
   forwardRecords();
 
   indicators.update(indicatorPattern(monitor.alarms(), now, monitor.utilityDownForMs(now)),
                     net.online());
 
+  // Compose the LCD text every second, write at most one changed row per loop.
   if ((uint32_t)(now - lastLcdMs) >= 1000) {
     lastLcdMs = now;
     renderLcd();
   }
+  display.service();
   logStatus(now);
   delay(1);
 }

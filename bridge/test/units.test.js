@@ -348,7 +348,11 @@ test('dispatcher: locally oversized body is split before sending', async () => {
 test('config: requires prefix, URL and token; applies defaults', () => {
   assert.throws(() => loadConfig({}), /TOPIC_PREFIX[\s\S]*APPS_SCRIPT_URL[\s\S]*APPS_SCRIPT_TOKEN/);
   const cfg = loadConfig({ TOPIC_PREFIX: PREFIX, APPS_SCRIPT_URL: 'http://127.0.0.1:8787/exec', APPS_SCRIPT_TOKEN: TOKEN });
-  assert.equal(cfg.mqttUrl, 'mqtt://broker.hivemq.com:1883');
+  assert.equal(cfg.mqttUrl, 'mqtts://broker.hivemq.com:8883');
   assert.equal(cfg.batchIntervalMs, 15000);
+  assert.deepEqual(cfg.allowedDeviceIds, []);
+  assert.equal(cfg.rateTelemetryPerS, 2);
+  assert.equal(cfg.rateEventsPerMin, 20);
+  assert.equal(cfg.maxNewBootsPerHour, 10);
   assert.throws(() => loadConfig({ TOPIC_PREFIX: PREFIX, APPS_SCRIPT_URL: 'http://x/exec', APPS_SCRIPT_TOKEN: TOKEN, MAX_BATCH_READINGS: '501' }), /MAX_BATCH_READINGS/);
 });

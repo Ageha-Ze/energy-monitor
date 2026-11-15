@@ -14,7 +14,10 @@ import {
   initialLiveState,
   insertTelemetry,
   liveReducer,
+  isFutureTs,
   mergeEvents,
+  noteDevice,
+  otherDevices,
   toStoredEvent,
   type LiveState,
 } from '@/lib/live';
@@ -50,38 +53,106 @@ describe('insertTelemetry', () => {
   });
 });
 
+/** Browser clock for reducer tests, a little after the fixture ts. */
+const T0 = 1794709000 * 1000;
+
 describe('liveReducer', () => {
   const s0 = initialLiveState();
   it('late sample does not replace latest', () => {
-    let s = liveReducer(s0, { type: 'telemetry', msg: at(1794708010, 5), nowMs: 1000 });
-    s = liveReducer(s, { type: 'telemetry', msg: at(1794708002, 1), nowMs: 2000 });
+    let s = liveReducer(s0, { type: 'telemetry', msg: at(1794708010, 5), nowMs: T0 + 1000 });
+    s = liveReducer(s, { type: 'telemetry', msg: at(1794708002, 1), nowMs: T0 + 2000 });
     expect(s.latest?.seq).toBe(5);
-    expect(s.latestAdvancedAtMs).toBe(1000);
+    expect(s.latestAdvancedAtMs).toBe(T0 + 1000);
     expect(s.telemetry.map((t) => t.seq)).toEqual([1, 5]);
     expect(s.stats.outOfOrder).toBe(1);
   });
   it('follows only the first device seen (or the configured one)', () => {
-    let s = liveReducer(s0, { type: 'telemetry', msg: at(1794708000, 0), nowMs: 0 });
-    s = liveReducer(s, { type: 'telemetry', msg: at(1794708002, 1, { device_id: 'em-other-02' }), nowMs: 0 });
+    let s = liveReducer(s0, { type: 'telemetry', msg: at(1794708000, 0), nowMs: T0 + 0 });
+    s = liveReducer(s, { type: 'telemetry', msg: at(1794708002, 1, { device_id: 'em-other-02' }), nowMs: T0 + 0 });
     expect(s.telemetry).toHaveLength(1);
     expect(s.stats.ignored).toBe(1);
-    const cfg = liveReducer(initialLiveState('em-other-02'), { type: 'telemetry', msg: at(1794708000, 0), nowMs: 0 });
+    const cfg = liveReducer(initialLiveState('em-other-02'), { type: 'telemetry', msg: at(1794708000, 0), nowMs: T0 + 0 });
     expect(cfg.telemetry).toHaveLength(0);
   });
   it('ignores a stale LWT from an older boot', () => {
-    let s = liveReducer(s0, { type: 'status', msg: { ...(online as Status), boot_id: 'bbbbbbbb' }, nowMs: 0 });
-    s = liveReducer(s, { type: 'status', msg: offline as Status, nowMs: 1 });
+    let s = liveReducer(s0, { type: 'status', msg: { ...(online as Status), boot_id: 'bbbbbbbb' }, nowMs: T0 + 0 });
+    s = liveReducer(s, { type: 'status', msg: offline as Status, nowMs: T0 + 1 });
     expect(s.status?.state).toBe('online');
-    s = liveReducer(s, { type: 'status', msg: { ...(offline as Status), boot_id: 'bbbbbbbb' }, nowMs: 2 });
+    s = liveReducer(s, { type: 'status', msg: { ...(offline as Status), boot_id: 'bbbbbbbb' }, nowMs: T0 + 2 });
     expect(s.status?.state).toBe('offline');
   });
   it('dedups events and sorts newest first', () => {
     let s: LiveState = s0;
-    s = liveReducer(s, { type: 'event', msg: utilityDown as DeviceEvent, nowMs: 0 });
-    s = liveReducer(s, { type: 'event', msg: atsTransfer as DeviceEvent, nowMs: 0 });
-    s = liveReducer(s, { type: 'event', msg: atsTransfer as DeviceEvent, nowMs: 0 });
+    s = liveReducer(s, { type: 'event', msg: utilityDown as DeviceEvent, nowMs: T0 + 0 });
+    s = liveReducer(s, { type: 'event', msg: atsTransfer as DeviceEvent, nowMs: T0 + 0 });
+    s = liveReducer(s, { type: 'event', msg: atsTransfer as DeviceEvent, nowMs: T0 + 0 });
     expect(s.events.map((e) => e.type)).toEqual(['ats_transfer', 'utility_down']);
     expect(s.events[1].severity).toBe('warning');
+  });
+});
+
+describe('future ts filter', () => {
+  const nowS = T0 / 1000;
+  it('isFutureTs allows up to 60 s ahead and ignores missing ts', () => {
+    expect(isFutureTs(nowS + 60, T0)).toBe(false);
+    expect(isFutureTs(nowS + 61, T0)).toBe(true);
+    expect(isFutureTs(undefined, T0)).toBe(false);
+  });
+  it('drops a spoofed future telemetry: latest and buffer stay intact, counted in stats', () => {
+    let s = liveReducer(initialLiveState(), { type: 'telemetry', msg: at(nowS - 4, 1), nowMs: T0 });
+    s = liveReducer(s, { type: 'telemetry', msg: at(4102444800, 999), nowMs: T0 + 100 });
+    s = liveReducer(s, { type: 'telemetry', msg: at(nowS - 2, 2), nowMs: T0 + 200 });
+    expect(s.latest?.seq).toBe(2);
+    expect(s.latestAdvancedAtMs).toBe(T0 + 200);
+    expect(s.telemetry.map((t) => t.seq)).toEqual([1, 2]);
+    expect(s.stats.future).toBe(1);
+    expect(s.stats.received).toBe(2);
+  });
+  it('keeps a sample within the tolerance', () => {
+    const s = liveReducer(initialLiveState(), { type: 'telemetry', msg: at(nowS + 30, 1), nowMs: T0 });
+    expect(s.latest?.seq).toBe(1);
+    expect(s.stats.future).toBe(0);
+  });
+  it('drops future events and online status', () => {
+    let s = liveReducer(initialLiveState(), { type: 'event', msg: { ...(utilityDown as DeviceEvent), ts: nowS + 3600 }, nowMs: T0 });
+    s = liveReducer(s, { type: 'status', msg: { ...(online as Status), ts: nowS + 3600 } as Status, nowMs: T0 });
+    expect(s.events).toHaveLength(0);
+    expect(s.status).toBeNull();
+    expect(s.stats.future).toBe(2);
+  });
+  it('a future sample from a new device does not pick the followed device', () => {
+    let s = liveReducer(initialLiveState(), { type: 'telemetry', msg: at(4102444800, 0, { device_id: 'em-fake-99' }), nowMs: T0 });
+    expect(s.deviceId).toBeNull();
+    s = liveReducer(s, { type: 'telemetry', msg: at(nowS, 1), nowMs: T0 });
+    expect(s.deviceId).toBe(base.device_id);
+    expect(s.seenDevices).toEqual([base.device_id]);
+  });
+  it('offline LWT without ts is still accepted', () => {
+    const s = liveReducer(initialLiveState(), { type: 'status', msg: offline as Status, nowMs: T0 });
+    expect(s.status?.state).toBe('offline');
+  });
+});
+
+describe('multiple devices', () => {
+  it('noteDevice records distinct ids up to a limit', () => {
+    expect(noteDevice(['a1a'], 'a1a')).toEqual(['a1a']);
+    expect(noteDevice(['a1a'], 'b2b')).toEqual(['a1a', 'b2b']);
+    expect(noteDevice(['a1a', 'b2b'], 'c3c', 2)).toEqual(['a1a', 'b2b']);
+  });
+  it('warns about other devices when following the first one seen', () => {
+    let s = liveReducer(initialLiveState(), { type: 'telemetry', msg: at(1794708000, 0), nowMs: T0 });
+    expect(otherDevices(s)).toEqual([]);
+    s = liveReducer(s, { type: 'event', msg: { ...(utilityDown as DeviceEvent), device_id: 'em-other-02' }, nowMs: T0 });
+    s = liveReducer(s, { type: 'telemetry', msg: at(1794708002, 1, { device_id: 'em-other-02' }), nowMs: T0 });
+    expect(s.deviceId).toBe(base.device_id);
+    expect(otherDevices(s)).toEqual(['em-other-02']);
+    expect(s.stats.ignored).toBe(2);
+  });
+  it('no warning when NEXT_PUBLIC_DEVICE_ID is configured', () => {
+    let s = liveReducer(initialLiveState('em-other-02'), { type: 'telemetry', msg: at(1794708000, 0), nowMs: T0 });
+    s = liveReducer(s, { type: 'telemetry', msg: at(1794708002, 1, { device_id: 'em-other-02' }), nowMs: T0 });
+    expect(s.seenDevices).toHaveLength(2);
+    expect(otherDevices(s)).toEqual([]);
   });
 });
 
