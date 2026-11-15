@@ -24,7 +24,7 @@ Butuh Node 22, tanpa dependensi. Uji diferensial terhadap validator ajv (`schema
 
 ## Membuat Spreadsheet
 
-1. Buat Google Spreadsheet baru, misalnya bernama `energy-monitor`.
+1. Buat Google Spreadsheet baru, misalnya bernama `energy-monitor`. Cara cepat: unggah `apps-script/template/energy-monitor.xlsx` ke Google Drive, buka, lalu File, Save as Google Sheets. Template ini sudah berisi sheet `readings`, `readings_1m`, `events` dengan header yang benar. Langkah `setup` di bawah tetap wajib dijalankan (format kolom, zona waktu, trigger). Kerjakan langkah berikutnya di file Google Sheets hasil konversi, bukan di file .xlsx.
 2. Menu Extensions, Apps Script. Proyek script yang terbuka terikat (bound) ke spreadsheet ini.
 3. Di editor Apps Script, Project Settings, centang "Show appsscript.json manifest file in editor".
 4. Tempel kode (lihat bagian berikut), simpan.
