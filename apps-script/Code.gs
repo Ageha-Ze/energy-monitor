@@ -25,6 +25,8 @@ var LATEST_FIRST_CHUNK = 300;
 var AGG_MAX_MINUTES_PER_WINDOW = 360;
 var MAINT_TIME_BUDGET_MS = 60 * 1000;
 var CELL_WARN_THRESHOLD = 9000000;
+var DEFAULT_RAW_RETENTION_DAYS = 3;
+var DEFAULT_AGG_RETENTION_DAYS = 120;
 
 var CACHE_TTL = { latest: 5, events: 10, rangeFine: 30, rangeCoarse: 300 };
 
@@ -167,7 +169,7 @@ function getRange_(params, deviceParam, now) {
   var key = cacheKeyFor('range', [deviceParam, params.from, params.to, params.downsample]);
   return cachedData_(key, ttl, function () {
     var deviceId = deviceParam || latestDeviceId_();
-    return {
+    var data = {
       device_id: deviceId,
       from: r.from,
       to: r.to,
@@ -175,6 +177,10 @@ function getRange_(params, deviceParam, now) {
       bucket_s: r.bucket_s,
       points: deviceId ? loadPoints_(deviceId, r, MAX_RANGE_POINTS) : []
     };
+    var ret = getRetentionDays_();
+    var avail = availableFrom(now, r.bucket_s === 0 ? ret.raw : ret.agg);
+    if (r.from < avail) data.available_from = avail;
+    return data;
   });
 }
 
@@ -191,17 +197,26 @@ function getEvents_(params, deviceId, now) {
 function getExportCsv_(params, deviceParam, now) {
   var kind = parseExportKind(params);
   if (kind.error) return { error: kind.error };
-  var r = parseRangeParams(params, now, 86400);
-  if (r.error) return { error: r.error };
-  var deviceId = deviceParam || latestDeviceId_();
   var csv;
   var rows;
+  var deviceId;
+  var r;
   if (kind.value === 'readings') {
+    r = parseRangeParams(params, now, 86400);
+    if (r.error) return { error: r.error };
+    deviceId = deviceParam || latestDeviceId_();
     checkPointBudget_(r, MAX_EXPORT_ROWS);
     var points = deviceId ? loadPoints_(deviceId, r, MAX_EXPORT_ROWS) : [];
     rows = points.length;
     csv = buildCsv(CSV_READINGS_HEADER, points.map(function (p) { return pointToCsvRow(p, deviceId); }));
   } else {
+    // Events: downsample is ignored and from/to are not aligned; no device_id means all devices.
+    var evParams = {};
+    Object.keys(params).forEach(function (k) { if (k !== 'downsample') evParams[k] = params[k]; });
+    var er = parseRangeParams(evParams, now, 86400);
+    if (er.error) return { error: er.error };
+    r = { from: er.requested_from, to: er.requested_to };
+    deviceId = deviceParam;
     var types = parseTypesParam(params);
     if (types.error) return { error: types.error };
     var events = filterEvents(readAllEvents_(), { from: r.from, to: r.to, types: types.value, deviceId: deviceId });
@@ -366,8 +381,22 @@ function getWatermark_() {
   return wm;
 }
 
+/** RAW_RETENTION_DAYS and AGG_RETENTION_DAYS (defaults 3 and 120), cached like the watermark. */
+function getRetentionDays_() {
+  var cache = CacheService.getScriptCache();
+  var cached = cache.get('cfg|ret');
+  if (cached !== null) return JSON.parse(cached);
+  var store = PropertiesService.getScriptProperties();
+  var ret = {
+    raw: Number(store.getProperty('RAW_RETENTION_DAYS') || DEFAULT_RAW_RETENTION_DAYS),
+    agg: Number(store.getProperty('AGG_RETENTION_DAYS') || DEFAULT_AGG_RETENTION_DAYS)
+  };
+  cache.put('cfg|ret', JSON.stringify(ret), WATERMARK_CACHE_S);
+  return ret;
+}
+
 function clearConfigCache() {
-  CacheService.getScriptCache().removeAll(['cfg|tokens', 'cfg|wm']);
+  CacheService.getScriptCache().removeAll(['cfg|tokens', 'cfg|wm', 'cfg|ret']);
 }
 
 function generation_(name) {
@@ -526,8 +555,8 @@ function runRetention_(deadlineMs) {
   var store = PropertiesService.getScriptProperties();
   var props = store.getProperties();
   var now = nowS_();
-  var rawDays = Number(props.RAW_RETENTION_DAYS || 3);
-  var aggDays = Number(props.AGG_RETENTION_DAYS || 120);
+  var rawDays = Number(props.RAW_RETENTION_DAYS || DEFAULT_RAW_RETENTION_DAYS);
+  var aggDays = Number(props.AGG_RETENTION_DAYS || DEFAULT_AGG_RETENTION_DAYS);
   var wm = Number(props.AGG_WATERMARK || 0);
   var report = { rawDeleted: 0, archived: 0, dedupPruned: 0 };
 

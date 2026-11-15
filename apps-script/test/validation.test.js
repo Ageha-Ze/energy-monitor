@@ -110,3 +110,20 @@ test('diferensial: validateSchema setara dengan ajv untuk mutasi fixture', { ski
   }
   assert.ok(checked > 1000, `checked ${checked}`);
 });
+
+test('alignRange dan unsanitizeCell sama dengan schema/index.js', { skip: !ajvInstalled && 'schema/node_modules belum dipasang' }, async () => {
+  const ref = await import(pathToFileURL(schemaIndex).href);
+  for (const [f, t] of [[0, 1], [59, 61], [1794700830, 1794708031], [1794700800, 1794704400], [-61, 5]]) {
+    for (const b of [0, 60, 300, 900, 3600]) {
+      assert.deepEqual({ ...G.alignRange(f, t, b) }, ref.alignRange(f, t, b), `${f} ${t} ${b}`);
+    }
+  }
+  for (const v of ["'=x", "'+1", "'-", "'@a", "'\tx", "'\rx", "'abc", "''=x", '=x', '', 5, null, true]) {
+    assert.equal(G.unsanitizeCell(v), ref.unsanitizeCell(v), String(v));
+    assert.equal(G.sanitizeCell(v), ref.sanitizeCell(v), String(v));
+  }
+  for (const code of Object.keys(ref.API_ERROR_RETRYABLE)) {
+    assert.equal(G.ERROR_RETRYABLE[code], ref.API_ERROR_RETRYABLE[code], code);
+  }
+  assert.deepEqual(Object.keys(G.ERROR_RETRYABLE).sort(), Object.keys(ref.API_ERROR_RETRYABLE).sort());
+});

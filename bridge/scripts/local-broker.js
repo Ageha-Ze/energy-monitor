@@ -43,7 +43,14 @@ export async function startLocalBroker({ tcpPort = 1883, wsPort = 8080, wsPath =
     actualWs = await listen(httpServer, wsPort, host);
   }
 
-  aedes.on('client', (c) => log(`client connected ${c.id}`));
+  // Workaround for aedes 1.2: a retained publish is emitted after an async store, so a later
+  // publish can be delivered first with a higher brokerCounter, and the per-client dedupe then
+  // drops the retained one (e.g. QoS 0 retained status online followed by the boot event).
+  // Dedupe only matters for multi-broker clusters, so disable it on this single local broker.
+  aedes.on('client', (c) => {
+    c.duplicates = new Proxy({}, { get: () => 0, set: () => true });
+    log(`client connected ${c.id}`);
+  });
   aedes.on('clientDisconnect', (c) => log(`client disconnected ${c.id}`));
 
   return {

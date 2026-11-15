@@ -30,7 +30,7 @@ export function ExportButtons({ from, to }: { from: number; to: number }) {
       const href = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = href;
-      a.download = filenameFrom(res.headers.get('content-disposition'), `energy-${kind}.csv`);
+      a.download = filenameFrom(res.headers.get('content-disposition'), `energy-${kind}-all.csv`);
       document.body.appendChild(a);
       a.click();
       a.remove();

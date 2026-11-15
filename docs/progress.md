@@ -35,3 +35,7 @@ Celah kontrak terkumpul untuk revisi v1.0.1 (klarifikasi):
 ## Fase 3, integrasi (2026-11-15, berjalan)
 - Kontrak v1.0.1 (klarifikasi, schema_version tetap 1): lihat riwayat di `docs/data-contract.md`. `UPSTREAM_UNAVAILABLE` baru; perangkat publish QoS 0 kecuali LWT.
 - E2E lokal (broker aedes + mock + bridge + simulator + web dev) LULUS untuk skenario outage, corrupt, wifi, drain. Route web latest/range/events/export dan error 400 benar. Jalur WebSocket browser diverifikasi dengan klien mqtt Node; visual dashboard belum dicek (ekstensi Chrome tidak terhubung).
+- Penyesuaian v1.0.1 selesai di apps-script (33 tes), bridge (33, termasuk e2e), simulator (30), web (57). Semua diverifikasi ulang orkestrator.
+- Catatan: paket `energy-monitor-contract` disalin (install-links); setelah schema berubah hapus `node_modules/energy-monitor-contract` lalu `npm install file:../schema` di bridge, simulator, web.
+- Catatan: aedes 1.2 bisa membuang status retained (bug dedupe); dimatikan di broker lokal. HiveMQ tidak terdampak.
+- Firmware: kompilasi ESP32 tertunda. Unduhan core dihentikan Claude Code karena memori sistem rendah; menunggu keputusan pengguna.

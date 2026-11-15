@@ -6,6 +6,8 @@ export type {
   ApiErrorCode,
   ApiMeta,
   ApiResponse,
+  RouteError,
+  RouteErrorCode,
   ApiSuccess,
   DeviceEvent,
   Downsample,

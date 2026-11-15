@@ -171,3 +171,66 @@ test('mock failure injection and redirect are handled by the bridge sender', asy
     await m2.close();
   }
 });
+
+// ---------- contract 1.0.1 ----------
+test('1.0.1 doPost order: extra top-level property is BAD_REQUEST, but only after the token check', async () => {
+  const extra = { token: DEV_TOKEN, readings: [], events: [], debug: true };
+  const r = await post(extra);
+  assert.equal(r.error.code, 'BAD_REQUEST');
+  assert.match(r.error.message, /debug/);
+  assert.equal((await post({ ...extra, token: 'y'.repeat(40) })).error.code, 'UNAUTHORIZED');
+  assert.equal((await post('')).error.code, 'BAD_REQUEST');
+  const fx = fixture('invalid/post-body.extra-property.json');
+  assert.equal((await post({ ...fx, token: DEV_TOKEN })).error.code, 'BAD_REQUEST');
+});
+
+test('1.0.1 doGet order: token, action, device_id, then parameters', async () => {
+  const q = (p) => fetch(`${base}?${new URLSearchParams(p)}`).then((r) => r.json());
+  assert.equal((await q({ action: 'nope', device_id: 'BAD' })).error.code, 'UNAUTHORIZED');
+  assert.equal((await q({ token: DEV_TOKEN, action: 'nope', device_id: 'BAD' })).error.code, 'INVALID_ACTION');
+  const dev = await q({ token: DEV_TOKEN, action: 'export_csv', kind: 'bad', device_id: 'BAD' });
+  assert.equal(dev.error.code, 'INVALID_PARAM');
+  assert.match(dev.error.message, /device_id/);
+});
+
+test('1.0.1 range: bucket alignment on the UTC grid, raw keeps bounds, available_from', async () => {
+  const from = NOW_S - 86400 + 17;
+  const to = NOW_S - 1;
+  const r = (await get({ action: 'range', from: String(from), to: String(to) })).data;
+  assert.equal(r.downsample, '1m');
+  assert.equal(r.from, Math.floor(from / 60) * 60);
+  assert.equal(r.to, Math.ceil(to / 60) * 60);
+  assert.ok(r.points.every((p) => p.ts >= r.from && p.ts < r.to));
+  assert.equal(r.available_from, undefined);
+  const raw = (await get({ action: 'range', from: String(NOW_S - 100), to: String(NOW_S - 3), downsample: 'raw' })).data;
+  assert.deepEqual([raw.from, raw.to], [NOW_S - 100, NOW_S - 3]);
+  const old = (await get({ action: 'range', from: String(NOW_S - 4 * 86400), to: String(NOW_S - 4 * 86400 + 3600) })).data;
+  assert.equal(old.downsample, 'raw');
+  assert.equal(old.available_from, Math.floor((NOW_S - 3 * 86400) / 60) * 60);
+  assert.deepEqual(old.points, []);
+  const longAgo = (await get({ action: 'range', from: String(NOW_S - 200 * 86400), to: String(NOW_S) })).data;
+  assert.equal(longAgo.available_from, Math.floor((NOW_S - 120 * 86400) / 60) * 60);
+});
+
+test('1.0.1 export filename uses all, JSON returns original text, CSV re-sanitized once', async () => {
+  const empty = createMockAppsScript({ nowMs: () => NOW_S * 1000 });
+  const url = `http://127.0.0.1:${await empty.listen(0)}/exec`;
+  try {
+    const q = (p) => fetch(`${url}?${new URLSearchParams({ token: DEV_TOKEN, ...p })}`).then((r) => r.json());
+    const csv = (await q({ action: 'export_csv' })).data;
+    assert.match(csv.filename, /^energy-readings-all-\d{8}T\d{4}Z-\d{8}T\d{4}Z\.csv$/);
+    assert.match(csv.filename, /^[a-z0-9TZ.-]+$/);
+    await fetch(url, {
+      method: 'POST',
+      body: JSON.stringify({ token: DEV_TOKEN, readings: [], events: [ev(7, NOW_S - 5, 'boot', { detail: '-reset' })] }),
+    });
+    assert.equal(empty.store.events[0].event.detail, "'-reset", 'stored sanitized like a Sheet cell');
+    assert.equal((await q({ action: 'events' })).data.events[0].detail, '-reset');
+    const ecsv = (await q({ action: 'export_csv', kind: 'events' })).data;
+    assert.match(ecsv.filename, /^energy-events-all-/);
+    assert.ok(ecsv.csv.includes(",'-reset,"));
+    assert.ok(!ecsv.csv.includes("''-reset"));
+  } finally {
+    await empty.close();
+  }
+});

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createValidator } from 'energy-monitor-contract';
-import { errorEnvelope, httpStatusFor, isApiEnvelope } from '@/lib/api';
+import { errorEnvelope, httpStatusFor, isApiEnvelope, isAppsScriptEnvelope, upstreamHttpErrorCode } from '@/lib/api';
+import { archiveNote } from '@/lib/series';
 import { resolvePublicConfig } from '@/lib/config';
 import { csvCell, eventsCsv, exportFilename, readingsCsv, safeFilename, timeUtc, timeWib } from '@/lib/csv';
 import { DEMO_CYCLE_S, demoCycleEvents, demoEvents, demoRange, demoTelemetryAt } from '@/lib/demo';
@@ -68,6 +69,7 @@ describe('csv', () => {
       'energy-readings-em-proto-01-20261115T0000Z-20261116T0000Z.csv',
     );
     expect(safeFilename('a"b\r\n.csv')).toBe('a_b__.csv');
+    expect(exportFilename('events', 'all', 1794700800, 1794787200)).toBe('energy-events-all-20261115T0000Z-20261116T0000Z.csv');
   });
   it('writes header, CRLF, and contract column order', () => {
     const lines = readingsCsv('em-demo-01', demoRange(T0, T0 + 4, 'raw', T0 + 10).points).split('\r\n');
@@ -93,6 +95,27 @@ describe('api envelope', () => {
     expect(httpStatusFor('RANGE_TOO_LARGE')).toBe(413);
     expect(httpStatusFor('UNAUTHORIZED')).toBe(502);
     expect(httpStatusFor('LOCK_TIMEOUT')).toBe(503);
+    expect(httpStatusFor('UPSTREAM_UNAVAILABLE')).toBe(503);
+    expect(httpStatusFor('INTERNAL')).toBe(502);
+  });
+  it('UPSTREAM_UNAVAILABLE is a route code, never an Apps Script code', () => {
+    const e = errorEnvelope('UPSTREAM_UNAVAILABLE', 'x', true, 1);
+    expect(isApiEnvelope(e)).toBe(true);
+    expect(isAppsScriptEnvelope(e)).toBe(false);
+    expect(isAppsScriptEnvelope(errorEnvelope('LOCK_TIMEOUT', 'x', true, 1))).toBe(true);
+  });
+  it('classifies upstream HTTP failures', () => {
+    expect(upstreamHttpErrorCode(500)).toBe('UPSTREAM_UNAVAILABLE');
+    expect(upstreamHttpErrorCode(503)).toBe('UPSTREAM_UNAVAILABLE');
+    expect(upstreamHttpErrorCode(429)).toBe('UPSTREAM_UNAVAILABLE');
+    expect(upstreamHttpErrorCode(401)).toBe('INTERNAL');
+    expect(upstreamHttpErrorCode(404)).toBe('INTERNAL');
+  });
+  it('archive note only when the window starts before available_from', () => {
+    const fmt = (ts: number) => String(ts);
+    expect(archiveNote(undefined, 100, fmt)).toBeNull();
+    expect(archiveNote(100, 100, fmt)).toBeNull();
+    expect(archiveNote(200, 100, fmt)).toContain('200');
   });
 });
 

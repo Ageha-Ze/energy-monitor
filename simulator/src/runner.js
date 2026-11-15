@@ -43,8 +43,8 @@ export function createSimulator({
 
   function publish(msg) {
     const payload = msg.raw ?? JSON.stringify(msg.body);
-    const qos = msg.kind === 'event' ? 1 : 0;
-    client.publish(topics[msg.kind], payload, { qos, retain: false });
+    // Contract 1.0.1: the device (PubSubClient) publishes everything QoS 0; only the LWT is QoS 1.
+    client.publish(topics[msg.kind], payload, { qos: 0, retain: false });
   }
 
   function onlineStatus() {
@@ -69,7 +69,7 @@ export function createSimulator({
     });
     c.on('connect', () => {
       // Boot order (contract): status online, boot event, then telemetry.
-      c.publish(topics.status, onlineStatus(), { qos: 1, retain: true });
+      c.publish(topics.status, onlineStatus(), { qos: 0, retain: true });
       log('info', `mqtt connected, status online (boot_id ${bootId})`);
       if (!booted) {
         booted = true;
@@ -132,7 +132,7 @@ export function createSimulator({
     timer = null;
     if (client && client.connected) {
       // Deliberate disconnect: publish the offline payload manually (allowed by the contract).
-      await new Promise((r) => client.publish(topics.status, offlinePayload, { qos: 1, retain: true }, () => r()));
+      await new Promise((r) => client.publish(topics.status, offlinePayload, { qos: 0, retain: true }, () => r()));
       await new Promise((r) => client.end(false, {}, () => r()));
     } else if (client) {
       client.end(true);

@@ -122,7 +122,8 @@ test('e2e: utility outage and recovery reach the mock, corrupt payloads are reje
     assert.equal(mock.counters.failures, 2);
     assert.ok(bridge.stats.send_failed >= 2);
     assert.ok(bridge.stats.status.offline >= 1, 'LWT offline seen');
-    assert.ok(bridge.stats.status.online >= 2, 'online at boot and after reconnect');
+    const statusLines = lines.filter((l) => /device|status/.test(l)).join(' | ');
+    assert.ok(bridge.stats.status.online >= 2, `online at boot and after reconnect ${JSON.stringify(bridge.stats.status)} ${statusLines}`);
 
     // Range API returns the data for the dashboard.
     // to is exclusive, so ask a little past now to include the current second.

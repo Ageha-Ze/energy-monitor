@@ -810,6 +810,7 @@ function resolveDownsample(requested, fromTs, toTs) {
   return '1h';
 }
 
+/** Bucket count of an aligned range (ceil keeps it safe for unaligned input). */
 function bucketCount(fromTs, toTs, bucketS) {
   return Math.ceil((toTs - fromTs) / bucketS);
 }
@@ -907,8 +908,29 @@ function parseRangeParams(params, nowS, defaultSpanS) {
   if (DOWNSAMPLE_VALUES.indexOf(ds) < 0) {
     return { error: 'downsample harus salah satu dari ' + DOWNSAMPLE_VALUES.join(', ') };
   }
+  // Resolution is chosen from the requested span, then bucketed ranges widen to whole buckets.
   var resolved = resolveDownsample(ds, fromTs, toTs);
-  return { from: fromTs, to: toTs, downsample: resolved, bucket_s: DOWNSAMPLE_BUCKET_S[resolved] };
+  var bucketS = DOWNSAMPLE_BUCKET_S[resolved];
+  var aligned = alignRange(fromTs, toTs, bucketS);
+  return {
+    from: aligned.from,
+    to: aligned.to,
+    downsample: resolved,
+    bucket_s: bucketS,
+    requested_from: fromTs,
+    requested_to: toTs
+  };
+}
+
+/** Same as alignRange in schema/index.js: bucketed ranges widen outward on the UTC grid, raw unchanged. */
+function alignRange(fromTs, toTs, bucketS) {
+  if (!bucketS) return { from: fromTs, to: toTs };
+  return { from: Math.floor(fromTs / bucketS) * bucketS, to: Math.ceil(toTs / bucketS) * bucketS };
+}
+
+/** Oldest data kept for a resolution, floored to the minute. */
+function availableFrom(nowS, retentionDays) {
+  return Math.floor((nowS - retentionDays * 86400) / 60) * 60;
 }
 
 /** Returns { value: string[] | null } or { error }. */

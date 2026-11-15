@@ -4,7 +4,8 @@ import type { EventsResult, LatestResult, RangeResult } from '@/lib/contract';
 import { publicConfig } from '@/lib/config';
 import { activeAlarms, classifyLink, mergeEvents } from '@/lib/live';
 import { RANGE_PRESETS, DEFAULT_RANGE, presetFor, windowFor, type RangeKey } from '@/lib/ranges';
-import { mergeSeries } from '@/lib/series';
+import { formatDateTime } from '@/lib/format';
+import { archiveNote, mergeSeries } from '@/lib/series';
 import { useLiveFeed } from '@/hooks/useLiveFeed';
 import { useNow } from '@/hooks/useNow';
 import { useRemote, type RemoteState } from '@/hooks/useRemote';
@@ -87,6 +88,8 @@ export function Dashboard() {
     [live.events, eventsData],
   );
 
+  const archive = historyData ? archiveNote(historyData.available_from, historyData.from, formatDateTime) : null;
+
   const resolution = historyData
     ? historyData.downsample === 'raw'
       ? 'data mentah 2 detik'
@@ -151,6 +154,7 @@ export function Dashboard() {
               <span>Riwayat {resolution ?? 'belum dimuat'}, ditambah data live.</span>
               {history.loading ? <span>Memuat riwayat...</span> : null}
               {history.error ? <span className="text-crit">{history.error}</span> : null}
+              {historyData && archive ? <span className="text-warn">{archive}</span> : null}
               {mismatch ? (
                 <span className="text-warn">
                   {cfg.demo

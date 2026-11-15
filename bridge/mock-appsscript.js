@@ -10,6 +10,8 @@ import {
   createValidator,
   dedupKey,
   sanitizeCell,
+  unsanitizeCell,
+  alignRange,
   SCHEMA_VERSION,
   EVENT_TYPES,
   EVENT_SEVERITY,
@@ -27,6 +29,7 @@ const DEVICE_ID_PATTERN = /^[a-z][a-z0-9-]{2,31}$/;
 const MAX_RANGE_POINTS = 6000;
 const MAX_CSV_ROWS = 50000;
 const MAX_REJECTED_ITEMS = 50;
+const POST_BODY_KEYS = new Set(['token', 'readings', 'events']);
 const FAIL_MODES = ['lock', 'internal', 'http500', 'html', 'drop', 'after_write'];
 
 class ApiError extends Error {
@@ -108,7 +111,7 @@ function csvCell(v) {
   if (v === null || v === undefined) return '';
   if (typeof v === 'boolean') return v ? 'true' : 'false';
   if (typeof v === 'number') return String(v);
-  const s = String(sanitizeCell(v));
+  const s = String(sanitizeCell(unsanitizeCell(String(v))));
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 export function toCsv(header, rows) {
@@ -147,6 +150,8 @@ export function createMockAppsScript({
   redirect = false,
   random = Math.random,
   nowMs = Date.now,
+  rawRetentionDays = 3,
+  aggRetentionDays = 120,
   log = () => {},
 } = {}) {
   const validator = createValidator();
@@ -220,16 +225,23 @@ export function createMockAppsScript({
 
   function computeRange(params, defaultSpan, maxPoints) {
     const deviceId = deviceParam(params) ?? defaultDevice();
-    const { from, to, ds } = rangeParams(params, defaultSpan);
-    const downsample = resolveDownsample(ds, to - from);
+    const req = rangeParams(params, defaultSpan);
+    // Resolution from the requested span, then widen to whole buckets on the UTC grid.
+    const downsample = resolveDownsample(req.ds, req.to - req.from);
     const bucketS = DOWNSAMPLE_BUCKET_S[downsample];
-    const readings = store.readings
+    const { from, to } = alignRange(req.from, req.to, bucketS);
+    // Retention: raw rows kept RAW_RETENTION_DAYS, bucketed data AGG_RETENTION_DAYS (older is archived).
+    const days = bucketS === 0 ? rawRetentionDays : aggRetentionDays;
+    const availableFrom = Math.floor((nowS() - days * 86400) / 60) * 60;
+    const readings = deviceId === null ? [] : store.readings
       .map((r) => r.reading)
-      .filter((r) => r.device_id === deviceId && r.ts >= from && r.ts < to)
+      .filter((r) => r.device_id === deviceId && r.ts >= from && r.ts < to && r.ts >= availableFrom)
       .sort((a, b) => a.ts - b.ts || a.seq - b.seq);
-    const count = bucketS === 0 ? readings.length : Math.ceil((to - from) / bucketS);
+    const count = bucketS === 0 ? readings.length : (to - from) / bucketS;
     if (count > maxPoints) throw new ApiError('RANGE_TOO_LARGE', `jumlah titik ${count} melebihi ${maxPoints}`);
-    return { device_id: deviceId, from, to, downsample, bucket_s: bucketS, points: aggregate(readings, bucketS) };
+    const result = { device_id: deviceId, from, to, downsample, bucket_s: bucketS, points: aggregate(readings, bucketS) };
+    if (from < availableFrom) result.available_from = availableFrom;
+    return result;
   }
 
   function filterEvents(params) {
@@ -247,7 +259,7 @@ export function createMockAppsScript({
     );
   }
 
-  const storedEvent = (e) => ({ ...e.event, severity: e.severity, received_at: e.received_at });
+  const storedEvent = (e) => ({ ...e.event, detail: unsanitizeCell(e.event.detail), severity: e.severity, received_at: e.received_at });
 
   const actions = {
     latest(params) {
@@ -273,6 +285,7 @@ export function createMockAppsScript({
       if (kind === 'readings') {
         const r = computeRange(params, 86400, Infinity);
         if (r.points.length > MAX_CSV_ROWS) throw new ApiError('RANGE_TOO_LARGE', `baris ${r.points.length} melebihi ${MAX_CSV_ROWS}`);
+        // CSV carries no retention marker (rows that exist only).
         const rows = r.points.map((p) => [
           p.ts, timeUtc(p.ts), timeWib(p.ts), r.device_id, p.n, p.utility.v, p.utility.i, p.utility.p,
           p.battery.v, p.battery.i, p.battery.p, p.load_p, p.active_source, p.load_level, p.soc_pct,
@@ -280,7 +293,7 @@ export function createMockAppsScript({
           p.alarms.battery_critical, p.rssi,
         ]);
         return {
-          filename: `energy-readings-${r.device_id ?? 'none'}-${fileStamp(r.from)}-${fileStamp(r.to)}.csv`,
+          filename: `energy-readings-${r.device_id ?? 'all'}-${fileStamp(r.from)}-${fileStamp(r.to)}.csv`,
           content_type: 'text/csv',
           rows: rows.length,
           csv: toCsv(READINGS_CSV_COLUMNS, rows),
@@ -295,7 +308,7 @@ export function createMockAppsScript({
       const evs = filterEvents(p2).sort((a, b) => a.event.ts - b.event.ts || a.event.seq - b.event.seq);
       if (evs.length > MAX_CSV_ROWS) throw new ApiError('RANGE_TOO_LARGE', `baris ${evs.length} melebihi ${MAX_CSV_ROWS}`);
       const rows = evs.map(({ event: e, severity }) => [
-        e.ts, timeUtc(e.ts), timeWib(e.ts), e.device_id, e.boot_id, e.seq, e.type, severity, e.detail,
+        e.ts, timeUtc(e.ts), timeWib(e.ts), e.device_id, e.boot_id, e.seq, e.type, severity, unsanitizeCell(e.detail),
         e.snapshot.utility_v, e.snapshot.battery_v, e.snapshot.battery_i, e.snapshot.load_p, e.snapshot.soc_pct,
         e.snapshot.active_source,
       ]);
@@ -313,10 +326,12 @@ export function createMockAppsScript({
     checkToken(params.get('token'));
     const action = params.get('action');
     if (!action || !Object.hasOwn(actions, action)) throw new ApiError('INVALID_ACTION', `action tidak dikenal: ${action ?? ''}`);
+    deviceParam(params);
     return actions[action](params);
   }
 
   function doPost(text) {
+    if (!text) throw new ApiError('BAD_REQUEST', 'body kosong');
     if (Buffer.byteLength(text, 'utf8') > MAX_POST_BODY_BYTES) throw new ApiError('PAYLOAD_TOO_LARGE', 'body melebihi 512 KB');
     let body;
     try {
@@ -329,6 +344,8 @@ export function createMockAppsScript({
     if (!Array.isArray(body.readings) || !Array.isArray(body.events)) {
       throw new ApiError('BAD_REQUEST', 'readings dan events wajib berupa array');
     }
+    const extra = Object.keys(body).filter((k) => !POST_BODY_KEYS.has(k));
+    if (extra.length) throw new ApiError('BAD_REQUEST', `properti tidak dikenal: ${extra.join(', ')}`);
     if (body.readings.length > MAX_POST_READINGS || body.events.length > MAX_POST_EVENTS) {
       throw new ApiError('PAYLOAD_TOO_LARGE', `maksimal ${MAX_POST_READINGS} readings dan ${MAX_POST_EVENTS} events`);
     }
@@ -358,7 +375,7 @@ export function createMockAppsScript({
         keys.add(key);
         counts.accepted += 1;
         if (kind === 'telemetry') store.readings.push({ reading: item, received_at: now });
-        else store.events.push({ event: item, severity: EVENT_SEVERITY[item.type], received_at: now });
+        else store.events.push({ event: { ...item, detail: sanitizeCell(item.detail) }, severity: EVENT_SEVERITY[item.type], received_at: now });
       });
       result[field] = counts;
     }

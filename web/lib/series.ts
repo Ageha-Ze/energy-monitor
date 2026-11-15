@@ -145,3 +145,12 @@ export function insertGaps(points: readonly ChartPoint[], intervalS: number): Ch
   }
   return out;
 }
+
+/**
+ * Note for data outside Apps Script retention (contract 1.0.1, optional range field available_from).
+ * Returns null when the field is absent or the requested window starts inside retention.
+ */
+export function archiveNote(availableFrom: number | undefined, from: number, fmt: (ts: number) => string): string | null {
+  if (availableFrom === undefined || !Number.isFinite(availableFrom) || from >= availableFrom) return null;
+  return `Data sebelum ${fmt(availableFrom)} tidak tersedia di sini karena sudah melewati masa simpan atau dipindah ke arsip.`;
+}

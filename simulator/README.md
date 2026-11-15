@@ -44,7 +44,7 @@ npm run demo          # semua skenario berurutan, berulang (TOPIC_PREFIX dari .e
 | `corrupt` | JSON rusak, field hilang, nilai di luar rentang, duplikat seq, ts milidetik, ts kuno, versi schema 2, payload > 1024 byte, tipe event tidak dikenal |
 | `demo` | semua di atas berurutan, berulang |
 
-Urutan boot sesuai kontrak: connect dengan LWT, status online (retained, QoS 1), event `boot` (seq event 0), lalu telemetry. Counter seq telemetry dan event terpisah; `boot_id` baru setiap start. Saat berhenti normal simulator mempublish payload offline secara manual. Payload rusak tidak memakai nomor seq.
+Semua publish QoS 0 seperti perangkat (PubSubClient, kontrak 1.0.1); hanya LWT yang QoS 1 retained. Urutan boot sesuai kontrak: connect dengan LWT, status online (retained, QoS 0), event `boot` (seq event 0), lalu telemetry. Counter seq telemetry dan event terpisah; `boot_id` baru setiap start. Saat berhenti normal simulator mempublish payload offline secara manual. Payload rusak tidak memakai nomor seq.
 
 ## Jalan lokal penuh (tanpa internet)
 

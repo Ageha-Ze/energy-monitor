@@ -1,5 +1,6 @@
 import type { NextRequest } from 'next/server';
-import type { ApiResponse, ExportCsvResult } from '@/lib/contract';
+import type { RouteEnvelope } from '@/lib/api';
+import type { ExportCsvResult } from '@/lib/contract';
 import { safeFilename } from '@/lib/csv';
 import { parseExportParams, toQueryRecord } from '@/lib/params';
 import { appsScriptConfig, callAppsScript, jsonResponse, nowS, paramError } from '@/lib/server/apps-script';
@@ -12,7 +13,7 @@ export async function GET(req: NextRequest): Promise<Response> {
   const source = cfg ? 'apps-script' : 'demo';
   if (!parsed.ok) return paramError(parsed.message, source);
 
-  const res: ApiResponse<ExportCsvResult> = cfg
+  const res: RouteEnvelope<ExportCsvResult> = cfg
     ? await callAppsScript<ExportCsvResult>(cfg, 'export_csv', toQueryRecord(parsed.value), 0)
     : demoExportResponse(parsed.value, nowS());
 
@@ -28,7 +29,7 @@ export async function GET(req: NextRequest): Promise<Response> {
       0,
     );
   }
-  const filename = safeFilename(res.data.filename || `energy-${parsed.value.kind}.csv`);
+  const filename = safeFilename(res.data.filename || `energy-${parsed.value.kind}-${parsed.value.device_id ?? 'all'}.csv`);
   return new Response(res.data.csv, {
     status: 200,
     headers: {

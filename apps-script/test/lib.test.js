@@ -202,9 +202,20 @@ test('resolveDownsample dan batas titik', () => {
 
 test('parseRangeParams, parseEventsParams, parseDeviceParam', () => {
   const now = 1794708000;
-  assert.deepEqual(plain(G.parseRangeParams({}, now, 3600)), { from: now - 3600, to: now, downsample: 'raw', bucket_s: 0 });
+  assert.deepEqual(plain(G.parseRangeParams({}, now, 3600)),
+    { from: now - 3600, to: now, downsample: 'raw', bucket_s: 0, requested_from: now - 3600, requested_to: now });
   assert.deepEqual(plain(G.parseRangeParams({ to: '1000000', downsample: '1h' }, now, 86400)),
-    { from: 1000000 - 86400, to: 1000000, downsample: '1h', bucket_s: 3600 });
+    { from: 910800, to: 1000800, downsample: '1h', bucket_s: 3600, requested_from: 913600, requested_to: 1000000 });
+  // Resolution from the requested span (7201 s -> 1m), then aligned outward to whole minutes.
+  const a = plain(G.parseRangeParams({ from: '1794700830', to: '1794708031' }, now, 3600));
+  assert.equal(a.downsample, '1m');
+  assert.equal(a.from, 1794700800);
+  assert.equal(a.to, 1794708060);
+  // Raw keeps [from, to) as requested.
+  const r = plain(G.parseRangeParams({ from: '1794700830', to: '1794700901', downsample: 'raw' }, now, 3600));
+  assert.equal(r.from, 1794700830);
+  assert.equal(r.to, 1794700901);
+  assert.equal(G.availableFrom(1794708031, 3), Math.floor((1794708031 - 3 * 86400) / 60) * 60);
   assert.match(G.parseRangeParams({ from: '1.5' }, now, 3600).error, /from/);
   assert.match(G.parseRangeParams({ from: 'abc' }, now, 3600).error, /from harus integer epoch detik/);
   assert.ok(G.parseRangeParams({ from: '10', to: '10' }, now, 3600).error);

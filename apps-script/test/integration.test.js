@@ -72,6 +72,12 @@ test('doPost: error envelope sesuai kontrak', () => {
   assertError(env.post(fixture('invalid/post-body.missing-token.json')), 'UNAUTHORIZED');
   assertError(env.post({ token: 'x'.repeat(40), readings: [], events: [] }), 'UNAUTHORIZED');
   assertError(env.post(fixture('invalid/post-body.wrong-type.json')), 'BAD_REQUEST');
+  // Extra top-level property: BAD_REQUEST naming it, but only after the token check.
+  const extra = env.post(fixture('invalid/post-body.extra-property.json'));
+  assertError(extra, 'BAD_REQUEST');
+  assert.match(extra.error.message, /status/);
+  assertError(env.post({ ...fixture('invalid/post-body.extra-property.json'), token: 'y'.repeat(40) }), 'UNAUTHORIZED');
+  assertError(env.post(''), 'BAD_REQUEST');
   assertError(env.post({ token: TOKEN, readings: new Array(501).fill({}), events: [] }), 'PAYLOAD_TOO_LARGE');
   assertError(env.G.doPost({}) && JSON.parse(env.G.doPost({}).getContent()), 'BAD_REQUEST');
   env.stats.lockAvailable = false;
@@ -132,6 +138,58 @@ test('doGet: token, action, parameter', () => {
   assertError(env.get({ action: 'events', limit: '0' }), 'INVALID_PARAM');
   assertError(env.get({ action: 'export_csv', kind: 'status' }), 'INVALID_PARAM');
   assertError(env.get({ action: 'range', from: String(T0 - 6001 * 60), to: String(T0), downsample: '1m' }), 'RANGE_TOO_LARGE');
+  // Check order: token, action, device_id, then action parameters.
+  assertError(JSON.parse(env.G.doGet({ parameter: { action: 'nope', device_id: 'BAD' } }).getContent()), 'UNAUTHORIZED');
+  assertError(env.get({ action: 'nope', device_id: 'BAD', from: 'x' }), 'INVALID_ACTION');
+  const dev = env.get({ action: 'range', device_id: 'BAD', from: 'x' });
+  assertError(dev, 'INVALID_PARAM');
+  assert.match(dev.error.message, /device_id/);
+  assertError(env.get({ action: 'range', from: 'x', to: String(T0), downsample: '1m' }), 'INVALID_PARAM');
+});
+
+test('range: penyejajaran bucket, available_from, data terlambat tidak mengubah agregat', () => {
+  const env = setupEnv(T0);
+  const G = env.G;
+  loadThreeHours(env);
+  env.clock.now = T0 + 3 * 3600 + 1260;
+  G.aggregateTrigger();
+  const wm = Number(env.props.get('AGG_WATERMARK'));
+
+  // 1m from an unaligned span: widened outward to whole minutes, every point is a full bucket.
+  const q = { action: 'range', from: String(T0 + 30), to: String(T0 + 7231), downsample: 'auto' };
+  const res = env.get(q);
+  assert.equal(res.data.downsample, '1m');
+  assert.equal(res.data.from, T0);
+  assert.equal(res.data.to, T0 + 7260);
+  assert.equal(res.data.points.length, 121);
+  assert.equal(res.data.points[0].ts, T0);
+  assert.equal(res.data.points[0].n, 30);
+  assert.equal('available_from' in res.data, false);
+  // Raw keeps the requested bounds.
+  const raw = env.get({ action: 'range', from: String(T0 + 31), to: String(T0 + 41), downsample: 'raw' });
+  assert.equal(raw.data.from, T0 + 31);
+  assert.deepEqual(raw.data.points.map((p) => p.ts), [T0 + 32, T0 + 34, T0 + 36, T0 + 38, T0 + 40]);
+
+  // Outside retention: points that exist plus available_from, not an error.
+  const oldRaw = env.get({ action: 'range', from: String(T0 - 4 * 86400), to: String(T0 - 4 * 86400 + 600), downsample: 'raw' });
+  assert.equal(oldRaw.ok, true);
+  assert.deepEqual(oldRaw.data.points, []);
+  assert.equal(oldRaw.data.available_from, G.availableFrom(env.clock.now, 3));
+  const oldBucket = env.get({ action: 'range', from: String(T0 - 200 * 86400), to: String(T0), downsample: '1h' });
+  assert.equal(oldBucket.data.available_from, G.availableFrom(env.clock.now, 120));
+
+  // Late reading for an aggregated minute: stored raw, aggregate unchanged.
+  const lateTs = T0 + 61; // minute T0+60 is below the watermark
+  assert.ok(lateTs < wm);
+  const late = env.post({ token: TOKEN, readings: [reading(0, { ts: lateTs, boot_id: 'cafe0001', load_p: 80 })], events: [] });
+  assert.equal(late.data.readings.accepted, 1);
+  const rawLate = env.get({ action: 'range', from: String(T0 + 60), to: String(T0 + 62), downsample: 'raw' });
+  assert.ok(rawLate.data.points.some((p) => p.load_p === 80));
+  const minute = env.get({ action: 'range', from: String(T0 + 60), to: String(T0 + 120), downsample: '1m', device_id: 'em-proto-01' });
+  assert.equal(minute.data.points.length, 1);
+  assert.equal(minute.data.points[0].n, 30);
+  G.aggregateTrigger();
+  assert.equal(env.sheet('readings_1m').dataRows().filter((r) => r[0] === T0 + 60).length, 1);
 });
 
 test('doGet kosong: latest null, range tanpa titik', () => {
@@ -259,13 +317,30 @@ test('events dan export_csv', () => {
   const csvDefault = env.get({ action: 'export_csv' });
   assert.equal(csvDefault.data.rows, 1); // default 24 h, auto = 1m: one minute bucket
 
-  const csvE = env.get({ action: 'export_csv', kind: 'events' });
-  assert.equal(csvE.data.rows, 4);
+  const other = { ...fixture('valid/event.boot.json'), device_id: 'em-sim-01', boot_id: 'abcdef01', ts: T0 + 500, seq: 0, detail: '-> mulai' };
+  env.post({ token: TOKEN, readings: [], events: [other] });
+  assert.equal(env.get({ action: 'events' }).data.events[0].detail, '-> mulai'); // JSON: apostrophe removed
+
+  // kind=events without device_id: all devices, filename "all", from/to not aligned.
+  const csvE = env.get({ action: 'export_csv', kind: 'events', from: String(T0 + 30), to: String(T0 + 590), downsample: 'nope' });
+  assert.equal(csvE.ok, true);
+  assert.equal(csvE.data.rows, 5);
+  assert.equal(csvE.data.filename, 'energy-events-all-20261115T0000Z-20261115T0009Z.csv');
+  const lastLine = csvE.data.csv.split('\r\n')[5];
+  assert.ok(lastLine.includes(",'-> mulai,"), lastLine); // CSV: sanitized again, single apostrophe
+  const csvOne = env.get({ action: 'export_csv', kind: 'events', device_id: 'em-sim-01' });
+  assert.equal(csvOne.data.rows, 1);
+  assert.match(csvOne.data.filename, /^energy-events-em-sim-01-/);
+  // kind=readings with no data at all: "all".
+  const empty = setupEnv(T0);
+  const csvNone = empty.get({ action: 'export_csv' });
+  assert.equal(csvNone.data.rows, 0);
+  assert.match(csvNone.data.filename, /^energy-readings-all-/);
+  assert.ok(csvNone.data.filename.endsWith('Z.csv'));
   const elines = csvE.data.csv.split('\r\n');
   assert.equal(elines[0], env.G.CSV_EVENTS_HEADER.join(','));
   assert.ok(elines[1].startsWith(String(T0 + 100)));
   assert.ok(elines[2].includes('"a, ""b"""'));
-  assert.match(csvE.data.filename, /^energy-events-em-proto-01-/);
 });
 
 test('retensi: data mentah lama dihapus setelah teragregasi, readings_1m diarsip, dedup dipangkas', () => {

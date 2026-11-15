@@ -11,7 +11,7 @@ Isi direktori:
 
 ## Alur
 
-1. Subscribe `{TOPIC_PREFIX}/telemetry` (QoS 0), `/event` dan `/status` (QoS 1).
+1. Subscribe `{TOPIC_PREFIX}/telemetry` (QoS 0), `/event` dan `/status` (QoS 1). Perangkat publish QoS 0 (kontrak 1.0.1), jadi QoS efektif 0 kecuali LWT. Event yang hilang di jaringan tidak bisa dipulihkan bridge; dedup tetap per `kind|device_id|boot_id|seq` dan tidak bergantung pada QoS.
 2. Pipeline kontrak: ukuran <= 1024 byte, JSON, `schema_version`, JSON Schema, jendela ts (900 detik lalu, 60 detik depan), dedup `kind|device_id|boot_id|seq` (LRU dengan TTL, default 30 menit atau 20.000 kunci). Yang ditolak dicatat di log (kode dan potongan pendek) lalu dibuang.
 3. Telemetry dikumpulkan dan dikirim per `BATCH_INTERVAL_MS` (default 15 detik, maksimal 500 per batch). Event dikirim segera dalam batch sendiri (`readings: []`).
 4. Status hanya dicatat di log (online, offline/LWT; offline dari `boot_id` lama setelah online baru diabaikan).
@@ -84,6 +84,10 @@ Penyuntikan kegagalan (`MOCK_FAIL_RATE` 0..1, `MOCK_FAIL_MODE`):
 | `mix` | acak dari semua di atas |
 
 `MOCK_REDIRECT=true` meniru redirect 302 Apps Script. `MOCK_TOKENS` berisi token dipisah koma; tanpa itu dipakai token dev `local-dev-token-not-a-secret-0000000000` (bukan rahasia, hanya untuk mock).
+
+Perilaku kontrak 1.0.1: urutan cek doPost (body kosong, ukuran, JSON, token, bentuk body termasuk properti top-level ekstra = `BAD_REQUEST`, batas jumlah) dan doGet (token, action, `device_id`, parameter). Bucket `range` disejajarkan dengan `alignRange` ke grid UTC (`raw` tetap `[from, to)`). `available_from` muncul bila `from` lebih tua dari retensi (raw 3 hari, bucket 120 hari; data lebih tua tidak dikembalikan). Nama file CSV `energy-{kind}-{device|all}-{from}-{to}.csv`. Teks event disimpan tersanitasi seperti sel Sheet, JSON mengembalikan nilai asli (`unsanitizeCell`), CSV disanitasi ulang.
+
+Broker lokal mematikan dedupe per klien aedes 1.2 karena bug urutan: pesan retained bisa terbuang bila publish berikutnya tiba lebih dulu.
 
 Perbedaan dari Apps Script asli: tidak ada CacheService (`cached` selalu false), bucket dihitung langsung dari data mentah (bukan dari sheet `readings_1m`), tidak ada retensi 3 hari.
 

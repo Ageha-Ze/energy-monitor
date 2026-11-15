@@ -1,7 +1,7 @@
 import 'server-only';
 // Demo responses in the same envelope as Apps Script, used when APPS_SCRIPT_URL or APPS_SCRIPT_TOKEN is empty.
-import { errorEnvelope } from '../api';
-import { DOWNSAMPLE_BUCKET_S, SCHEMA_VERSION, type ApiResponse, type ApiSuccess, type Downsample } from '../contract';
+import { errorEnvelope, type RouteEnvelope } from '../api';
+import { DOWNSAMPLE_BUCKET_S, SCHEMA_VERSION, type ApiSuccess, type Downsample } from '../contract';
 import { DEMO_DEVICE_ID, demoEvents, demoRange, demoTelemetryAt } from '../demo';
 import type { EventsParams, ExportParams, RangeParams } from '../params';
 import { resolveDownsample } from '../params';
@@ -25,12 +25,12 @@ function pointCount(from: number, to: number, ds: Exclude<Downsample, 'auto'>): 
   return b === 0 ? Math.ceil((to - from) / 2) : Math.ceil((to - from) / b);
 }
 
-export function demoLatest(now: number): ApiResponse<LatestResult> {
+export function demoLatest(now: number): RouteEnvelope<LatestResult> {
   const ts = Math.floor(now / 2) * 2;
   return ok({ reading: demoTelemetryAt(ts), received_at: ts + 1 }, now);
 }
 
-export function demoRangeResponse(p: RangeParams, now: number): ApiResponse<RangeResult> {
+export function demoRangeResponse(p: RangeParams, now: number): RouteEnvelope<RangeResult> {
   const { from, to } = window(p.from, p.to, now, 3600);
   if (from >= to) return errorEnvelope('INVALID_PARAM', 'from harus lebih kecil dari to', false, now);
   const ds = resolveDownsample(p.downsample, to - from);
@@ -40,19 +40,19 @@ export function demoRangeResponse(p: RangeParams, now: number): ApiResponse<Rang
   return ok(demoRange(from, to, ds, now), now);
 }
 
-export function demoEventsResponse(p: EventsParams, now: number): ApiResponse<EventsResult> {
+export function demoEventsResponse(p: EventsParams, now: number): RouteEnvelope<EventsResult> {
   const limit = p.limit ?? 100;
   const events = demoEvents(p.from, p.to ?? now + 1, limit, p.type);
   return ok({ events, has_more: events.length === limit }, now);
 }
 
-export function demoExportResponse(p: ExportParams, now: number): ApiResponse<ExportCsvResult> {
+export function demoExportResponse(p: ExportParams, now: number): RouteEnvelope<ExportCsvResult> {
   const { from, to } = window(p.from, p.to, now, 86400);
   if (from >= to) return errorEnvelope('INVALID_PARAM', 'from harus lebih kecil dari to', false, now);
   if (p.kind === 'events') {
     const events = demoEvents(from, to, MAX_CSV_ROWS, p.type);
     return ok(
-      { filename: exportFilename('events', DEMO_DEVICE_ID, from, to), content_type: 'text/csv', rows: events.length, csv: eventsCsv(events) },
+      { filename: exportFilename('events', p.device_id ?? 'all', from, to), content_type: 'text/csv', rows: events.length, csv: eventsCsv(events) },
       now,
     );
   }
