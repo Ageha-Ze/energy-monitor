@@ -6,7 +6,7 @@ Proyek: dashboard monitoring untuk prototype sistem distribusi daya dan backup p
 ESP32 DevKit V1 (WROOM-32), 2x INA219 (utility 0x40, baterai 0x41), LCD 20x4 I2C (0x27), relay 2 kanal 5 V sebagai ATS, LED, buzzer, baterai VRLA 12 V 7 Ah + charger float, adaptor 12 V 3 A, beban DC 12 W dan 24 W.
 
 ## Arsitektur (SUDAH DIPUTUSKAN, jangan diganti)
-ESP32 -> MQTT publish ke HiveMQ publik -> bridge Node.js (subscribe) -> POST ke Google Apps Script -> Google Spreadsheet.
+ESP32 -> MQTT publish ke broker publik HiveMQ `broker.hivemq.com` (TLS 8883, WSS 8884 untuk browser; HiveMQ Cloud gratis sudah tidak tersedia, dikonfirmasi pengguna 2026-11-15) -> bridge Node.js (subscribe) -> POST ke Google Apps Script -> Google Spreadsheet.
 Dashboard: grafik live subscribe MQTT via WebSocket di browser, riwayat dan CSV dari Apps Script lewat route handler Next.js.
 Apps Script TIDAK bisa subscribe MQTT, itu alasan bridge ada.
 
@@ -19,7 +19,7 @@ Arus baterai bertanda: positif = mengisi, negatif = mengosongkan.
 Perubahan kontrak hanya boleh oleh agent contract-architect atau orkestrator, bukan agent lain.
 
 ## Keamanan
-- Broker publik: prefix topik acak panjang dari env, tanpa data sensitif, tanpa perintah kontrol jarak jauh. Dashboard read-only.
+- Broker publik tanpa autentikasi: siapa pun bisa publish ke topik. Mitigasi wajib: allowlist `device_id` dan batas laju di bridge, dashboard mengabaikan ts di masa depan. Prefix topik acak panjang dari env, tanpa data sensitif, tanpa perintah kontrol jarak jauh. Dashboard read-only.
 - Tidak ada secret di repo. Hanya `.env.example`.
 - Sanitasi input MQTT sebelum ke Sheet (cegah formula injection: sel teks berawalan = + - @ diberi awalan apostrof).
 - Token Apps Script hanya di server (bridge dan route handler), tidak pernah di browser.

@@ -15,7 +15,7 @@ Dokumen ini mencatat asumsi yang diambil karena hardware belum tersedia. Setiap 
 
 - INA219 utility (0x40), high side, di antara output adaptor dan kontak relay CH1. Posisinya SEBELUM relay sehingga tegangan adaptor tetap terbaca walau relay CH1 terbuka; ini yang dipakai untuk mendeteksi utility pulih.
 - INA219 baterai (0x41), high side, di antara terminal positif baterai dan titik sambung (charger + relay CH2). VIN+ di sisi titik sambung, VIN- di sisi baterai, sehingga arus masuk baterai (mengisi) terbaca positif dan arus keluar (mengosongkan) negatif, sesuai kontrak.
-- Tegangan yang dilaporkan adalah bus voltage + shunt voltage (tegangan di sisi sumber).
+- Tegangan utility dilaporkan sebagai bus voltage + shunt voltage (sisi adaptor). Tegangan baterai dilaporkan sebagai bus voltage saja (VIN-, yaitu terminal baterai), karena semua ambang baterai dan tabel OCV mengacu ke terminal. (Revisi Fase 4, temuan QA S-01.)
 
 ## Perhitungan daya beban
 
@@ -33,6 +33,8 @@ Semua sebagai konstanta yang mudah diubah di firmware.
 | Utility dianggap pulih | V adaptor > 11,5 V stabil 5 detik | histeresis 1 V dan waktu tunggu lebih lama |
 | Dead time antar relay | 50 ms | break before make |
 | Periode sampling INA219 | 100 ms | deteksi; telemetry dirata-rata dan dikirim tiap 2 detik |
+| Anti osilasi (Fase 4, QA T-03) | bila utility mati lagi dalam 60 detik setelah transfer balik, waktu tunggu pulih digandakan: 5, 10, 20, 40 detik, dan seterusnya sampai maksimal 300 detik | reset ke 5 detik setelah utility stabil 10 menit |
+| Sensor utility gagal (Fase 4, QA S-02) | bila sumber utility dan pembacaan INA219 utility gagal lebih dari 1 detik, pindah ke baterai | sampel gagal tidak dimasukkan ke rata-rata telemetry |
 
 ## Baterai dan SOC
 
@@ -45,6 +47,9 @@ Semua sebagai konstanta yang mudah diubah di firmware.
   - Saat |i| < 0,1 A stabil 10 menit tanpa charger: SOC ditarik bertahap ke tabel tegangan istirahat (OCV) VRLA.
   - Saat boot: SOC awal dari tabel OCV (kurang akurat bila baterai baru diisi atau dibebani; dicatat di needs-device-testing).
 - Histeresis pemulihan alarm (ditambahkan Fase 2, dipakai simulator): `battery_low` hilang bila SOC > 61 % dan tidak sedang mengosongkan dengan V < 11,6 V. `battery_critical` (V < 11,0 V) hilang bila V > 11,1 V. Firmware harus memakai nilai yang sama.
+- Pemulihan `battery_critical` hanya bergantung pada tegangan: hilang bila V > 11,1 V (simulator dan firmware sama). (Fase 4, QA S-05.)
+- Tabel OCV VRLA bersama (istirahat, 25 C), dipakai firmware dan simulator, diinterpolasi linear: 100 % 12,73 V; 90 % 12,62 V; 80 % 12,50 V; 70 % 12,37 V; 60 % 12,24 V; 50 % 12,10 V; 40 % 11,96 V; 30 % 11,81 V; 20 % 11,66 V; 10 % 11,51 V; 0 % 11,31 V. Nilai umum dari literatur VRLA, wajib diverifikasi di baterai asli.
+- Tidak ada pemutusan beban otomatis (LVD) di prototype ini; saat kritis beban tetap di baterai dan alarm berbunyi. Risiko deep discharge dicatat di needs-device-testing. (QA R-05, diputuskan orkestrator.)
 - Efek Peukert diabaikan. Pada beban 24 W (sekitar 2 A, 0,29C) kapasitas nyata VRLA 7 Ah lebih kecil dari nominal, jadi estimasi cenderung optimis. Konstanta kapasitas efektif bisa diturunkan setelah uji.
 - `energy_wh_remaining` = energi yang masih boleh dipakai sampai batas DoD: `max(0, (SOC - (100 - DoD)) / 100) * 7 Ah * 12 V`.
 - `runtime_min_est` = `energy_wh_remaining / load_p * 60`. Dihitung juga saat utility aktif (estimasi bila PLN mati sekarang). Bila `load_p < 0,5 W`, nilainya null.
@@ -60,8 +65,10 @@ Semua sebagai konstanta yang mudah diubah di firmware.
 - `ts` dari NTP (epoch detik). Telemetry tidak dikirim sebelum NTP tersinkron; data yang tertunda di buffer tetap membawa `ts` asli.
 - `seq` reset ke 0 saat reboot. Agar dedup `device_id + seq` di bridge tidak salah membuang data setelah reboot, kontrak diusulkan menambah `boot_id` (acak per boot) sebagai bagian kunci dedup. Diputuskan oleh contract-architect.
 - Buffer saat WiFi putus: ring buffer di RAM, sekitar 60 telemetry (2 menit) dan 20 event; event diprioritaskan. Data lebih lama dibuang (yang tertua dulu).
-- Broker default `broker.hivemq.com`, TCP 1883 untuk ESP32 dan bridge, WebSocket TLS 8884 path `/mqtt` untuk browser (diverifikasi ke dokumentasi HiveMQ oleh agent terkait).
-- `TOPIC_PREFIX` acak panjang. Karena browser subscribe langsung, prefix ini terlihat oleh siapa pun yang membuka dashboard. Ini diterima karena data tidak sensitif dan tidak ada perintah kontrol.
+- Broker: broker publik HiveMQ `broker.hivemq.com` (dipastikan pengguna 2026-11-15). Rencana HiveMQ Cloud gratis dibatalkan karena paket Serverless tidak lagi dijual untuk akun baru dan berakhir 31 Desember 2026. Port menurut mqtt-dashboard.com: TCP 1883, WebSocket 8000, TLS TCP 8883, TLS WebSocket 8884 (path `/mqtt`).
+- Port yang dipakai: TLS 8883 untuk bridge dan simulator; WSS 8884 untuk browser (wajib, dashboard di Vercel memakai HTTPS sehingga `ws://` diblokir browser). ESP32: TLS 8883 bila sertifikat root CA broker bisa dipasang di firmware, jika tidak TCP 1883; dicatat di needs-device-testing. Semua host, port, dan TLS dari env/`secrets.h` agar broker bisa diganti tanpa ubah kode.
+- Broker publik tidak punya autentikasi, jadi risiko integritas dan ketersediaan (QA T-01) diterima dengan mitigasi: `TOPIC_PREFIX` acak panjang; bridge memakai allowlist `device_id` (wajib di produksi), batas laju per perangkat, dan batas `boot_id` baru per jam; dashboard mengabaikan sampel dengan ts lebih dari 60 detik ke depan dan wajib `NEXT_PUBLIC_DEVICE_ID` di produksi. TLS hanya melindungi transport, bukan siapa yang boleh publish.
+- Broker lokal aedes tetap dipakai untuk uji offline tanpa TLS.
 
 ## Penyimpanan di Spreadsheet
 
