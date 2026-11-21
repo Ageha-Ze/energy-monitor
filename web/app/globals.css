@@ -164,3 +164,21 @@ body {
     transition: none;
   }
 }
+
+/* Equipment pictures in the single-line diagram: greyed out when not energized. */
+.equip {
+  transition: opacity 0.3s ease, filter 0.3s ease;
+}
+.equip-off {
+  opacity: 0.45;
+  filter: grayscale(1);
+}
+.dark .equip-off {
+  opacity: 0.6;
+  filter: grayscale(1) brightness(1.35);
+}
+@media (prefers-reduced-motion: reduce) {
+  .equip {
+    transition: none;
+  }
+}
