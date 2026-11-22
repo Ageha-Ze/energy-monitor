@@ -19,7 +19,7 @@ Menu sidebar (bisa diciutkan, menjadi laci di layar kecil):
 
 | Rute | Menu | Isi |
 |---|---|---|
-| `/` | Sistem Daya | diagram satu garis, status sistem, pengukuran, kejadian terakhir |
+| `/` | Sistem Daya | diagram satu garis, status sistem, pengukuran dengan garis tren 5 menit dari buffer live, kejadian terakhir |
 | `/tren` | Tren | grafik dengan pilihan rentang dan tombol CSV |
 | `/kejadian` | Log Kejadian | tabel kejadian dengan saringan |
 | `/alarm` | Alarm | alarm aktif dan riwayat alarm dari log kejadian |
@@ -36,6 +36,7 @@ Koneksi MQTT dibuka sekali di `components/LiveProvider.tsx` (root layout) sehing
 | `NEXT_PUBLIC_TOPIC_PREFIX` | browser | sama dengan firmware, simulator, dan bridge |
 | `NEXT_PUBLIC_DEVICE_ID` | browser | **wajib di produksi**, lihat di bawah |
 | `NEXT_PUBLIC_DEMO` | browser | `1` untuk memaksa mode demo |
+| `NEXT_PUBLIC_SITE_URL` | browser | URL publik untuk pratinjau tautan (Open Graph, Twitter card); default `https://energy-monitor-delta.vercel.app`. Gambar pratinjau dari `app/opengraph-image.png` |
 | `APPS_SCRIPT_URL`, `APPS_SCRIPT_TOKEN` | server | hanya dipakai route handler, tidak pernah ke browser |
 
 ## Broker publik dan pesan iseng

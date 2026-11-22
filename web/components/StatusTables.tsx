@@ -2,7 +2,10 @@ import type { Telemetry } from '@/lib/contract';
 import { batteryTone, statusRows, type Tone } from '@/lib/diagram';
 import { formatNumber, formatRuntime, formatSigned } from '@/lib/format';
 import type { LinkInfo } from '@/lib/live';
+import { SPARK_WINDOW_S, sparkWindow } from '@/lib/sparkline';
 import { useFlash } from '@/hooks/useFlash';
+import { useMemo, type ReactNode } from 'react';
+import { Sparkline } from './Sparkline';
 import { Cell, Skeleton, TONE_TEXT } from './ui';
 
 const th = 'bg-head-cell px-2 py-1.5 text-left text-[11px] font-bold uppercase tracking-wider text-white';
@@ -84,14 +87,33 @@ function FootNum({ v, unit, className, loading }: { v: string; unit?: string; cl
   );
 }
 
-/** Big-number readings table, readable from a distance. */
-export function MeasureTable({ t }: { t: Telemetry | null }) {
+/** Row header with the label and, below it, a small power trend (hidden on very narrow screens). */
+function RowHead({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <th scope="row" className="px-2 py-1.5 text-left align-middle font-semibold">
+      <div>{label}</div>
+      <div className="mt-0.5 max-[359px]:hidden">{children}</div>
+    </th>
+  );
+}
+
+/** Big-number readings table, readable from a distance. `history` is the live telemetry buffer for the trends. */
+export function MeasureTable({ t, history = [] }: { t: Telemetry | null; history?: readonly Telemetry[] }) {
   const has = t !== null;
   const uTone: Tone = !has ? 'idle' : t.alarms.utility_down ? 'crit' : 'ok';
   const bTone = batteryTone(t);
+  const trend = useMemo(
+    () => ({
+      utility: sparkWindow(history, (s) => s.utility.p, SPARK_WINDOW_S),
+      battery: sparkWindow(history, (s) => s.battery.p, SPARK_WINDOW_S),
+      load: sparkWindow(history, (s) => s.load_p, SPARK_WINDOW_S),
+      soc: sparkWindow(history, (s) => s.soc_pct, SPARK_WINDOW_S),
+    }),
+    [history],
+  );
   return (
     <table className="w-full text-sm">
-      <caption className="sr-only">Pengukuran utility, baterai, dan beban</caption>
+      <caption className="sr-only">Pengukuran utility, baterai, dan beban, dengan garis tren 5 menit terakhir</caption>
       <thead>
         <tr className="border-b border-line text-[11px] uppercase tracking-wider text-muted">
           <th scope="col" className="px-2 py-1 text-left font-bold">
@@ -110,25 +132,25 @@ export function MeasureTable({ t }: { t: Telemetry | null }) {
       </thead>
       <tbody className="divide-y divide-line">
         <tr>
-          <th scope="row" className="px-2 text-left font-semibold">
-            Utility
-          </th>
+          <RowHead label="Utility">
+            <Sparkline points={trend.utility} label="Tren daya utility" unit="W" minSpan={0.5} className="text-util" />
+          </RowHead>
           <Num v={formatNumber(t?.utility.v, 2)} tone={uTone} loading={!has} />
           <Num v={formatNumber(t?.utility.i, 2)} tone={uTone} loading={!has} />
           <Num v={formatNumber(t?.utility.p, 1)} tone={uTone} loading={!has} />
         </tr>
         <tr>
-          <th scope="row" className="px-2 text-left font-semibold">
-            Baterai
-          </th>
+          <RowHead label="Baterai">
+            <Sparkline points={trend.battery} label="Tren daya baterai" unit="W" minSpan={0.5} className="text-batt" />
+          </RowHead>
           <Num v={formatNumber(t?.battery.v, 2)} tone={bTone} loading={!has} />
           <Num v={formatSigned(t?.battery.i, 2)} tone={bTone} loading={!has} />
           <Num v={formatSigned(t?.battery.p, 1)} tone={bTone} loading={!has} />
         </tr>
         <tr>
-          <th scope="row" className="px-2 text-left font-semibold">
-            Beban
-          </th>
+          <RowHead label="Beban">
+            <Sparkline points={trend.load} label="Tren daya beban" unit="W" minSpan={0.5} className="text-load" />
+          </RowHead>
           <td className="px-2 text-right text-muted">-</td>
           <td className="px-2 text-right text-muted">-</td>
           <Num v={formatNumber(t?.load_p, 1)} tone={has ? 'ok' : 'idle'} loading={!has} />
@@ -141,6 +163,9 @@ export function MeasureTable({ t }: { t: Telemetry | null }) {
               <div>
                 SOC
                 <FootNum v={formatNumber(t?.soc_pct, 1)} unit="%" className={TONE_TEXT[bTone]} loading={!has} />
+                <div className="mt-0.5 max-[359px]:hidden">
+                  <Sparkline points={trend.soc} label="Tren SOC" unit="%" minSpan={2} className="text-batt" />
+                </div>
               </div>
               <div>
                 Energi tersisa

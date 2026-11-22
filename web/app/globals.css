@@ -22,6 +22,9 @@
   --side-active: #0d5687;
   --side-line: #2a86c2;
   --head-cell: #1572ae;
+  /* Logo tile: inverted on the blue sidebar in light mode, same as the favicon in dark mode. */
+  --brand-tile: #ffffff;
+  --brand-bolt: #1572ae;
 
   --wire-flow: #1479c9;
   --wire-live: #7fb0d8;
@@ -62,6 +65,8 @@
   --side-active: #133652;
   --side-line: #1a3046;
   --head-cell: #14496f;
+  --brand-tile: #1572ae;
+  --brand-bolt: #ffffff;
 
   --wire-flow: #38bdf8;
   --wire-live: #1d5a80;
@@ -261,4 +266,12 @@ body {
   .skel-svg {
     animation: none;
   }
+}
+
+/* Logo tile; colours swap between themes (see --brand-* tokens). */
+.brand-tile {
+  fill: var(--brand-tile);
+}
+.brand-bolt {
+  fill: var(--brand-bolt);
 }

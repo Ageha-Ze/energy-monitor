@@ -48,11 +48,12 @@ export function CloseGlyph({ className = 'h-5 w-5' }: { className?: string }) {
   );
 }
 
+/** Same tile and bolt as app/icon.svg. Colours come from --brand-tile and --brand-bolt so it reads on the sidebar in both themes. */
 export function BrandGlyph({ className = 'h-7 w-7' }: { className?: string }) {
   return (
     <svg viewBox="0 0 28 28" className={className} aria-hidden="true">
-      <rect x="1" y="1" width="26" height="26" rx="2" fill="none" stroke="currentColor" strokeWidth="2" />
-      <path d="M15.5 5 8 15.5h5L12 23l7.5-10.5h-5z" fill="currentColor" />
+      <rect x="0" y="0" width="28" height="28" rx="6" className="brand-tile" />
+      <path d="M15.5 4.5 7.5 15.5h5.25L11.5 23.5l8-11h-5.25z" className="brand-bolt" />
     </svg>
   );
 }

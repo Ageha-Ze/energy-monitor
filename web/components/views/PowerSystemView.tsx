@@ -10,7 +10,7 @@ import { MeasureTable, StatusTable } from '../StatusTables';
 import { EmptyState, Panel } from '../ui';
 
 export function PowerSystemView() {
-  const { current, stale, link, events } = useLive();
+  const { current, stale, link, events, live } = useLive();
   const recent = events.slice(0, 5);
 
   return (
@@ -31,7 +31,7 @@ export function PowerSystemView() {
           <StatusTable t={current} link={link} />
         </Panel>
         <Panel title="Pengukuran" id="measure" bodyClassName={`p-2 ${stale ? 'opacity-70' : ''}`}>
-          <MeasureTable t={current} />
+          <MeasureTable t={current} history={live.telemetry} />
         </Panel>
         <Panel
           title="Kejadian terakhir"

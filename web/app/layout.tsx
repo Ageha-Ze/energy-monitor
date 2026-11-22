@@ -3,12 +3,39 @@ import { AppShell } from "@/components/AppShell";
 import { LiveProvider } from "@/components/LiveProvider";
 import "./globals.css";
 
+const SITE_NAME = "Monitor Daya DC 12 V";
+const DESCRIPTION = "Dashboard monitoring sistem distribusi daya dan cadangan baterai DC 12 V, hanya baca.";
+const DEFAULT_SITE_URL = "https://energy-monitor-delta.vercel.app";
+
+/** Absolute base for link previews. The image itself comes from the app/opengraph-image.png file convention. */
+function siteUrl(): URL {
+  try {
+    return new URL(process.env.NEXT_PUBLIC_SITE_URL || DEFAULT_SITE_URL);
+  } catch {
+    return new URL(DEFAULT_SITE_URL);
+  }
+}
+
 export const metadata: Metadata = {
+  metadataBase: siteUrl(),
   title: {
-    default: "Monitor Daya DC 12 V",
-    template: "%s | Monitor Daya DC 12 V",
+    default: SITE_NAME,
+    template: `%s | ${SITE_NAME}`,
   },
-  description: "Dashboard monitoring sistem distribusi daya dan cadangan baterai DC 12 V, hanya baca.",
+  description: DESCRIPTION,
+  openGraph: {
+    title: SITE_NAME,
+    description: DESCRIPTION,
+    siteName: SITE_NAME,
+    locale: "id_ID",
+    type: "website",
+    url: "/",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: SITE_NAME,
+    description: DESCRIPTION,
+  },
 };
 
 export const viewport: Viewport = {
