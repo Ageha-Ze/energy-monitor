@@ -34,7 +34,7 @@ export {
   isValidTopicPrefix,
   kindFromTopic,
   topicsFor,
-} from 'energy-monitor-contract';
+} from 'energy-monitor-contract/core';
 
 /** Same pattern as common.schema.json device_id. */
 export const DEVICE_ID_PATTERN = /^[a-z][a-z0-9-]{2,31}$/;

@@ -53,3 +53,11 @@ Celah kontrak terkumpul untuk revisi v1.0.1 (klarifikasi):
 - `docs/panduan-pengguna.md`: panduan dashboard untuk klien.
 - Alur nyata terverifikasi: simulator, broker publik (TLS 8883), bridge, Apps Script ter-deploy, Google Sheet, dashboard lokal. Repo di GitHub.
 - Belum: kompilasi ESP32 dan Wokwi, deploy Vercel (sedang dilakukan pengguna).
+
+## Peningkatan tampilan (2026-11-21 sampai 2026-11-22)
+- Ikon peralatan isometrik dari Blender (`assets/blender/build_icons.py`, ICON_FORMAT=WEBP untuk dashboard; 8 ikon total 54 KB).
+- Tahap 1: animasi kejadian (saklar relay, cahaya sumber aktif, denyut banner), judul tab ikut alarm, kerangka memuat, sorotan perubahan nilai.
+- Tahap 2: sparkline 5 menit di Pengukuran, favicon dan logo, metadata Open Graph dan gambar pratinjau link.
+- Tahap 3: mode kiosk (`/#kiosk`, Fullscreen API) dan diagram potret untuk HP (< 640 px).
+- Tahap 4: kontrak dipecah tanpa mengubah isi: `schema/contract-core.js` (konstanta dan fungsi murni tanpa ajv) diekspor ulang oleh `index.js` dan tersedia di sub-path `energy-monitor-contract/core`. Web mengimpor nilai dari `/core` sehingga ajv tidak lagi masuk muatan awal (sekitar 139 KB). Lighthouse lokal: Accessibility, Best Practices, SEO 100; Performance 64 sampai 81 tergantung beban laptop.
+- Pratinjau setiap tahap di `E:\pratinjau-energy-monitor\`. Vercel akun gratis: setelah push, redeploy manual.

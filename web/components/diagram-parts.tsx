@@ -106,7 +106,7 @@ export function StateText({
 /** Equipment picture rendered in Blender (assets/blender/build_icons.py); greyed out when not energized. */
 export function Equip({ name, x, y, size, on, active = false }: { name: string; x: number; y: number; size: number; on: boolean; active?: boolean }) {
   const cls = !on ? 'equip equip-off' : active ? 'equip equip-active' : 'equip';
-  return <image href={`/icons/${name}.png`} x={x} y={y} width={size} height={size} className={cls} aria-hidden="true" />;
+  return <image href={`/icons/${name}.webp`} x={x} y={y} width={size} height={size} className={cls} aria-hidden="true" />;
 }
 
 /**

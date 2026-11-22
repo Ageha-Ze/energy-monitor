@@ -11,6 +11,10 @@
       "types": "./index.d.ts",
       "default": "./index.js"
     },
+    "./core": {
+      "types": "./index.d.ts",
+      "default": "./contract-core.js"
+    },
     "./types": "./types.ts",
     "./*.schema.json": "./*.schema.json",
     "./fixtures/*": "./fixtures/*"

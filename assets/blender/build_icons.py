@@ -5,8 +5,11 @@ transparent background so the set stays consistent.
 
 Usage (from repo root):
   blender --background --factory-startup --python assets/blender/build_icons.py -- <out_dir> [size] [names...]
+
+Set ICON_FORMAT=WEBP for the dashboard (smaller files); default is PNG.
 """
 import math
+import os
 import sys
 
 import bpy
@@ -16,6 +19,8 @@ argv = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 OUT_DIR = argv[0] if argv else "icons_out"
 SIZE = int(argv[1]) if len(argv) > 1 else 512
 ONLY = set(argv[2:])
+FORMAT = os.environ.get("ICON_FORMAT", "PNG").upper()
+EXT = ".webp" if FORMAT == "WEBP" else ".png"
 
 # Palette shared by all icons (linear-ish sRGB values).
 C = {
@@ -324,8 +329,10 @@ def setup_scene():
     sc.render.resolution_x = SIZE
     sc.render.resolution_y = SIZE
     sc.render.film_transparent = True
-    sc.render.image_settings.file_format = "PNG"
+    sc.render.image_settings.file_format = FORMAT
     sc.render.image_settings.color_mode = "RGBA"
+    if FORMAT == "WEBP":
+        sc.render.image_settings.quality = 90
     try:
         sc.eevee.taa_render_samples = 32
     except AttributeError:
@@ -418,7 +425,7 @@ def main():
         cam = add_lights_and_camera()
         build()
         frame(cam)
-        bpy.context.scene.render.filepath = os.path.join(OUT_DIR, name + ".png")
+        bpy.context.scene.render.filepath = os.path.join(OUT_DIR, name + EXT)
         bpy.ops.render.render(write_still=True)
         print("ICON_DONE", name)
 

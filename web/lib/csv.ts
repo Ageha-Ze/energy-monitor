@@ -1,6 +1,6 @@
 // CSV builder following the export_csv format in docs/data-contract.md.
 // Used for demo mode only; real exports come from Apps Script unchanged.
-import { sanitizeCell } from 'energy-monitor-contract';
+import { sanitizeCell } from 'energy-monitor-contract/core';
 import type { RangePoint, StoredEvent } from './contract';
 
 export const READINGS_COLUMNS = [
