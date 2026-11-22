@@ -7,8 +7,10 @@ import { linkTone } from '@/lib/diagram';
 import { NAV_ITEMS, isActivePath, navTitle } from '@/lib/nav';
 import { documentTitle } from '@/lib/title';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
+import { useKiosk, useKioskEffects } from '@/hooks/useKiosk';
 import { AlarmBanner } from './AlarmBanner';
 import { BrandGlyph, CloseGlyph, MenuGlyph, NavGlyph } from './icons';
+import { KioskToggle } from './KioskToggle';
 import { useLive } from './LiveProvider';
 import { ThemeToggle } from './ThemeToggle';
 import { Led, TONE_DOT } from './ui';
@@ -157,9 +159,29 @@ function TopBar({ onMenu, menuOpen }: { onMenu: () => void; menuOpen: boolean })
           <div className="text-[11px] text-muted">WIB</div>
         </div>
 
+        {isActivePath('/', pathname) ? <KioskToggle active={false} /> : null}
         <ThemeToggle />
       </div>
     </header>
+  );
+}
+
+/** Kiosk mode: small clock and link status in the corner, plus the same toggle to leave. */
+function KioskCorner() {
+  const { link, nowMs, cfg } = useLive();
+  const tone = linkTone(link);
+  return (
+    <div className="fixed right-2 bottom-2 z-30 flex items-center gap-3 border border-line bg-panel/95 py-1 pr-1 pl-3 text-xs shadow-sm">
+      {cfg.demo ? <span className="font-bold uppercase tracking-wider text-load">Mode demo</span> : null}
+      <div role="status" aria-live="polite" className="flex items-center gap-2">
+        <Led tone={TONE_DOT[tone]} pulse={link.state === 'online'} />
+        <span className="font-bold uppercase tracking-wider">{link.label}</span>
+      </div>
+      <div className="num border-l border-line pl-3 text-sm font-semibold">
+        {nowMs === null ? '--:--:--' : formatClock(Math.floor(nowMs / 1000))} <span className="font-sans text-[11px] font-normal text-muted">WIB</span>
+      </div>
+      <KioskToggle active className="h-8 w-8 border-l border-line" />
+    </div>
   );
 }
 
@@ -167,7 +189,9 @@ export function AppShell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const { cfg, alarms, stale, others, live, fromStore } = useLive();
   const pathname = usePathname();
+  const kiosk = useKiosk();
   useDocumentTitle(documentTitle(navTitle(pathname), alarms));
+  useKioskEffects(kiosk);
 
   useEffect(() => {
     if (!open) return;
@@ -179,24 +203,25 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [open]);
 
   return (
-    <div className="flex min-h-screen">
+    // Kiosk keeps the same tree (only hides parts) so the page below does not remount when toggled.
+    <div className={`flex min-h-screen ${kiosk ? 'kiosk lg:h-dvh' : ''}`}>
       <a href="#konten" className="sr-only z-50 bg-panel px-3 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2">
         Lompat ke konten
       </a>
-      <Sidebar open={open} onNavigate={() => setOpen(false)} />
-      {open ? <div className="fixed inset-0 z-30 bg-black/40 lg:hidden" onClick={() => setOpen(false)} aria-hidden="true" /> : null}
+      {kiosk ? null : <Sidebar open={open} onNavigate={() => setOpen(false)} />}
+      {open && !kiosk ? <div className="fixed inset-0 z-30 bg-black/40 lg:hidden" onClick={() => setOpen(false)} aria-hidden="true" /> : null}
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <TopBar onMenu={() => setOpen(true)} menuOpen={open} />
+      <div className={`flex min-w-0 flex-1 flex-col ${kiosk ? 'min-h-0' : ''}`}>
+        {kiosk ? <KioskCorner /> : <TopBar onMenu={() => setOpen(true)} menuOpen={open} />}
 
-        {cfg.demo ? (
+        {cfg.demo && !kiosk ? (
           <p className="border-b border-line bg-panel-2 px-3 py-1.5 text-xs text-muted sm:px-4">
             <span className="font-bold text-load">Mode demo.</span> Data dibangkitkan dari fixture kontrak karena {cfg.demoReason}. Satu siklus
             berlangsung 4 menit: PLN padam setelah 150 detik, ATS pindah ke baterai, lalu PLN pulih.
           </p>
         ) : null}
 
-        <main id="konten" className="flex flex-1 flex-col gap-3 p-3 sm:p-4">
+        <main id="konten" className={`flex flex-1 flex-col gap-3 p-3 sm:p-4 ${kiosk ? 'min-h-0 pb-14 lg:overflow-auto' : ''}`}>
           <AlarmBanner alarms={alarms} stale={stale} />
 
           {others.length > 0 ? (
@@ -210,13 +235,15 @@ export function AppShell({ children }: { children: ReactNode }) {
             </div>
           ) : null}
 
-          {fromStore ? <p className="text-sm text-muted">Menampilkan pembacaan terakhir yang tersimpan sambil menunggu data live.</p> : null}
+          {fromStore && !kiosk ? <p className="text-sm text-muted">Menampilkan pembacaan terakhir yang tersimpan sambil menunggu data live.</p> : null}
 
           {children}
 
-          <footer className="mt-auto pt-2 text-xs text-muted">
-            Dashboard hanya baca. Tidak ada perintah kontrol yang dikirim ke perangkat. Waktu ditampilkan dalam WIB.
-          </footer>
+          {kiosk ? null : (
+            <footer className="mt-auto pt-2 text-xs text-muted">
+              Dashboard hanya baca. Tidak ada perintah kontrol yang dikirim ke perangkat. Waktu ditampilkan dalam WIB.
+            </footer>
+          )}
         </main>
       </div>
     </div>

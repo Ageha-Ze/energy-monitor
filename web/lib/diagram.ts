@@ -223,3 +223,73 @@ export function diagramSummary(t: Telemetry | null): string {
     `Baterai ${batt} ${formatSigned(t.battery.i, 2)} A, SOC ${formatNumber(t.soc_pct, 1)} %.`
   );
 }
+
+export interface LabeledState {
+  text: string;
+  tone: Tone;
+}
+
+/** Everything both diagram layouts (wide and portrait) draw, derived once from diagramState. */
+export interface DiagramView {
+  state: DiagramState;
+  has: boolean;
+  summary: string;
+  utilTone: Tone;
+  battTone: Tone;
+  loadTone: Tone;
+  /** Glow marks the source that is feeding the load bus right now. */
+  utilityFeeds: boolean;
+  batteryFeeds: boolean;
+  pln: LabeledState;
+  ch1: LabeledState;
+  ch2: LabeledState;
+  charger: LabeledState;
+  battery: LabeledState;
+  loadIcon: 'beban-on' | 'beban-off';
+  loadPictureOn: boolean;
+  runtimeTone: Tone;
+}
+
+function switchLabel(has: boolean, closed: boolean): LabeledState {
+  if (!has) return { text: '-', tone: 'idle' };
+  return closed ? { text: 'Tertutup', tone: 'ok' } : { text: 'Terbuka', tone: 'idle' };
+}
+
+export function diagramView(t: Telemetry | null, stale: boolean): DiagramView {
+  const s = diagramState(t, stale);
+  const has = t !== null;
+  const w = s.wires;
+  return {
+    state: s,
+    has,
+    summary: diagramSummary(t),
+    utilTone: !has ? 'idle' : s.utilityUp ? 'ok' : 'crit',
+    battTone: batteryTone(t),
+    loadTone: !has ? 'idle' : s.loadOn ? 'ok' : 'idle',
+    utilityFeeds: has && s.ch1Closed && s.utilityUp,
+    batteryFeeds: has && s.ch2Closed,
+    pln: !has ? { text: '-', tone: 'idle' } : s.utilityUp ? { text: 'Tersedia', tone: 'ok' } : { text: 'Padam', tone: 'crit' },
+    ch1: switchLabel(has, s.ch1Closed),
+    ch2: switchLabel(has, s.ch2Closed),
+    charger: !has
+      ? { text: '-', tone: 'idle' }
+      : s.charging
+        ? { text: 'Aktif', tone: 'ok' }
+        : { text: s.utilityUp ? 'Siaga' : 'Mati', tone: 'idle' },
+    battery: !has
+      ? { text: '-', tone: 'idle' }
+      : s.battery === 'charging'
+        ? { text: 'Mengisi', tone: 'ok' }
+        : s.battery === 'discharging'
+          ? { text: 'Mengosongkan', tone: 'warn' }
+          : { text: 'Diam', tone: 'ok' },
+    loadIcon: w.busLoad === 'flow' ? 'beban-on' : 'beban-off',
+    loadPictureOn: s.loadOn || w.busLoad !== 'dead',
+    runtimeTone: has && t.runtime_min_est !== null ? batteryTone(t) : 'idle',
+  };
+}
+
+/** Battery branch wires run junction to battery; their dashes reverse while the battery discharges. */
+export function wireReversed(key: WireKey, s: DiagramState): boolean {
+  return (key === 'junctionIna' || key === 'inaBattery') && s.batteryReverse;
+}

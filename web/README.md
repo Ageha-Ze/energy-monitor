@@ -26,6 +26,12 @@ Menu sidebar (bisa diciutkan, menjadi laci di layar kecil):
 | `/ekspor` | Ekspor CSV | rentang preset atau atur sendiri (WIB) dan resolusi |
 | `/diagnostik` | Diagnostik | statistik koneksi dan status sistem |
 
+Di layar di bawah 640 px diagram satu garis tampil versi potret (`components/PortraitDiagram.tsx`): rantai PLN di atas, bus beban di tengah, rantai baterai di bawah, memakai state yang sama dari `lib/diagram.ts`.
+
+### Mode layar penuh (kiosk)
+
+Tombol "Layar penuh" di header halaman Sistem Daya, atau buka langsung `/#kiosk` (misalnya di TV). Sidebar dan header disembunyikan; diagram dan tabel Status sistem mengisi layar, jam WIB dan status koneksi tampil kecil di pojok kanan bawah, banner alarm tetap tampil. Fullscreen API dipakai bila browser mengizinkan; bila ditolak, mode tetap berjalan sebagai tata letak biasa. Keluar lewat tombol yang sama, Esc, tombol back, atau saat browser keluar dari fullscreen.
+
 Koneksi MQTT dibuka sekali di `components/LiveProvider.tsx` (root layout) sehingga tetap tersambung saat pindah halaman.
 
 ## Variabel lingkungan

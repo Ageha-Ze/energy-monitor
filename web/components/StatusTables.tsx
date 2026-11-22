@@ -10,20 +10,22 @@ import { Cell, Skeleton, TONE_TEXT } from './ui';
 
 const th = 'bg-head-cell px-2 py-1.5 text-left text-[11px] font-bold uppercase tracking-wider text-white';
 
-export function StatusTable({ t, link }: { t: Telemetry | null; link: LinkInfo }) {
+/** `large` is the kiosk size: bigger text so the table reads from across a room. */
+export function StatusTable({ t, link, large = false }: { t: Telemetry | null; link: LinkInfo; large?: boolean }) {
   const rows = statusRows(t, link);
+  const head = large ? `${th} lg:text-sm` : th;
   return (
-    <table className="w-full border-separate border-spacing-y-1 text-sm">
+    <table className={`w-full border-separate border-spacing-y-1 ${large ? 'text-base lg:text-xl' : 'text-sm'}`}>
       <caption className="sr-only">Status ringkas sistem</caption>
       <thead>
         <tr>
-          <th scope="col" className={th}>
+          <th scope="col" className={head}>
             Parameter
           </th>
-          <th scope="col" className={`${th} text-center`}>
+          <th scope="col" className={`${head} text-center`}>
             Status
           </th>
-          <th scope="col" className={`${th} hidden sm:table-cell`}>
+          <th scope="col" className={`${head} hidden sm:table-cell`}>
             Keterangan
           </th>
         </tr>
@@ -31,7 +33,7 @@ export function StatusTable({ t, link }: { t: Telemetry | null; link: LinkInfo }
       <tbody>
         {rows.map((r) => (
           <tr key={r.key}>
-            <th scope="row" className="bg-panel-2 px-2 py-1 text-left font-semibold">
+            <th scope="row" className={`bg-panel-2 px-2 text-left font-semibold ${large ? 'py-2 lg:py-3' : 'py-1'}`}>
               {r.label}
             </th>
             <td className="px-1 text-center">
@@ -40,12 +42,12 @@ export function StatusTable({ t, link }: { t: Telemetry | null; link: LinkInfo }
                   <Skeleton className="h-4 w-full" />
                 </span>
               ) : (
-                <Cell tone={r.tone} className="w-full">
+                <Cell tone={r.tone} className={`w-full ${large ? 'py-2 text-sm! lg:py-3 lg:text-lg!' : ''}`}>
                   {r.value}
                 </Cell>
               )}
             </td>
-            <td className="num hidden px-2 text-xs text-muted sm:table-cell">{r.detail}</td>
+            <td className={`num hidden px-2 text-muted sm:table-cell ${large ? 'text-sm lg:text-base' : 'text-xs'}`}>{r.detail}</td>
           </tr>
         ))}
       </tbody>
