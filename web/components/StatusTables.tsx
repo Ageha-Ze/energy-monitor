@@ -2,7 +2,8 @@ import type { Telemetry } from '@/lib/contract';
 import { batteryTone, statusRows, type Tone } from '@/lib/diagram';
 import { formatNumber, formatRuntime, formatSigned } from '@/lib/format';
 import type { LinkInfo } from '@/lib/live';
-import { Cell, TONE_TEXT } from './ui';
+import { useFlash } from '@/hooks/useFlash';
+import { Cell, Skeleton, TONE_TEXT } from './ui';
 
 const th = 'bg-head-cell px-2 py-1.5 text-left text-[11px] font-bold uppercase tracking-wider text-white';
 
@@ -31,9 +32,15 @@ export function StatusTable({ t, link }: { t: Telemetry | null; link: LinkInfo }
               {r.label}
             </th>
             <td className="px-1 text-center">
-              <Cell tone={r.tone} className="w-full">
-                {r.value}
-              </Cell>
+              {t === null && r.key !== 'link' ? (
+                <span className="inline-flex w-full min-w-24 items-center justify-center py-1" aria-label="Memuat">
+                  <Skeleton className="h-4 w-full" />
+                </span>
+              ) : (
+                <Cell tone={r.tone} className="w-full">
+                  {r.value}
+                </Cell>
+              )}
             </td>
             <td className="num hidden px-2 text-xs text-muted sm:table-cell">{r.detail}</td>
           </tr>
@@ -43,8 +50,38 @@ export function StatusTable({ t, link }: { t: Telemetry | null; link: LinkInfo }
   );
 }
 
-function Num({ v, tone = 'ok' }: { v: string; tone?: Tone }) {
-  return <td className={`num px-2 py-1.5 text-right text-lg font-bold sm:text-xl ${TONE_TEXT[tone]}`}>{v}</td>;
+function Num({ v, tone = 'ok', loading }: { v: string; tone?: Tone; loading: boolean }) {
+  const flash = useFlash(loading ? null : v);
+  if (loading) {
+    return (
+      <td className="px-2 py-1.5 text-right text-lg sm:text-xl" aria-label="Memuat">
+        <Skeleton className="w-16" />
+      </td>
+    );
+  }
+  return (
+    <td key={flash} className={`num px-2 py-1.5 text-right text-lg font-bold sm:text-xl ${TONE_TEXT[tone]} ${flash > 0 ? 'flash' : ''}`}>
+      {v}
+    </td>
+  );
+}
+
+/** Small reading in the table footer, with the same loading and highlight behaviour as Num. */
+function FootNum({ v, unit, className, loading }: { v: string; unit?: string; className: string; loading: boolean }) {
+  const flash = useFlash(loading ? null : v);
+  if (loading) {
+    return (
+      <div className="text-lg" aria-label="Memuat">
+        <Skeleton className="w-20" />
+      </div>
+    );
+  }
+  return (
+    <div key={flash} className={`num text-lg font-bold ${className} ${flash > 0 ? 'flash' : ''}`}>
+      {v}
+      {unit ? ` ${unit}` : ''}
+    </div>
+  );
 }
 
 /** Big-number readings table, readable from a distance. */
@@ -76,17 +113,17 @@ export function MeasureTable({ t }: { t: Telemetry | null }) {
           <th scope="row" className="px-2 text-left font-semibold">
             Utility
           </th>
-          <Num v={formatNumber(t?.utility.v, 2)} tone={uTone} />
-          <Num v={formatNumber(t?.utility.i, 2)} tone={uTone} />
-          <Num v={formatNumber(t?.utility.p, 1)} tone={uTone} />
+          <Num v={formatNumber(t?.utility.v, 2)} tone={uTone} loading={!has} />
+          <Num v={formatNumber(t?.utility.i, 2)} tone={uTone} loading={!has} />
+          <Num v={formatNumber(t?.utility.p, 1)} tone={uTone} loading={!has} />
         </tr>
         <tr>
           <th scope="row" className="px-2 text-left font-semibold">
             Baterai
           </th>
-          <Num v={formatNumber(t?.battery.v, 2)} tone={bTone} />
-          <Num v={formatSigned(t?.battery.i, 2)} tone={bTone} />
-          <Num v={formatSigned(t?.battery.p, 1)} tone={bTone} />
+          <Num v={formatNumber(t?.battery.v, 2)} tone={bTone} loading={!has} />
+          <Num v={formatSigned(t?.battery.i, 2)} tone={bTone} loading={!has} />
+          <Num v={formatSigned(t?.battery.p, 1)} tone={bTone} loading={!has} />
         </tr>
         <tr>
           <th scope="row" className="px-2 text-left font-semibold">
@@ -94,7 +131,7 @@ export function MeasureTable({ t }: { t: Telemetry | null }) {
           </th>
           <td className="px-2 text-right text-muted">-</td>
           <td className="px-2 text-right text-muted">-</td>
-          <Num v={formatNumber(t?.load_p, 1)} tone={has ? 'ok' : 'idle'} />
+          <Num v={formatNumber(t?.load_p, 1)} tone={has ? 'ok' : 'idle'} loading={!has} />
         </tr>
       </tbody>
       <tfoot>
@@ -103,15 +140,15 @@ export function MeasureTable({ t }: { t: Telemetry | null }) {
             <div className="grid grid-cols-3 gap-2 text-xs text-muted">
               <div>
                 SOC
-                <div className={`num text-lg font-bold ${TONE_TEXT[bTone]}`}>{formatNumber(t?.soc_pct, 1)} %</div>
+                <FootNum v={formatNumber(t?.soc_pct, 1)} unit="%" className={TONE_TEXT[bTone]} loading={!has} />
               </div>
               <div>
                 Energi tersisa
-                <div className={`num text-lg font-bold ${TONE_TEXT[bTone]}`}>{formatNumber(t?.energy_wh_remaining, 1)} Wh</div>
+                <FootNum v={formatNumber(t?.energy_wh_remaining, 1)} unit="Wh" className={TONE_TEXT[bTone]} loading={!has} />
               </div>
               <div>
                 Estimasi backup
-                <div className="num text-lg font-bold text-ink">{has ? formatRuntime(t.runtime_min_est) : '-'}</div>
+                <FootNum v={has ? formatRuntime(t.runtime_min_est) : '-'} className="text-ink" loading={!has} />
               </div>
             </div>
           </td>

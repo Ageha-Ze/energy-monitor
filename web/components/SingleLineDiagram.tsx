@@ -1,6 +1,7 @@
 import type { Telemetry } from '@/lib/contract';
 import { batteryTone, diagramState, diagramSummary, type Tone, type WireKey, type WireState } from '@/lib/diagram';
 import { formatNumber, formatRuntime, formatSigned } from '@/lib/format';
+import { useFlash } from '@/hooks/useFlash';
 
 // Single-line diagram of the prototype. Geometry in viewBox units; see docs/assumptions.md for topology.
 
@@ -53,6 +54,7 @@ function Reading({
   unit,
   tone,
   w = 130,
+  loading = false,
 }: {
   x: number;
   y: number;
@@ -61,15 +63,22 @@ function Reading({
   unit?: string;
   tone: Tone;
   w?: number;
+  /** No telemetry yet: draw a skeleton bar instead of the placeholder. */
+  loading?: boolean;
 }) {
+  const flash = useFlash(loading ? null : value);
   return (
     <g>
       <text x={x} y={y} className="fill-muted text-[14px]">
         {name}
       </text>
-      <text x={x + w} y={y} textAnchor="end" className={`num text-[17px] font-bold ${FILL[tone]}`}>
-        {value}
-      </text>
+      {loading ? (
+        <rect x={x + w - 54} y={y - 13} width={54} height={14} className="skel-svg" aria-hidden="true" />
+      ) : (
+        <text key={flash} x={x + w} y={y} textAnchor="end" className={`num text-[17px] font-bold ${FILL[tone]} ${flash > 0 ? 'flash-svg' : ''}`}>
+          {value}
+        </text>
+      )}
       {unit ? (
         <text x={x + w + 5} y={y} className="text-[13px] font-semibold" style={{ fill: 'var(--accent)' }}>
           {unit}
@@ -88,8 +97,9 @@ function Title({ x, y, children, anchor = 'middle' }: { x: number; y: number; ch
 }
 
 /** Equipment picture rendered in Blender (assets/blender/build_icons.py); greyed out when not energized. */
-function Equip({ name, x, y, size, on }: { name: string; x: number; y: number; size: number; on: boolean }) {
-  return <image href={`/icons/${name}.png`} x={x} y={y} width={size} height={size} className={on ? 'equip' : 'equip equip-off'} aria-hidden="true" />;
+function Equip({ name, x, y, size, on, active = false }: { name: string; x: number; y: number; size: number; on: boolean; active?: boolean }) {
+  const cls = !on ? 'equip equip-off' : active ? 'equip equip-active' : 'equip';
+  return <image href={`/icons/${name}.png`} x={x} y={y} width={size} height={size} className={cls} aria-hidden="true" />;
 }
 
 function Sensor({ x, y, address, on, addressRight = false }: { x: number; y: number; address: string; on: boolean; addressRight?: boolean }) {
@@ -120,7 +130,7 @@ function RelaySwitch({ x, y, closed, energized }: { x: number; y: number; closed
         y1={y}
         x2={x + 58}
         y2={y}
-        style={{ stroke: color, transform: `rotate(${closed ? 0 : -24}deg)`, transformOrigin: `${x}px ${y}px` }}
+        style={{ stroke: color, transform: `rotate(${closed ? 0 : -24}deg)` }}
         strokeWidth={3.5}
         strokeLinecap="round"
         className="switch-blade"
@@ -129,12 +139,12 @@ function RelaySwitch({ x, y, closed, energized }: { x: number; y: number; closed
   );
 }
 
-function Battery({ x, y, soc, tone, on }: { x: number; y: number; soc: number | null; tone: Tone; on: boolean }) {
+function Battery({ x, y, soc, tone, on, active }: { x: number; y: number; soc: number | null; tone: Tone; on: boolean; active: boolean }) {
   const pct = Math.max(0, Math.min(100, soc ?? 0));
   const fill = tone === 'crit' ? 'fill-crit' : tone === 'warn' ? 'fill-warn' : tone === 'ok' ? 'fill-ok' : 'fill-idle';
   return (
     <g>
-      <Equip name="baterai" x={x - 2} y={y - 10} size={84} on={on} />
+      <Equip name="baterai" x={x - 2} y={y - 10} size={84} on={on} active={active} />
       <rect x={x} y={y + 78} width={80} height={10} className="fill-panel-2" style={{ stroke: 'var(--line)' }} strokeWidth={1} />
       <rect x={x + 1} y={y + 79} width={(78 * pct) / 100} height={8} className={fill} />
       {/* DoD floor at 50 %. */}
@@ -151,6 +161,10 @@ export function SingleLineDiagram({ t, stale }: { t: Telemetry | null; stale: bo
   const battTone = batteryTone(t);
   const loadTone: Tone = !has ? 'idle' : s.loadOn ? 'ok' : 'idle';
   const w = s.wires;
+  const loading = !has;
+  // Glow marks the source that is feeding the load bus right now.
+  const utilityFeeds = has && s.ch1Closed && s.utilityUp;
+  const batteryFeeds = has && s.ch2Closed;
 
   const switchState = (closed: boolean): { text: string; tone: Tone } =>
     !has ? { text: '-', tone: 'idle' } : closed ? { text: 'Tertutup', tone: 'ok' } : { text: 'Terbuka', tone: 'idle' };
@@ -174,7 +188,7 @@ export function SingleLineDiagram({ t, stale }: { t: Telemetry | null; stale: bo
         ))}
 
         {/* PLN source */}
-        <Equip name="pln" x={20} y={40} size={96} on={s.utilityUp} />
+        <Equip name="pln" x={20} y={40} size={96} on={s.utilityUp} active={utilityFeeds} />
         <Title x={68} y={156}>PLN</Title>
         <text x={68} y={176} textAnchor="middle" className={`text-[15px] font-bold ${FILL[utilTone]}`}>
           {!has ? '-' : s.utilityUp ? 'Tersedia' : 'Padam'}
@@ -183,12 +197,12 @@ export function SingleLineDiagram({ t, stale }: { t: Telemetry | null; stale: bo
 
         {/* Adaptor and INA219 utility */}
         <Title x={260} y={52}>Adaptor 12 V 3 A</Title>
-        <Equip name="adaptor" x={216} y={58} size={88} on={s.utilityUp} />
+        <Equip name="adaptor" x={216} y={58} size={88} on={s.utilityUp} active={utilityFeeds} />
         <Title x={400} y={60}>INA219 utility</Title>
         <Sensor x={400} y={100} address="0x40" on={has && s.utilityUp} />
-        <Reading x={318} y={162} name="Tegangan" value={formatNumber(t?.utility.v, 2)} unit="V" tone={utilTone} />
-        <Reading x={318} y={182} name="Arus" value={formatNumber(t?.utility.i, 2)} unit="A" tone={utilTone} />
-        <Reading x={318} y={202} name="Daya" value={formatNumber(t?.utility.p, 1)} unit="W" tone={utilTone} />
+        <Reading loading={loading} x={318} y={162} name="Tegangan" value={formatNumber(t?.utility.v, 2)} unit="V" tone={utilTone} />
+        <Reading loading={loading} x={318} y={182} name="Arus" value={formatNumber(t?.utility.i, 2)} unit="A" tone={utilTone} />
+        <Reading loading={loading} x={318} y={202} name="Daya" value={formatNumber(t?.utility.p, 1)} unit="W" tone={utilTone} />
 
         {/* Relay CH1 */}
         <Title x={530} y={62}>Relay CH1</Title>
@@ -211,7 +225,7 @@ export function SingleLineDiagram({ t, stale }: { t: Telemetry | null; stale: bo
         {/* Load */}
         <Title x={790} y={170}>Beban DC</Title>
         <Equip name={w.busLoad === 'flow' ? 'beban-on' : 'beban-off'} x={746} y={176} size={88} on={s.loadOn || w.busLoad !== 'dead'} />
-        <Reading x={846} y={204} name="Daya" value={formatNumber(t?.load_p, 1)} unit="W" tone={loadTone} w={90} />
+        <Reading loading={loading} x={846} y={204} name="Daya" value={formatNumber(t?.load_p, 1)} unit="W" tone={loadTone} w={90} />
         <text x={846} y={228} className="fill-muted text-[14px]">
           Tingkat
         </text>
@@ -248,17 +262,17 @@ export function SingleLineDiagram({ t, stale }: { t: Telemetry | null; stale: bo
         <Title x={440} y={422} anchor="start">
           INA219 baterai
         </Title>
-        <Battery x={360} y={470} soc={t?.soc_pct ?? null} tone={battTone} on={has} />
+        <Battery x={360} y={470} soc={t?.soc_pct ?? null} tone={battTone} on={has} active={batteryFeeds} />
         <Title x={400} y={578}>VRLA 12 V 7 Ah</Title>
         <text x={480} y={454} className={`text-[14px] font-bold ${FILL[!has ? 'idle' : s.battery === 'discharging' ? 'warn' : 'ok']}`}>
           {battState}
         </text>
-        <Reading x={480} y={476} name="Tegangan" value={formatNumber(t?.battery.v, 2)} unit="V" tone={battTone} />
-        <Reading x={480} y={496} name="Arus" value={formatSigned(t?.battery.i, 2)} unit="A" tone={battTone} />
-        <Reading x={480} y={516} name="Daya" value={formatSigned(t?.battery.p, 1)} unit="W" tone={battTone} />
-        <Reading x={480} y={536} name="SOC" value={formatNumber(t?.soc_pct, 1)} unit="%" tone={battTone} />
-        <Reading x={480} y={556} name="Energi" value={formatNumber(t?.energy_wh_remaining, 1)} unit="Wh" tone={battTone} />
-        <Reading x={480} y={576} name="Runtime" value={has ? formatRuntime(t.runtime_min_est) : '-'} tone={has && t.runtime_min_est !== null ? battTone : 'idle'} w={170} />
+        <Reading loading={loading} x={480} y={476} name="Tegangan" value={formatNumber(t?.battery.v, 2)} unit="V" tone={battTone} />
+        <Reading loading={loading} x={480} y={496} name="Arus" value={formatSigned(t?.battery.i, 2)} unit="A" tone={battTone} />
+        <Reading loading={loading} x={480} y={516} name="Daya" value={formatSigned(t?.battery.p, 1)} unit="W" tone={battTone} />
+        <Reading loading={loading} x={480} y={536} name="SOC" value={formatNumber(t?.soc_pct, 1)} unit="%" tone={battTone} />
+        <Reading loading={loading} x={480} y={556} name="Energi" value={formatNumber(t?.energy_wh_remaining, 1)} unit="Wh" tone={battTone} />
+        <Reading loading={loading} x={480} y={576} name="Runtime" value={has ? formatRuntime(t.runtime_min_est) : '-'} tone={has && t.runtime_min_est !== null ? battTone : 'idle'} w={170} />
       </svg>
       <figcaption className="sr-only">{summary}</figcaption>
     </figure>

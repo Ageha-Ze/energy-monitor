@@ -8,7 +8,8 @@ export function AlarmBanner({ alarms, stale }: { alarms: ActiveAlarm[]; stale: b
       {alarms.map((a) => {
         const critical = a.severity === 'critical';
         return (
-          <div key={a.key} className={`flex flex-wrap items-stretch border bg-panel ${critical ? 'border-crit' : 'border-warn'}`}>
+          // Keyed by alarm, so the attention pulse runs once when this alarm appears and not on every update.
+          <div key={a.key} className={`alarm-attn flex flex-wrap items-stretch border bg-panel ${critical ? 'alarm-crit border-crit' : 'alarm-warn border-warn'}`}>
             <div className={`flex items-center gap-2 px-3 py-2 text-white ${critical ? 'bg-cell-crit' : 'bg-cell-warn'}`}>
               <svg viewBox="0 0 24 24" className="h-5 w-5 shrink-0" aria-hidden="true" fill="currentColor">
                 <path d="M12 2 1 21h22L12 2zm0 6 .9 7h-1.8L12 8zm0 9.2a1.3 1.3 0 1 1 0 2.6 1.3 1.3 0 0 1 0-2.6z" />

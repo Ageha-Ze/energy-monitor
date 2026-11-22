@@ -5,6 +5,8 @@ import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react
 import { formatAge, formatClock } from '@/lib/format';
 import { linkTone } from '@/lib/diagram';
 import { NAV_ITEMS, isActivePath, navTitle } from '@/lib/nav';
+import { documentTitle } from '@/lib/title';
+import { useDocumentTitle } from '@/hooks/useDocumentTitle';
 import { AlarmBanner } from './AlarmBanner';
 import { BrandGlyph, CloseGlyph, MenuGlyph, NavGlyph } from './icons';
 import { useLive } from './LiveProvider';
@@ -164,6 +166,8 @@ function TopBar({ onMenu, menuOpen }: { onMenu: () => void; menuOpen: boolean })
 export function AppShell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const { cfg, alarms, stale, others, live, fromStore } = useLive();
+  const pathname = usePathname();
+  useDocumentTitle(documentTitle(navTitle(pathname), alarms));
 
   useEffect(() => {
     if (!open) return;

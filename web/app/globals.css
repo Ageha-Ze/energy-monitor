@@ -40,6 +40,9 @@
   --cell-warn: #b45309;
   --cell-crit: #c81e1e;
   --cell-idle: #687583;
+  --glow: color-mix(in srgb, var(--wire-flow) 45%, transparent);
+  --flash: color-mix(in srgb, var(--accent) 22%, transparent);
+  --skel: #d5dbe2;
   color-scheme: light;
 }
 
@@ -77,6 +80,9 @@
   --cell-warn: #a15c07;
   --cell-crit: #b91c1c;
   --cell-idle: #3d4a58;
+  --glow: color-mix(in srgb, var(--wire-flow) 55%, transparent);
+  --flash: color-mix(in srgb, var(--accent) 26%, transparent);
+  --skel: #24323f;
   color-scheme: dark;
 }
 
@@ -142,7 +148,10 @@ body {
 }
 
 .switch-blade {
-  transition: transform 400ms cubic-bezier(0.5, 0, 0.2, 1);
+  /* Pivot on the left contact; fill-box keeps the origin independent of the SVG viewBox offset. */
+  transform-box: fill-box;
+  transform-origin: 0 50%;
+  transition: transform 450ms cubic-bezier(0.5, 0, 0.2, 1), stroke 300ms ease;
 }
 
 .led-pulse {
@@ -180,5 +189,76 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .equip {
     transition: none;
+  }
+}
+
+/* Source currently feeding the load: soft static glow, no looping animation. */
+.equip-active {
+  filter: drop-shadow(0 0 5px var(--glow)) drop-shadow(0 0 1px var(--glow));
+}
+
+/* Alarm strip: three short pulses when an alarm first appears, then still. */
+.alarm-attn {
+  animation: alarm-attn 0.9s ease-out 3;
+}
+.alarm-attn.alarm-warn {
+  --attn: var(--warn);
+}
+.alarm-attn.alarm-crit {
+  --attn: var(--crit);
+}
+@keyframes alarm-attn {
+  0% {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--attn) 60%, transparent);
+  }
+  100% {
+    box-shadow: 0 0 0 10px color-mix(in srgb, var(--attn) 0%, transparent);
+  }
+}
+
+/* Short highlight when a measurement value changes. Restarted by remounting the element. */
+.flash {
+  animation: flash-bg 600ms ease-out 1;
+}
+@keyframes flash-bg {
+  from {
+    background-color: var(--flash);
+  }
+}
+/* SVG text has no background, so the fill briefly takes the accent color instead. */
+.flash-svg {
+  animation: flash-fill 600ms ease-out 1;
+}
+@keyframes flash-fill {
+  from {
+    fill: var(--accent);
+  }
+}
+
+/* Loading skeleton. Limited iterations so a device that never comes online does not keep the CPU busy. */
+.skel {
+  display: inline-block;
+  height: 0.9em;
+  background: var(--skel);
+  vertical-align: middle;
+  animation: skel-blink 1.4s ease-in-out 20;
+}
+.skel-svg {
+  fill: var(--skel);
+  animation: skel-blink 1.4s ease-in-out 20;
+}
+@keyframes skel-blink {
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .alarm-attn,
+  .flash,
+  .flash-svg,
+  .skel,
+  .skel-svg {
+    animation: none;
   }
 }

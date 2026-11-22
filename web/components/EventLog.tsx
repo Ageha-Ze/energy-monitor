@@ -4,7 +4,7 @@ import type { EventSeverity, StoredEvent } from '@/lib/contract';
 import { formatClock, formatDateTime, formatNumber, formatSigned } from '@/lib/format';
 import { EVENT_LABEL, SEVERITY_LABEL, SOURCE_LABEL } from '@/lib/labels';
 import { eventKey } from '@/lib/live';
-import { Segmented, TONE_CELL } from './ui';
+import { EmptyState, Segmented, TONE_CELL } from './ui';
 
 export const SEVERITY_TONE: Record<EventSeverity, 'idle' | 'warn' | 'crit'> = {
   info: 'idle',
@@ -43,7 +43,7 @@ export function EventLog({ events, max = 300 }: { events: StoredEvent[]; max?: n
       </div>
 
       {shown.length === 0 ? (
-        <p className="border border-line bg-panel-2 px-3 py-6 text-center text-sm text-muted">Belum ada kejadian pada daftar ini.</p>
+        <EmptyState className="border border-line bg-panel-2">Belum ada kejadian pada daftar ini.</EmptyState>
       ) : (
         <div className="max-h-[70vh] overflow-auto border border-line">
           <table className="w-full min-w-[760px] text-sm">

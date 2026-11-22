@@ -7,7 +7,7 @@ import { SeverityCell } from '../EventLog';
 import { useLive } from '../LiveProvider';
 import { DiagramLegend, SingleLineDiagram } from '../SingleLineDiagram';
 import { MeasureTable, StatusTable } from '../StatusTables';
-import { Panel } from '../ui';
+import { EmptyState, Panel } from '../ui';
 
 export function PowerSystemView() {
   const { current, stale, link, events } = useLive();
@@ -44,7 +44,7 @@ export function PowerSystemView() {
           }
         >
           {recent.length === 0 ? (
-            <p className="px-3 py-4 text-sm text-muted">Belum ada kejadian.</p>
+            <EmptyState className="py-4">Belum ada kejadian.</EmptyState>
           ) : (
             <ul className="divide-y divide-line">
               {recent.map((e) => (

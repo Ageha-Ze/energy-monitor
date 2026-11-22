@@ -99,3 +99,21 @@ export function Segmented<K extends string>({
     </div>
   );
 }
+
+/** Grey placeholder bar shown while the first live data has not arrived. */
+export function Skeleton({ className = '' }: { className?: string }) {
+  return <span className={`skel ${className}`} aria-hidden="true" />;
+}
+
+/** Quiet empty state: a small line icon and one short sentence. */
+export function EmptyState({ children, className = '' }: { children: ReactNode; className?: string }) {
+  return (
+    <div className={`flex flex-col items-center justify-center gap-2 px-3 py-6 text-center text-sm text-muted ${className}`}>
+      <svg viewBox="0 0 24 24" className="h-7 w-7 opacity-70" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="4" y="3" width="16" height="18" rx="1.5" />
+        <path d="M8 8h8M8 12h8M8 16h5" />
+      </svg>
+      <p>{children}</p>
+    </div>
+  );
+}

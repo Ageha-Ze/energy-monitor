@@ -4,7 +4,7 @@ import { ALARM_TITLE, alarmHistory, formatDuration } from '@/lib/alarms';
 import { formatClock, formatDateTime } from '@/lib/format';
 import { SeverityCell } from '../EventLog';
 import { useLive } from '../LiveProvider';
-import { Cell, Panel } from '../ui';
+import { Cell, EmptyState, Panel } from '../ui';
 
 const th = 'bg-head-cell px-2 py-1.5 text-left text-[11px] font-bold uppercase tracking-wider text-white';
 
@@ -76,7 +76,7 @@ export function AlarmView() {
         right={eventsError ? <span className="text-xs text-crit">{eventsError}</span> : <span className="text-xs text-muted">Diturunkan dari log kejadian</span>}
       >
         {history.length === 0 ? (
-          <p className="border border-line bg-panel-2 px-3 py-6 text-center text-sm text-muted">Belum ada alarm pada log kejadian.</p>
+          <EmptyState className="border border-line bg-panel-2">Belum ada alarm pada log kejadian.</EmptyState>
         ) : (
           <div className="max-h-[60vh] overflow-auto border border-line">
             <table className="w-full min-w-[640px] text-sm">
