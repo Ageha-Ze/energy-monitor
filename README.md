@@ -13,7 +13,7 @@ ESP32 (atau simulator)
 Broker MQTT  ------------------------------->  Dashboard web (browser)
    |                                            grafik live via WebSocket TLS 8884
    | subscribe (TLS 8883)                       ^
-   v                                            | riwayat dan CSV
+   v                                            | riwayat dan CSV 
 Bridge Node.js  -- POST batch -->  Google Apps Script  <-- route handler Next.js
                                         |
                                         v
