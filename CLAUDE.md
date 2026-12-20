@@ -1,35 +1,39 @@
-# Energy Monitor: ESP32, MQTT, Google Sheets, dashboard web
+# Datacenter Panel Monitor: MQTT, Google Sheets, dashboard web
 
-Proyek: dashboard monitoring untuk prototype sistem distribusi daya dan backup power DC 12 V (mirip UPS mini). Hardware belum tersedia, jadi semua harus bisa dikembangkan dan diuji tanpa ESP32 (pakai simulator), lalu disambungkan ke board asli.
+Proyek (tugas kuliah): dashboard monitoring panel simulasi datacenter. Hardware dibuat dan dioperasikan tim Mas Danu; kita TIDAK menulis firmware. Kita membuat: dashboard web, penyimpanan riwayat (Apps Script + Google Sheet), simulator untuk pengembangan.
 
-## Hardware target
-ESP32 DevKit V1 (WROOM-32), 2x INA219 (utility 0x40, baterai 0x41), LCD 20x4 I2C (0x27), relay 2 kanal 5 V sebagai ATS, LED, buzzer, baterai VRLA 12 V 7 Ah + charger float, adaptor 12 V 3 A, beban DC 12 W dan 24 W.
+Versi lama (ESP32 + INA219 + ATS DC 12 V) ada di branch `master`. Branch kerja: `datacenter`. Folder `firmware/` dan `bridge/src/` adalah warisan dan tidak dipakai lagi (jangan dihapus tanpa izin orkestrator).
 
-## Arsitektur (SUDAH DIPUTUSKAN, jangan diganti)
-ESP32 -> MQTT publish ke broker publik HiveMQ `broker.hivemq.com` (TLS 8883, WSS 8884 untuk browser; HiveMQ Cloud gratis sudah tidak tersedia, dikonfirmasi pengguna 2026-11-15) -> bridge Node.js (subscribe) -> POST ke Google Apps Script -> Google Spreadsheet.
-Dashboard: grafik live subscribe MQTT via WebSocket di browser, riwayat dan CSV dari Apps Script lewat route handler Next.js.
-Apps Script TIDAK bisa subscribe MQTT, itu alasan bridge ada.
+## Hardware (milik tim Mas Danu)
+Gateway "Smart Edge Module" (RS485 + DI/DO), power meter PZEM di jalur UPS, 3 sensor suhu dan kelembaban XY-MD02, 3 kipas lewat relay K1 sampai K3, MCB yang hanya memutus jalur kipas, PS 24 VDC. Panel dibagi 4 ruang, nomor 1 sampai 4 dari kiri: ruang 1, 2, 3 masing-masing berisi MD02 nomor sama dan kipas K nomor sama; ruang 4 berisi relay dan MCB.
+Relay kipas otomatis oleh gateway: ON saat suhu 36 °C, OFF saat 35 °C. Power meter tambahan akan menyusul (format belum ada).
 
-## Struktur repo
-firmware/ (Arduino C++), simulator/ (Node), bridge/ (Node), apps-script/Code.gs, web/ (Next.js App Router, TypeScript, Tailwind, Recharts), schema/ (JSON Schema, tipe, fixture), docs/.
+## Arsitektur (diputuskan 2026-12-20)
+Gateway -> Node-RED di VPS Mas Danu (menambah `timestamp` WIB) -> MQTT broker publik `broker.emqx.io`, topik `datacenter/panel/smart_edge_module/telemetry`, kira-kira tiap 5 detik.
+- Live: browser subscribe langsung lewat WSS `wss://broker.emqx.io:8084/mqtt`.
+- Riwayat: Node-RED Mas Danu juga mem-POST payload yang sama ke Google Apps Script web app (`/exec?token=...`, token di query karena Apps Script tidak bisa membaca header) -> Google Spreadsheet. Kita tidak menjalankan server 24 jam sendiri.
+- Dashboard Next.js (Vercel): riwayat, kejadian, dan CSV dari Apps Script lewat route handler server.
 
 ## Kontrak data (sumber kebenaran: schema/ dan docs/data-contract.md)
-Topik: `{TOPIC_PREFIX}/telemetry` (2 detik), `{TOPIC_PREFIX}/event`, `{TOPIC_PREFIX}/status` (retained, LWT).
-Arus baterai bertanda: positif = mengisi, negatif = mengosongkan.
-Perubahan kontrak hanya boleh oleh agent contract-architect atau orkestrator, bukan agent lain.
+Payload mentah dan pengamatan nyata: `docs/payload-datacenter-2026-12-17.md`. Aturan penting:
+- `timestamp` teks `YYYY-MM-DD HH:mm:ss` WIB (UTC+7).
+- `mcbClosedStatus`: 1 = terhubung, 0 = trip; dulu sempat boolean, harus diterima keduanya.
+- `control.kN` adalah perintah relay, bukan bukti kipas berputar. Kipas efektif menyala hanya bila `kN = 1` DAN MCB terhubung. Di UI kipas ditampilkan mati bila MCB trip.
+- Pesan bisa dobel dengan `timestamp` sama dan interval tidak teratur: dedup per `timestamp`.
+- Gateway bisa macet sehingga nilai beku dengan timestamp baru: deteksi dan tampilkan peringatan.
+Perubahan kontrak hanya oleh agent contract-architect atau orkestrator.
 
 ## Keamanan
-- Broker publik tanpa autentikasi: siapa pun bisa publish ke topik. Mitigasi wajib: allowlist `device_id` dan batas laju di bridge, dashboard mengabaikan ts di masa depan. Prefix topik acak panjang dari env, tanpa data sensitif, tanpa perintah kontrol jarak jauh. Dashboard read-only.
+- Broker publik tanpa autentikasi, topik mudah ditebak: siapa pun bisa publish. Dashboard read-only, validasi setiap payload, abaikan yang tidak valid dan timestamp jauh di masa depan. Tanpa perintah kontrol jarak jauh.
 - Tidak ada secret di repo. Hanya `.env.example`.
-- Sanitasi input MQTT sebelum ke Sheet (cegah formula injection: sel teks berawalan = + - @ diberi awalan apostrof).
-- Token Apps Script hanya di server (bridge dan route handler), tidak pernah di browser.
+- Sanitasi sebelum ke Sheet (sel teks berawalan = + - @ diberi apostrof).
+- Token Apps Script hanya di server (route handler Next.js dan Node-RED Mas Danu), tidak pernah di browser.
 
 ## Konvensi
 - Identifier kode bahasa Inggris. UI dan dokumentasi bahasa Indonesia.
 - Teks UI dan copy dashboard: tanpa tanda em dash, tanpa penomoran gaya 01/02/03.
 - Kode sederhana, komentar singkat untuk logika non-obvious. Unit test untuk logika murni.
-- Jangan mengarang perilaku hardware. Yang tidak bisa diverifikasi tanpa board ditulis di `docs/needs-device-testing.md`.
-- Asumsi yang diambil ditulis di `docs/assumptions.md`.
+- Jangan mengarang perilaku hardware. Asumsi ditulis di `docs/assumptions.md`.
 
 ## Cara kerja
-Gunakan skill `energy-monitor` (`/energy-monitor`) untuk mengorkestrasi pekerjaan lewat subagent di `.claude/agents/`. Spesifikasi lengkap: `.claude/skills/energy-monitor/references/spec.md`.
+Orkestrasi lewat subagent di `.claude/agents/`. Masing-masing agent hanya menulis di folder miliknya.

@@ -1,84 +1,101 @@
-{
-  "token": "EXAMPLE_ONLY_not_a_real_token_0123456789",
-  "readings": [
-    {
-      "schema_version": 1,
-      "ts": 1794707996,
-      "device_id": "em-proto-01",
-      "boot_id": "3fa92c10",
-      "seq": 1520,
-      "utility": {
-        "v": 12.08,
-        "i": 1.012,
-        "p": 12.23
-      },
-      "battery": {
-        "v": 13.62,
-        "i": 0.214,
-        "p": 2.91
-      },
-      "load_p": 12.23,
-      "active_source": "utility",
-      "load_level": 1,
-      "soc_pct": 96.4,
-      "energy_wh_remaining": 38.98,
-      "runtime_min_est": 191.2,
-      "alarms": {
-        "utility_down": false,
-        "battery_low": false,
-        "battery_critical": false
-      },
-      "rssi": -61,
-      "uptime_s": 3042
+[
+  {
+    "timestamp": "2026-12-20 11:49:12",
+    "pzem": {
+      "v": 219.1,
+      "i": 0.042,
+      "p": 2.2,
+      "e_wh": 55,
+      "e_kwh": 0.055,
+      "f": 50,
+      "pf": 0.24,
+      "alarm": 0
     },
-    {
-      "schema_version": 1,
-      "ts": 1794707998,
-      "device_id": "em-proto-01",
-      "boot_id": "3fa92c10",
-      "seq": 1521,
-      "utility": {
-        "v": 12.08,
-        "i": 1.012,
-        "p": 12.23
+    "md02": {
+      "1": {
+        "temperature": 31,
+        "humidity": 71.3
       },
-      "battery": {
-        "v": 13.62,
-        "i": 0.214,
-        "p": 2.91
+      "2": {
+        "temperature": 31,
+        "humidity": 71.9
       },
-      "load_p": 12.23,
-      "active_source": "utility",
-      "load_level": 1,
-      "soc_pct": 96.4,
-      "energy_wh_remaining": 38.98,
-      "runtime_min_est": 191.2,
-      "alarms": {
-        "utility_down": false,
-        "battery_low": false,
-        "battery_critical": false
-      },
-      "rssi": -61,
-      "uptime_s": 3042
-    }
-  ],
-  "events": [
-    {
-      "schema_version": 1,
-      "ts": 1794707990,
-      "device_id": "em-proto-01",
-      "boot_id": "3fa92c10",
-      "seq": 3,
-      "type": "utility_down",
-      "detail": "contoh",
-      "snapshot": {
-        "utility_v": 3.1,
-        "battery_v": 13.6,
-        "battery_i": 0.21,
-        "load_p": 12.2,
-        "soc_pct": 96.4,
-        "active_source": "utility"
+      "3": {
+        "temperature": 31,
+        "humidity": 74.5
       }
-    }
-  ]
-}
+    },
+    "control": {
+      "k1": 0,
+      "k2": 0,
+      "k3": 0
+    },
+    "mcbClosedStatus": 0
+  },
+  {
+    "timestamp": "2026-12-20 15:54:00",
+    "pzem": {
+      "v": 219.9,
+      "i": 0.048,
+      "p": 3,
+      "e_wh": 74,
+      "e_kwh": 0.074,
+      "f": 50,
+      "pf": 0.28,
+      "alarm": 0
+    },
+    "md02": {
+      "1": {
+        "temperature": 39.4,
+        "humidity": 47.4
+      },
+      "2": {
+        "temperature": 37.4,
+        "humidity": 51.2
+      },
+      "3": {
+        "temperature": 38.2,
+        "humidity": 50.7
+      }
+    },
+    "control": {
+      "k1": 1,
+      "k2": 1,
+      "k3": 1
+    },
+    "mcbClosedStatus": 0
+  },
+  {
+    "timestamp": "2026-12-17 14:39:53",
+    "pzem": {
+      "v": 218.4,
+      "i": 0.051,
+      "p": 3.6,
+      "e_wh": 29,
+      "e_kwh": 0.029,
+      "f": 50,
+      "pf": 0.32,
+      "alarm": 0
+    },
+    "md02": {
+      "1": {
+        "temperature": 34.7,
+        "humidity": 63.1
+      },
+      "2": {
+        "temperature": 34.7,
+        "humidity": 63.1
+      },
+      "3": {
+        "temperature": 34.7,
+        "humidity": 63.1
+      }
+    },
+    "control": {
+      "k1": 0,
+      "k2": 0,
+      "k3": 0
+    },
+    "mcbClosedStatus": true
+  }
+]

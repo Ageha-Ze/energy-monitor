@@ -1,113 +1,356 @@
-// Constants and pure helpers of the contract, with no ajv or schema imports.
-// Safe to import in browser bundles; index.js re-exports everything here.
+// Datacenter panel data contract v2: constants and pure helpers. No ajv, safe for browsers,
+// Next.js route handlers, and Google Apps Script (after bundling or copy).
 
-export const SCHEMA_VERSION = 1;
-export const SUPPORTED_SCHEMA_VERSIONS = [1];
+export const SCHEMA_VERSION = 2;
 
-// ts window applied by the bridge on MQTT receipt (telemetry and event only).
-export const TS_MAX_PAST_S = 900;
+export const FAN_ON_C = 36;
+export const FAN_OFF_C = 35;
+export const DEFAULT_TOPIC = 'datacenter/panel/smart_edge_module/telemetry';
+export const DEFAULT_WS_URL = 'wss://broker.emqx.io:8084/mqtt';
+export const EXPECTED_INTERVAL_S = 5;
+export const STALE_AFTER_S = 30;
 export const TS_MAX_FUTURE_S = 60;
+export const POST_MAX_PAST_S = 7 * 24 * 3600;
+export const MAX_POST_ITEMS = 200;
+export const MAX_PAYLOAD_BYTES = 4096;
+export const MAX_POST_BODY_BYTES = 1048576;
+export const FROZEN_MIN_SPAN_S = 120;
+export const WIB_OFFSET_S = 7 * 3600;
 
-export const MAX_PAYLOAD_BYTES = 1024;
-export const MAX_POST_BODY_BYTES = 512 * 1024;
-export const MAX_POST_READINGS = 500;
-export const MAX_POST_EVENTS = 100;
-
-export const TOPIC_PREFIX_PATTERN = /^[a-z][a-z0-9-]{0,15}\/[a-z0-9]{24,64}$/;
-
-export const EVENT_TYPES = [
-  'boot',
-  'ats_transfer',
-  'utility_down',
-  'utility_restored',
-  'battery_low',
-  'battery_low_cleared',
-  'battery_critical',
-  'battery_critical_cleared',
-];
-
-export const EVENT_SEVERITY = {
-  boot: 'info',
-  ats_transfer: 'info',
-  utility_down: 'warning',
-  utility_restored: 'info',
-  battery_low: 'warning',
-  battery_low_cleared: 'info',
-  battery_critical: 'critical',
-  battery_critical_cleared: 'info',
-};
+/** Ruang 1..3 punya sensor MD02 dan kipas bernomor sama; ruang 4 berisi relay dan MCB. */
+export const ROOMS = Object.freeze([
+  Object.freeze({ id: 1, label: 'Ruang 1', sensor: 1, fan: 1, relay: false, mcb: false }),
+  Object.freeze({ id: 2, label: 'Ruang 2', sensor: 2, fan: 2, relay: false, mcb: false }),
+  Object.freeze({ id: 3, label: 'Ruang 3', sensor: 3, fan: 3, relay: false, mcb: false }),
+  Object.freeze({ id: 4, label: 'Ruang 4', sensor: null, fan: null, relay: true, mcb: true }),
+]);
 
 export const DOWNSAMPLE_VALUES = ['auto', 'raw', '1m', '5m', '15m', '1h'];
 export const DOWNSAMPLE_BUCKET_S = { raw: 0, '1m': 60, '5m': 300, '15m': 900, '1h': 3600 };
+export const MAX_RANGE_S = 90 * 24 * 3600;
+export const MAX_RANGE_ROWS = 20000;
+export const DEFAULT_EVENT_LIMIT = 200;
+export const MAX_EVENT_LIMIT = 500;
 
-export function isValidTopicPrefix(prefix) {
-  return typeof prefix === 'string' && TOPIC_PREFIX_PATTERN.test(prefix);
+export const EVENT_TYPES = [
+  'mcb_trip', 'mcb_restored', 'fan_on', 'fan_off', 'fan_blocked', 'fan_blocked_cleared',
+  'room_hot', 'room_hot_cleared', 'pzem_alarm', 'pzem_alarm_cleared',
+];
+export const EVENT_SEVERITY = {
+  mcb_trip: 'critical',
+  mcb_restored: 'info',
+  fan_on: 'info',
+  fan_off: 'info',
+  fan_blocked: 'critical',
+  fan_blocked_cleared: 'info',
+  room_hot: 'warning',
+  room_hot_cleared: 'info',
+  pzem_alarm: 'warning',
+  pzem_alarm_cleared: 'info',
+};
+
+/** Kolom sheet, urutan tetap. */
+export const READING_COLUMNS = [
+  'ts', 'ts_wib', 'v', 'i', 'p', 'e_wh', 'f', 'pf', 'pzem_alarm',
+  't1', 'h1', 't2', 'h2', 't3', 'h3', 'k1', 'k2', 'k3', 'mcb', 'fan1', 'fan2', 'fan3', 'extra', 'received_at',
+];
+export const READING_1M_COLUMNS = [
+  'ts', 'ts_wib', 'count', 'v_avg', 'i_avg', 'p_avg', 'e_wh_last', 'f_avg', 'pf_avg', 'pzem_alarm_max',
+  't1_avg', 't1_min', 't1_max', 'h1_avg', 't2_avg', 't2_min', 't2_max', 'h2_avg', 't3_avg', 't3_min', 't3_max', 'h3_avg',
+  'k1_last', 'k2_last', 'k3_last', 'mcb_last', 'mcb_min', 'fan1_last', 'fan2_last', 'fan3_last',
+];
+export const EVENT_COLUMNS = ['ts', 'ts_wib', 'type', 'room', 'severity', 'detail', 'received_at'];
+export const SHEET_NAMES = { readings: 'readings', readings_1m: 'readings_1m', events: 'events' };
+
+// ---------- Waktu WIB ----------
+
+const WIB_RE = /^(\d{4})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01]) ([01]\d|2[0-3]):([0-5]\d):([0-5]\d)$/;
+const pad = (n, w = 2) => String(n).padStart(w, '0');
+
+/** "YYYY-MM-DD HH:mm:ss" (WIB, UTC+7 tanpa DST) -> epoch detik, atau null bila format atau tanggal salah. */
+export function parseWibTimestamp(text) {
+  if (typeof text !== 'string') return null;
+  const m = WIB_RE.exec(text);
+  if (!m) return null;
+  const [y, mo, d, h, mi, s] = m.slice(1).map(Number);
+  const ms = Date.UTC(y, mo - 1, d, h, mi, s);
+  const chk = new Date(ms);
+  // tolak tanggal yang bergeser (mis. 30 Februari)
+  if (chk.getUTCFullYear() !== y || chk.getUTCMonth() !== mo - 1 || chk.getUTCDate() !== d) return null;
+  return ms / 1000 - WIB_OFFSET_S;
 }
 
-export function topicsFor(prefix) {
-  if (!isValidTopicPrefix(prefix)) throw new Error('Invalid TOPIC_PREFIX');
-  return {
-    telemetry: `${prefix}/telemetry`,
-    event: `${prefix}/event`,
-    status: `${prefix}/status`,
-  };
+/** epoch detik -> "YYYY-MM-DD HH:mm:ss" WIB. */
+export function formatWib(epochS) {
+  const dt = new Date((epochS + WIB_OFFSET_S) * 1000);
+  return `${pad(dt.getUTCFullYear(), 4)}-${pad(dt.getUTCMonth() + 1)}-${pad(dt.getUTCDate())} ` +
+    `${pad(dt.getUTCHours())}:${pad(dt.getUTCMinutes())}:${pad(dt.getUTCSeconds())}`;
 }
 
-/** Returns 'telemetry' | 'event' | 'status' | null. */
-export function kindFromTopic(prefix, topic) {
-  if (typeof topic !== 'string' || !topic.startsWith(`${prefix}/`)) return null;
-  const rest = topic.slice(prefix.length + 1);
-  return rest === 'telemetry' || rest === 'event' || rest === 'status' ? rest : null;
-}
-
-/**
- * Checks ts against receipt time. Valid when nowS - maxPastS <= ts <= nowS + maxFutureS.
- * Returns null when ok, else { code, message }.
- */
-export function checkTsWindow(ts, nowS, { maxPastS = TS_MAX_PAST_S, maxFutureS = TS_MAX_FUTURE_S } = {}) {
-  if (ts < nowS - maxPastS) {
-    return { code: 'TS_TOO_OLD', message: `ts ${ts} older than ${maxPastS}s before now ${nowS}` };
-  }
-  if (ts > nowS + maxFutureS) {
-    return { code: 'TS_IN_FUTURE', message: `ts ${ts} more than ${maxFutureS}s after now ${nowS}` };
-  }
+/** Jendela waktu: null bila wajar, selain itu { code, message }. */
+export function checkTsWindow(ts, nowS, { maxPastS = POST_MAX_PAST_S, maxFutureS = TS_MAX_FUTURE_S } = {}) {
+  if (ts > nowS + maxFutureS) return { code: 'TS_IN_FUTURE', message: `timestamp lebih dari ${maxFutureS} detik di depan` };
+  if (ts < nowS - maxPastS) return { code: 'TS_TOO_OLD', message: `timestamp lebih dari ${maxPastS} detik di belakang` };
   return null;
 }
 
-/** Dedup key. Telemetry and event use separate seq counters, so kind is part of the key. */
-export function dedupKey(kind, msg) {
-  return `${kind}|${msg.device_id}|${msg.boot_id}|${msg.seq}`;
+// ---------- Normalisasi ----------
+
+const PZEM_RANGES = {
+  v: [0, 300], i: [0, 100], p: [0, 25000], e_wh: [0, Infinity], e_kwh: [0, Infinity], f: [0, 70], pf: [0, 1],
+};
+const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
+const has = (o, k) => Object.hasOwn(o, k);
+const KNOWN_TOP = ['timestamp', 'pzem', 'md02', 'control', 'mcbClosedStatus'];
+
+/** Kipas efektif: menyala hanya bila perintah relay 1 dan MCB terhubung. */
+export function effectiveFan(k, mcb) {
+  return k === 1 && mcb === 1 ? 1 : 0;
 }
 
-/** Formula injection guard for spreadsheet text cells. Non-strings are returned unchanged. */
+/** Kunci dedup: timestamp teks asli. */
+export function dedupKey(reading) {
+  return reading.ts_wib;
+}
+
+function numOrNull(obj, key, [lo, hi], path, errors) {
+  if (!has(obj, key)) { errors.push({ path: `${path}/${key}`, message: 'wajib ada' }); return null; }
+  const x = obj[key];
+  if (x === null) return null;
+  if (typeof x !== 'number' || !Number.isFinite(x)) { errors.push({ path: `${path}/${key}`, message: 'harus angka atau null' }); return null; }
+  if (x < lo || x > hi) errors.push({ path: `${path}/${key}`, message: `di luar rentang ${lo}..${hi}` });
+  return x;
+}
+
+function checkKeys(obj, allowed, path, errors) {
+  for (const k of Object.keys(obj)) if (!allowed.includes(k)) errors.push({ path: `${path}/${k}`, message: 'properti tidak dikenal' });
+}
+
+/**
+ * Validasi struktur dan rentang secara manual, lalu ubah ke Reading.
+ * opts.nowS: waktu terima (default sekarang). opts.checkTs: periksa jendela waktu (default true).
+ * Hasil: { ok:true, reading } | { ok:false, code, errors:[{path,message}] }.
+ * code: SCHEMA_INVALID | TS_IN_FUTURE | TS_TOO_OLD.
+ */
+export function normalizeGatewayPayload(raw, { nowS, checkTs = true } = {}) {
+  const errors = [];
+  if (!isObj(raw)) return { ok: false, code: 'SCHEMA_INVALID', errors: [{ path: '', message: 'payload harus objek' }] };
+
+  let ts = null;
+  if (typeof raw.timestamp !== 'string') errors.push({ path: '/timestamp', message: 'wajib, string' });
+  else {
+    ts = parseWibTimestamp(raw.timestamp);
+    if (ts === null) errors.push({ path: '/timestamp', message: 'format harus YYYY-MM-DD HH:mm:ss dan tanggal valid' });
+  }
+
+  const pz = {};
+  if (!isObj(raw.pzem)) errors.push({ path: '/pzem', message: 'wajib, objek' });
+  else {
+    checkKeys(raw.pzem, ['v', 'i', 'p', 'e_wh', 'e_kwh', 'f', 'pf', 'alarm'], '/pzem', errors);
+    for (const [k, range] of Object.entries(PZEM_RANGES)) pz[k] = numOrNull(raw.pzem, k, range, '/pzem', errors);
+    if (!has(raw.pzem, 'alarm')) errors.push({ path: '/pzem/alarm', message: 'wajib ada' });
+    else if (![0, 1, null].includes(raw.pzem.alarm)) errors.push({ path: '/pzem/alarm', message: 'harus 0, 1, atau null' });
+    pz.alarm = raw.pzem.alarm ?? null;
+  }
+
+  const md = { 1: {}, 2: {}, 3: {} };
+  if (!isObj(raw.md02)) errors.push({ path: '/md02', message: 'wajib, objek' });
+  else {
+    checkKeys(raw.md02, ['1', '2', '3'], '/md02', errors);
+    for (const n of ['1', '2', '3']) {
+      const p = `/md02/${n}`;
+      if (!has(raw.md02, n) || !isObj(raw.md02[n])) { errors.push({ path: p, message: 'wajib, objek' }); continue; }
+      checkKeys(raw.md02[n], ['temperature', 'humidity'], p, errors);
+      md[n].t = numOrNull(raw.md02[n], 'temperature', [-20, 100], p, errors);
+      md[n].h = numOrNull(raw.md02[n], 'humidity', [0, 100], p, errors);
+    }
+  }
+
+  const k = {};
+  if (!isObj(raw.control)) errors.push({ path: '/control', message: 'wajib, objek' });
+  else {
+    checkKeys(raw.control, ['k1', 'k2', 'k3', 'k4'], '/control', errors);
+    for (const key of ['k1', 'k2', 'k3']) {
+      if (!has(raw.control, key)) errors.push({ path: `/control/${key}`, message: 'wajib ada' });
+      else if (raw.control[key] !== 0 && raw.control[key] !== 1) errors.push({ path: `/control/${key}`, message: 'harus 0 atau 1' });
+      k[key] = raw.control[key];
+    }
+    if (has(raw.control, 'k4') && raw.control.k4 !== 0 && raw.control.k4 !== 1) errors.push({ path: '/control/k4', message: 'harus 0 atau 1' });
+  }
+
+  let mcb = null;
+  const m = raw.mcbClosedStatus;
+  if (m === 1 || m === true) mcb = 1;
+  else if (m === 0 || m === false) mcb = 0;
+  else errors.push({ path: '/mcbClosedStatus', message: 'harus 0, 1, true, atau false' });
+
+  if (errors.length) return { ok: false, code: 'SCHEMA_INVALID', errors };
+
+  if (checkTs) {
+    const now = nowS ?? Math.floor(Date.now() / 1000);
+    const w = checkTsWindow(ts, now);
+    if (w) return { ok: false, code: w.code, errors: [{ path: '/timestamp', message: w.message }] };
+  }
+
+  const extras = {};
+  let hasExtra = false;
+  for (const key of Object.keys(raw)) if (!KNOWN_TOP.includes(key)) { extras[key] = raw[key]; hasExtra = true; }
+
+  return {
+    ok: true,
+    reading: {
+      ts, ts_wib: raw.timestamp,
+      v: pz.v, i: pz.i, p: pz.p, e_wh: pz.e_wh, f: pz.f, pf: pz.pf, pzem_alarm: pz.alarm,
+      t1: md[1].t, h1: md[1].h, t2: md[2].t, h2: md[2].h, t3: md[3].t, h3: md[3].h,
+      k1: k.k1, k2: k.k2, k3: k.k3, mcb,
+      fan1: effectiveFan(k.k1, mcb), fan2: effectiveFan(k.k2, mcb), fan3: effectiveFan(k.k3, mcb),
+      extra: hasExtra ? JSON.stringify(extras) : null,
+    },
+  };
+}
+
+function byteLength(raw) {
+  return typeof raw === 'string' ? new TextEncoder().encode(raw).length : raw.byteLength;
+}
+
+/** Teks atau bytes mentah dari MQTT: batas 4 KB, parse JSON, lalu normalizeGatewayPayload. code tambahan: PAYLOAD_TOO_LARGE, INVALID_JSON. */
+export function normalizeGatewayRaw(raw, opts = {}) {
+  if (byteLength(raw) > MAX_PAYLOAD_BYTES) {
+    return { ok: false, code: 'PAYLOAD_TOO_LARGE', errors: [{ path: '', message: `payload melebihi ${MAX_PAYLOAD_BYTES} byte` }] };
+  }
+  const text = typeof raw === 'string' ? raw : new TextDecoder().decode(raw);
+  let obj;
+  try { obj = JSON.parse(text); } catch (e) {
+    return { ok: false, code: 'INVALID_JSON', errors: [{ path: '', message: String(e.message) }] };
+  }
+  return normalizeGatewayPayload(obj, opts);
+}
+
+/**
+ * Body POST: objek tunggal atau array 1..MAX_POST_ITEMS. Hasil per item sesuai urutan.
+ * { ok:true, results:[normalizeResult] } | { ok:false, code:'SCHEMA_INVALID', errors }.
+ */
+export function normalizePostBody(body, opts = {}) {
+  const items = Array.isArray(body) ? body : [body];
+  if (Array.isArray(body) && (body.length < 1 || body.length > MAX_POST_ITEMS)) {
+    return { ok: false, code: 'SCHEMA_INVALID', errors: [{ path: '', message: `array harus 1 sampai ${MAX_POST_ITEMS} item` }] };
+  }
+  if (!Array.isArray(body) && !isObj(body)) {
+    return { ok: false, code: 'SCHEMA_INVALID', errors: [{ path: '', message: 'body harus objek atau array objek' }] };
+  }
+  return { ok: true, results: items.map((it) => normalizeGatewayPayload(it, opts)) };
+}
+
+// ---------- Data beku ----------
+
+const MEASURE_KEYS = ['v', 'i', 'p', 'e_wh', 'pf', 't1', 'h1', 't2', 'h2', 't3', 'h3'];
+
+/**
+ * True bila semua nilai pengukuran identik di seluruh jendela dan jendela membentang
+ * setidaknya minSpanS detik (selisih ts terbesar dan terkecil). f dan status relay tidak dihitung.
+ */
+export function isFrozen(readings, minSpanS = FROZEN_MIN_SPAN_S) {
+  if (!Array.isArray(readings) || readings.length < 2) return false;
+  let lo = Infinity, hi = -Infinity;
+  for (const r of readings) { lo = Math.min(lo, r.ts); hi = Math.max(hi, r.ts); }
+  if (hi - lo < minSpanS) return false;
+  const first = readings[0];
+  return readings.every((r) => MEASURE_KEYS.every((key) => r[key] === first[key]));
+}
+
+// ---------- Event ----------
+
+function mk(curr, type, room, detail) {
+  return { ts: curr.ts, ts_wib: curr.ts_wib, type, room, severity: EVENT_SEVERITY[type], detail };
+}
+
+/** State histeresis awal dari satu Reading: ruang dianggap hot bila suhu >= FAN_ON_C. */
+export function initialEventState(reading) {
+  return { hot: [1, 2, 3].map((n) => reading[`t${n}`] !== null && reading[`t${n}`] >= FAN_ON_C) };
+}
+
+/**
+ * Event dari dua Reading berurutan, dengan state histeresis suhu.
+ * deriveEvents(prev, curr, state = null) -> { events, state }. Simpan state keluaran dan berikan lagi pada panggilan berikutnya
+ * (Apps Script: Script Properties; web: memori).
+ * Urutan event: MCB, PZEM, lalu ruang 1..3 (kipas, terhalang, panas).
+ * prev null: tidak ada event, kecuali kondisi buruk yang sudah aktif (mcb_trip, fan_blocked, room_hot, pzem_alarm) dilaporkan sekali.
+ * Histeresis: state.hot[n-1] jadi true saat suhu >= FAN_ON_C (event room_hot), kembali false hanya saat suhu < FAN_OFF_C
+ * (event room_hot_cleared); di antara keduanya state dipertahankan. Suhu null mempertahankan state ruang itu.
+ * state null: dengan prev, diinisialisasi dari prev (initialEventState); tanpa prev, semua false sehingga ruang yang sudah panas
+ * di curr dilaporkan sekali.
+ */
+export function deriveEvents(prev, curr, state = null) {
+  const out = [];
+  if (curr.mcb === 0 && (!prev || prev.mcb !== 0)) out.push(mk(curr, 'mcb_trip', null, 'MCB trip, jalur kipas terputus'));
+  if (prev && prev.mcb === 0 && curr.mcb === 1) out.push(mk(curr, 'mcb_restored', null, 'MCB terhubung kembali, jalur kipas tersambung'));
+
+  const alarmNow = curr.pzem_alarm === 1;
+  const alarmBefore = prev ? prev.pzem_alarm === 1 : false;
+  if (alarmNow && !alarmBefore) out.push(mk(curr, 'pzem_alarm', null, 'Alarm PZEM aktif'));
+  if (!alarmNow && alarmBefore) out.push(mk(curr, 'pzem_alarm_cleared', null, 'Alarm PZEM kembali normal'));
+
+  const hot = state && Array.isArray(state.hot) && state.hot.length === 3
+    ? [...state.hot]
+    : prev ? initialEventState(prev).hot : [false, false, false];
+
+  for (const room of [1, 2, 3]) {
+    const k = curr[`k${room}`];
+    if (prev && prev[`k${room}`] !== k) {
+      out.push(k === 1
+        ? mk(curr, 'fan_on', room, `Relay kipas ruang ${room} menyala`)
+        : mk(curr, 'fan_off', room, `Relay kipas ruang ${room} mati`));
+    }
+    const blockedNow = k === 1 && curr.mcb === 0;
+    const blockedBefore = prev ? prev[`k${room}`] === 1 && prev.mcb === 0 : false;
+    if (blockedNow && !blockedBefore) out.push(mk(curr, 'fan_blocked', room, `Kipas ruang ${room} diperintah menyala tetapi MCB trip`));
+    if (!blockedNow && blockedBefore) out.push(mk(curr, 'fan_blocked_cleared', room, `Kipas ruang ${room} tidak lagi terhalang MCB`));
+
+    const t = curr[`t${room}`];
+    if (t !== null) {
+      if (!hot[room - 1] && t >= FAN_ON_C) {
+        hot[room - 1] = true;
+        out.push(mk(curr, 'room_hot', room, `Suhu ruang ${room} mencapai ${t} derajat C`));
+      } else if (hot[room - 1] && t < FAN_OFF_C) {
+        hot[room - 1] = false;
+        out.push(mk(curr, 'room_hot_cleared', room, `Suhu ruang ${room} turun ke ${t} derajat C`));
+      }
+    }
+  }
+  return { events: out, state: { hot } };
+}
+
+// ---------- Rentang dan resolusi ----------
+
+/** Resolusi nyata untuk parameter resolution; auto dipilih dari panjang rentang. */
+export function resolveResolution(requested, fromS, toS) {
+  if (requested && requested !== 'auto') return requested;
+  const span = toS - fromS;
+  if (span <= 2 * 3600) return 'raw';
+  if (span <= 12 * 3600) return '1m';
+  if (span <= 3 * 86400) return '5m';
+  if (span <= 14 * 86400) return '15m';
+  return '1h';
+}
+
+/** Rentang bucket diperlebar ke bucket utuh pada grid epoch UTC; raw (0) tidak diubah. */
+export function alignRange(fromTs, toTs, bucketS) {
+  if (!bucketS) return { from: fromTs, to: toTs };
+  return { from: Math.floor(fromTs / bucketS) * bucketS, to: Math.ceil(toTs / bucketS) * bucketS };
+}
+
+// ---------- Sheet dan error ----------
+
+/** Penjaga formula untuk sel teks sheet. Non-string tidak diubah. */
 export function sanitizeCell(value) {
   if (typeof value === 'string' && /^[=+\-@\t\r]/.test(value)) return `'${value}`;
   return value;
 }
-
-/**
- * Reverses sanitizeCell for values read back from a cell (doGet JSON). Only strips the
- * apostrophe when it guards one of the formula characters, so "'abc" stays as is.
- */
 export function unsanitizeCell(value) {
   if (typeof value === 'string' && /^'[=+\-@\t\r]/.test(value)) return value.slice(1);
   return value;
 }
 
-/**
- * Bucket alignment for range and export_csv kind=readings (contract v1.0.1).
- * Bucketed resolutions widen [from, to) outward to whole buckets on the UTC epoch grid;
- * raw (bucketS 0) keeps the requested bounds. The resolution is chosen before aligning.
- */
-export function alignRange(fromTs, toTs, bucketS) {
-  if (!bucketS) return { from: fromTs, to: toTs };
-  return {
-    from: Math.floor(fromTs / bucketS) * bucketS,
-    to: Math.ceil(toTs / bucketS) * bucketS,
-  };
-}
-
-// Apps Script error codes and their retryable flag. Apps Script always answers HTTP 200.
 export const API_ERROR_RETRYABLE = {
   UNAUTHORIZED: false,
   BAD_REQUEST: false,
@@ -118,11 +361,7 @@ export const API_ERROR_RETRYABLE = {
   LOCK_TIMEOUT: true,
   INTERNAL: true,
 };
-
-// Web route handler codes: Apps Script codes plus UPSTREAM_UNAVAILABLE (route only).
 export const ROUTE_ERROR_RETRYABLE = { ...API_ERROR_RETRYABLE, UPSTREAM_UNAVAILABLE: true };
-
-// HTTP status used by the Next.js route handlers for each error code.
 export const ROUTE_ERROR_HTTP_STATUS = {
   INVALID_PARAM: 400,
   INVALID_ACTION: 400,

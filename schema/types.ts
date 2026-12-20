@@ -1,290 +1,230 @@
-// Energy monitor data contract v1 (package 1.0.1). Must stay aligned with the *.schema.json files.
-// Units: V, A, W, Wh, minutes, dBm, seconds. Epoch timestamps are integer seconds (UTC).
+// Tipe kontrak v2. Selaras dengan *.schema.json (dicek test/types.check.ts dan contract.test.js).
 
-export type SchemaVersion = 1;
 export type EpochSeconds = number;
-export type ActiveSource = 'utility' | 'battery';
-export type LoadLevel = 1 | 2;
+export type Bit = 0 | 1;
+export type Nullable<T> = T | null;
 
-export interface UtilityReading {
-  /** V, 0..26 */
-  v: number;
-  /** A, -0.1..3.2 (small negative = sensor offset) */
-  i: number;
-  /** W, -5..85 */
-  p: number;
+/** Payload mentah gateway. Properti tingkat atas tak dikenal diizinkan. */
+export interface GatewayPzem {
+  v: Nullable<number>;
+  i: Nullable<number>;
+  p: Nullable<number>;
+  e_wh: Nullable<number>;
+  e_kwh: Nullable<number>;
+  f: Nullable<number>;
+  pf: Nullable<number>;
+  alarm: Nullable<Bit>;
+}
+export interface GatewayMd02Sensor {
+  temperature: Nullable<number>;
+  humidity: Nullable<number>;
+}
+export interface GatewayControl {
+  k1: Bit;
+  k2: Bit;
+  k3: Bit;
+  k4?: Bit;
+}
+export interface GatewayTelemetry {
+  /** YYYY-MM-DD HH:mm:ss, WIB */
+  timestamp: string;
+  pzem: GatewayPzem;
+  md02: { '1': GatewayMd02Sensor; '2': GatewayMd02Sensor; '3': GatewayMd02Sensor };
+  control: GatewayControl;
+  mcbClosedStatus: Bit | boolean;
+  [unknown: string]: unknown;
 }
 
-export interface BatteryReading {
-  /** V, 0..20 */
-  v: number;
-  /** A, -3.2..3.2. Positive = charging, negative = discharging. */
-  i: number;
-  /** W, -70..70. Same sign convention as i. */
-  p: number;
-}
-
-export interface Alarms {
-  utility_down: boolean;
-  battery_low: boolean;
-  battery_critical: boolean;
-}
-
-/** Topic {TOPIC_PREFIX}/telemetry, every 2 s, QoS 0, not retained. */
-export interface Telemetry {
-  schema_version: SchemaVersion;
+/** Satu pengukuran ternormalisasi (baris sheet readings tanpa received_at). */
+export interface Reading {
   ts: EpochSeconds;
-  /** ^[a-z][a-z0-9-]{2,31}$ */
-  device_id: string;
-  /** ^[0-9a-f]{8}$, random per boot */
-  boot_id: string;
-  /** Telemetry counter, 0 at boot, uint32 */
-  seq: number;
-  utility: UtilityReading;
-  battery: BatteryReading;
-  /** W, 0..85 */
-  load_p: number;
-  active_source: ActiveSource;
-  load_level: LoadLevel;
-  /** %, 0..100 */
-  soc_pct: number;
-  /** Wh, 0..84 */
-  energy_wh_remaining: number;
-  /** minutes, 0..10080, null when load_p < 0.5 W */
-  runtime_min_est: number | null;
-  alarms: Alarms;
-  /** dBm, -127..0, integer */
-  rssi: number;
-  /** s, integer */
-  uptime_s: number;
+  ts_wib: string;
+  v: Nullable<number>;
+  i: Nullable<number>;
+  p: Nullable<number>;
+  e_wh: Nullable<number>;
+  f: Nullable<number>;
+  pf: Nullable<number>;
+  pzem_alarm: Nullable<Bit>;
+  t1: Nullable<number>;
+  h1: Nullable<number>;
+  t2: Nullable<number>;
+  h2: Nullable<number>;
+  t3: Nullable<number>;
+  h3: Nullable<number>;
+  k1: Bit;
+  k2: Bit;
+  k3: Bit;
+  mcb: Bit;
+  fan1: Bit;
+  fan2: Bit;
+  fan3: Bit;
+  /** JSON string properti tingkat atas tak dikenal, atau null */
+  extra: Nullable<string>;
+}
+
+/** Baris sheet readings. */
+export interface StoredReading extends Reading {
+  received_at: EpochSeconds;
+}
+
+/** Baris sheet readings_1m. */
+export interface Reading1m {
+  ts: EpochSeconds;
+  ts_wib: string;
+  count: number;
+  v_avg: Nullable<number>;
+  i_avg: Nullable<number>;
+  p_avg: Nullable<number>;
+  e_wh_last: Nullable<number>;
+  f_avg: Nullable<number>;
+  pf_avg: Nullable<number>;
+  pzem_alarm_max: Nullable<Bit>;
+  t1_avg: Nullable<number>;
+  t1_min: Nullable<number>;
+  t1_max: Nullable<number>;
+  h1_avg: Nullable<number>;
+  t2_avg: Nullable<number>;
+  t2_min: Nullable<number>;
+  t2_max: Nullable<number>;
+  h2_avg: Nullable<number>;
+  t3_avg: Nullable<number>;
+  t3_min: Nullable<number>;
+  t3_max: Nullable<number>;
+  h3_avg: Nullable<number>;
+  k1_last: Bit;
+  k2_last: Bit;
+  k3_last: Bit;
+  mcb_last: Bit;
+  mcb_min: Bit;
+  fan1_last: Bit;
+  fan2_last: Bit;
+  fan3_last: Bit;
 }
 
 export type EventType =
-  | 'boot'
-  | 'ats_transfer'
-  | 'utility_down'
-  | 'utility_restored'
-  | 'battery_low'
-  | 'battery_low_cleared'
-  | 'battery_critical'
-  | 'battery_critical_cleared';
-
+  | 'mcb_trip' | 'mcb_restored' | 'fan_on' | 'fan_off' | 'fan_blocked' | 'fan_blocked_cleared'
+  | 'room_hot' | 'room_hot_cleared' | 'pzem_alarm' | 'pzem_alarm_cleared';
 export type EventSeverity = 'info' | 'warning' | 'critical';
 
-export interface EventSnapshot {
-  utility_v: number;
-  battery_v: number;
-  battery_i: number;
-  load_p: number;
-  soc_pct: number;
-  /** Source after the event took effect */
-  active_source: ActiveSource;
-}
-
-/** Topic {TOPIC_PREFIX}/event, published QoS 0 (PubSubClient), not retained. Also mirrored by telemetry alarms. */
-export interface DeviceEvent {
-  schema_version: SchemaVersion;
+export interface PanelEvent {
   ts: EpochSeconds;
-  device_id: string;
-  boot_id: string;
-  /** Event counter (separate from telemetry), 0 at boot */
-  seq: number;
+  ts_wib: string;
   type: EventType;
-  /** Max 120 chars, no control chars, may be empty. Do not parse. */
+  /** 1..3, null untuk event tingkat panel */
+  room: 1 | 2 | 3 | null;
+  severity: EventSeverity;
   detail: string;
-  snapshot: EventSnapshot;
+}
+export interface StoredEvent extends PanelEvent {
+  received_at: EpochSeconds;
 }
 
-export interface StatusOnline {
-  schema_version: SchemaVersion;
-  state: 'online';
-  device_id: string;
-  boot_id: string;
-  /** Time of MQTT connect. Retained, can be old. */
-  ts: EpochSeconds;
-  /** semver, e.g. 1.0.0 or 1.0.0-sim */
-  fw_version: string;
+export interface Room {
+  id: 1 | 2 | 3 | 4;
+  label: string;
+  sensor: 1 | 2 | 3 | null;
+  fan: 1 | 2 | 3 | null;
+  relay: boolean;
+  mcb: boolean;
 }
 
-/** LWT payload: static, therefore no ts. */
-export interface StatusOffline {
-  schema_version: SchemaVersion;
-  state: 'offline';
-  device_id: string;
-  boot_id: string;
+// ---------- Validasi ----------
+
+export type ValidationKind = 'gateway' | 'post-body' | 'reading' | 'event';
+export type ValidationErrorCode = 'SCHEMA_INVALID' | 'INVALID_JSON' | 'PAYLOAD_TOO_LARGE' | 'TS_IN_FUTURE' | 'TS_TOO_OLD';
+export type ItemRejectCode = 'SCHEMA_INVALID' | 'TS_IN_FUTURE' | 'TS_TOO_OLD';
+export interface NormalizeError {
+  path: string;
+  message: string;
 }
+export type NormalizeResult =
+  | { ok: true; reading: Reading }
+  | { ok: false; code: ValidationErrorCode; errors: NormalizeError[] };
 
-/** Topic {TOPIC_PREFIX}/status, retained. Online published QoS 0, offline LWT QoS 1. */
-export type Status = StatusOnline | StatusOffline;
+// ---------- API Apps Script ----------
 
-export type MessageKind = 'telemetry' | 'event' | 'status';
-export type ValidationKind = MessageKind | 'post-body';
-
-/** Codes produced by the contract validator (bridge side). */
-export type ValidationErrorCode =
-  | 'INVALID_JSON'
-  | 'PAYLOAD_TOO_LARGE'
-  | 'SCHEMA_INVALID'
-  | 'UNSUPPORTED_SCHEMA_VERSION'
-  | 'TS_TOO_OLD'
-  | 'TS_IN_FUTURE';
-
-// ---------------------------------------------------------------------------
-// Apps Script API (see docs/data-contract.md)
-// ---------------------------------------------------------------------------
-
-export interface PostBody {
-  /** Server-only secret */
-  token: string;
-  /** max 500 */
-  readings: Telemetry[];
-  /** max 100 */
-  events: DeviceEvent[];
-}
+export type Downsample = 'auto' | 'raw' | '1m' | '5m' | '15m' | '1h';
+export type ResolvedDownsample = Exclude<Downsample, 'auto'>;
 
 export type ApiErrorCode =
-  | 'UNAUTHORIZED'
-  | 'BAD_REQUEST'
-  | 'PAYLOAD_TOO_LARGE'
-  | 'INVALID_ACTION'
-  | 'INVALID_PARAM'
-  | 'RANGE_TOO_LARGE'
-  | 'LOCK_TIMEOUT'
-  | 'INTERNAL';
-
-/**
- * Codes returned by the web route handlers: every Apps Script code plus UPSTREAM_UNAVAILABLE
- * (Apps Script unreachable, timeout, HTTP 5xx or 429). Apps Script itself never returns it.
- */
+  | 'UNAUTHORIZED' | 'BAD_REQUEST' | 'PAYLOAD_TOO_LARGE' | 'INVALID_ACTION'
+  | 'INVALID_PARAM' | 'RANGE_TOO_LARGE' | 'LOCK_TIMEOUT' | 'INTERNAL';
+/** Kode route handler web: kode Apps Script ditambah UPSTREAM_UNAVAILABLE. */
 export type RouteErrorCode = ApiErrorCode | 'UPSTREAM_UNAVAILABLE';
 
-/** Per-item rejection codes inside a successful doPost response. */
-export type ItemRejectCode = 'SCHEMA_INVALID' | 'UNSUPPORTED_SCHEMA_VERSION' | 'TS_IN_FUTURE';
-
 export interface ApiMeta {
-  schema_version: SchemaVersion;
-  /** Apps Script time, epoch seconds */
+  schema_version: 2;
+  /** Waktu Apps Script, epoch detik */
   server_ts: EpochSeconds;
-  /** true when served from CacheService */
+  /** true bila dari CacheService */
   cached: boolean;
 }
-
 export interface ApiSuccess<T> {
   ok: true;
   data: T;
   meta: ApiMeta;
 }
-
 export interface ApiError {
   ok: false;
-  error: {
-    code: ApiErrorCode;
-    message: string;
-    retryable: boolean;
-  };
+  error: { code: ApiErrorCode; message: string; retryable: boolean };
   meta: ApiMeta;
 }
-
 export type ApiResponse<T> = ApiSuccess<T> | ApiError;
-
-/** Error envelope of the web route handlers (same shape, wider code set, real HTTP status). */
 export interface RouteError {
   ok: false;
-  error: {
-    code: RouteErrorCode;
-    message: string;
-    retryable: boolean;
-  };
+  error: { code: RouteErrorCode; message: string; retryable: boolean };
   meta: ApiMeta;
 }
 
-export interface ItemCounts {
-  received: number;
-  accepted: number;
-  duplicate: number;
-  rejected: number;
-}
-
-export interface RejectedItem {
-  kind: 'reading' | 'event';
-  /** Index in the request array */
+export interface PostRejected {
+  /** indeks item di body (0 bila body objek tunggal) */
   index: number;
   code: ItemRejectCode;
-  message: string;
+  errors: string[];
 }
-
-export interface PostResult {
-  readings: ItemCounts;
-  events: ItemCounts;
-  /** Max 50 entries; counts are authoritative */
-  rejected_items: RejectedItem[];
+export interface PostData {
+  accepted: number;
+  duplicates: number;
+  rejected: PostRejected[];
 }
+export type PostBody = GatewayTelemetry | GatewayTelemetry[];
 
-export type Downsample = 'auto' | 'raw' | '1m' | '5m' | '15m' | '1h';
-export type ResolvedDownsample = Exclude<Downsample, 'auto'>;
-
-/** action=latest */
-export interface LatestResult {
-  reading: Telemetry | null;
-  /** Epoch seconds when Apps Script stored the reading; null when reading is null */
-  received_at: EpochSeconds | null;
+export interface LatestData {
+  /** null bila sheet kosong */
+  reading: Reading | null;
+  /** detik sejak reading terakhir diterima Apps Script, null bila reading null */
+  age_s: number | null;
+  /** event terbaru, paling baru dulu, maks 20 */
+  events: PanelEvent[];
 }
-
-/** One chart point. For raw, n = 1 and values are the original reading. */
-export interface RangePoint {
-  /** Bucket start (raw: reading ts) */
-  ts: EpochSeconds;
-  /** Number of raw readings in the bucket */
-  n: number;
-  utility: UtilityReading;
-  battery: BatteryReading;
-  load_p: number;
-  soc_pct: number;
-  energy_wh_remaining: number;
-  runtime_min_est: number | null;
-  /** Source of the last reading in the bucket */
-  active_source: ActiveSource;
-  /** Max level in the bucket */
-  load_level: LoadLevel;
-  /** true if any reading in the bucket had the alarm */
-  alarms: Alarms;
-  /** dBm, rounded average */
-  rssi: number;
-}
-
-/** action=range */
-export interface RangeResult {
-  device_id: string | null;
-  /** Effective bounds: aligned outward to bucket_s for bucketed resolutions, as requested for raw */
+export interface RangeDataRaw {
+  resolution: 'raw';
   from: EpochSeconds;
   to: EpochSeconds;
-  downsample: ResolvedDownsample;
-  /** 0 for raw */
-  bucket_s: number;
-  points: RangePoint[];
-  /**
-   * Present only when from < available_from: data older than this (approximate, epoch seconds)
-   * is outside retention for this resolution (raw: RAW_RETENTION_DAYS, bucketed: archived
-   * readings_1m). Points before it may be missing. Clients must tolerate absence.
-   */
-  available_from?: EpochSeconds;
+  rows: Reading[];
 }
-
-export interface StoredEvent extends DeviceEvent {
-  severity: EventSeverity;
-  received_at: EpochSeconds;
+export interface RangeData1m {
+  resolution: Exclude<ResolvedDownsample, 'raw'>;
+  from: EpochSeconds;
+  to: EpochSeconds;
+  rows: Reading1m[];
 }
-
-/** action=events */
-export interface EventsResult {
-  events: StoredEvent[];
-  has_more: boolean;
+export type RangeData = RangeDataRaw | RangeData1m;
+export interface EventsData {
+  from: EpochSeconds;
+  to: EpochSeconds;
+  events: PanelEvent[];
 }
-
-/** action=export_csv */
-export interface ExportCsvResult {
+export interface ExportCsvData {
+  kind: 'readings' | 'events';
   filename: string;
-  content_type: 'text/csv';
   rows: number;
+  /** CSV UTF-8, header baris pertama, pemisah koma, akhir baris LF */
   csv: string;
+}
+
+/** State histeresis suhu untuk deriveEvents. */
+export interface EventState {
+  hot: [boolean, boolean, boolean];
 }

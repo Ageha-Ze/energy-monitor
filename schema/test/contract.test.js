@@ -5,167 +5,281 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
 import addFormats from 'ajv-formats';
 import Ajv2020Module from 'ajv/dist/2020.js';
-import {
-  createValidator,
-  checkTsWindow,
-  dedupKey,
-  sanitizeCell,
-  unsanitizeCell,
-  alignRange,
-  API_ERROR_RETRYABLE,
-  ROUTE_ERROR_RETRYABLE,
-  ROUTE_ERROR_HTTP_STATUS,
-  isValidTopicPrefix,
-  topicsFor,
-  kindFromTopic,
-  EVENT_TYPES,
-  EVENT_SEVERITY,
-  telemetrySchema,
-  eventSchema,
-  statusSchema,
-  TS_MAX_PAST_S,
-  TS_MAX_FUTURE_S,
-} from '../index.js';
+import * as contract from '../index.js';
+import * as core from '../contract-core.js';
 import * as keys from './types.check.ts';
 
+const {
+  createValidator, parseWibTimestamp, formatWib, normalizeGatewayPayload, normalizeGatewayRaw, normalizePostBody,
+  initialEventState, effectiveFan, dedupKey, isFrozen, deriveEvents, checkTsWindow, resolveResolution, alignRange,
+  sanitizeCell, unsanitizeCell, EVENT_TYPES, EVENT_SEVERITY, gatewayTelemetrySchema, readingSchema, eventSchema,
+  API_ERROR_RETRYABLE, ROUTE_ERROR_RETRYABLE, ROUTE_ERROR_HTTP_STATUS, TS_MAX_FUTURE_S, POST_MAX_PAST_S,
+  MAX_POST_ITEMS, DOWNSAMPLE_VALUES, READING_COLUMNS, EVENT_COLUMNS, READING_1M_COLUMNS,
+} = contract;
+
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
-const fixturesDir = join(root, 'fixtures');
-const manifest = JSON.parse(readFileSync(join(fixturesDir, 'manifest.json'), 'utf8'));
+const fx = join(root, 'fixtures');
+const read = (f) => readFileSync(join(fx, f), 'utf8');
+const manifest = JSON.parse(read('manifest.json'));
 const NOW = manifest.reference_now;
 
-// Strict Ajv with formats, to prove the schemas compile cleanly under strict mode.
 const Ajv2020 = Ajv2020Module.default ?? Ajv2020Module;
 const ajv = new Ajv2020({ allErrors: true, strict: true, allowUnionTypes: true });
 addFormats(ajv);
 const { validate, validateRaw } = createValidator({ ajv });
 
+test('index.js re-exports contract-core.js and core has no ajv import', () => {
+  for (const k of Object.keys(core)) assert.equal(contract[k], core[k], k);
+  const src = readFileSync(join(root, 'contract-core.js'), 'utf8');
+  assert.equal(/from\s+['"]ajv/.test(src), false);
+});
+
 test('every fixture file is listed in manifest.json', () => {
   const listed = new Set(manifest.cases.map((c) => c.file));
   for (const sub of ['valid', 'invalid']) {
-    for (const f of readdirSync(join(fixturesDir, sub))) {
-      assert.ok(listed.has(`${sub}/${f}`), `fixture ${sub}/${f} missing from manifest`);
-    }
+    for (const f of readdirSync(join(fx, sub))) assert.ok(listed.has(`${sub}/${f}`), `${sub}/${f} missing from manifest`);
   }
+  for (const f of listed) assert.ok(read(f).length > 0, f);
 });
 
+// JSON Schema (ajv) dan normalizer manual harus memberi hasil sama untuk semua fixture.
 for (const c of manifest.cases) {
-  test(`fixture ${c.file} -> ${c.expect}`, () => {
-    const text = readFileSync(join(fixturesDir, c.file), 'utf8');
-    const res = c.file.endsWith('.txt')
-      ? validateRaw(c.kind, text, { nowS: NOW })
-      : validate(c.kind, JSON.parse(text), { nowS: NOW });
-    if (c.expect === 'valid') {
-      assert.equal(res.ok, true, `expected valid, got ${res.code}: ${res.message}`);
+  test(`fixture ${c.file} -> ${c.expect} (ajv and manual agree)`, () => {
+    const text = read(c.file);
+    const isText = c.file.endsWith('.txt');
+    const a = isText ? validateRaw(c.kind, text, { nowS: NOW }) : validate(c.kind, JSON.parse(text), { nowS: NOW });
+    let m;
+    if (c.kind === 'gateway') {
+      m = isText ? normalizeGatewayRaw(text, { nowS: NOW }) : normalizeGatewayPayload(JSON.parse(text), { nowS: NOW });
     } else {
-      assert.equal(res.ok, false, 'expected invalid, but passed');
-      assert.equal(res.code, c.expect, `expected ${c.expect}, got ${res.code}: ${res.message}`);
+      m = normalizePostBody(JSON.parse(text), { nowS: NOW });
+    }
+    if (c.expect === 'valid') {
+      assert.equal(a.ok, true, `ajv: ${a.code} ${a.message}`);
+      assert.equal(m.ok, true, `manual: ${m.code} ${JSON.stringify(m.errors)}`);
+      if (c.kind === 'post-body') {
+        const items = Array.isArray(JSON.parse(text)) ? JSON.parse(text) : [JSON.parse(text)];
+        assert.equal(m.results.length, items.length);
+        items.forEach((it, i) => {
+          assert.equal(m.results[i].ok, true);
+          assert.equal(validate('gateway', it, { nowS: NOW }).ok, true);
+        });
+      } else {
+        assert.equal(validate('reading', m.reading).ok, true, 'reading matches reading schema');
+      }
+    } else {
+      assert.equal(a.ok, false, 'ajv accepted an invalid fixture');
+      assert.equal(m.ok, false, 'manual accepted an invalid fixture');
+      assert.equal(a.code, c.expect, `ajv code ${a.code}`);
+      assert.equal(m.code, c.expect, `manual code ${m.code}`);
     }
   });
 }
 
-test('valid fixtures cover every event type', () => {
-  const seen = new Set();
-  for (const c of manifest.cases) {
-    if (c.kind === 'event' && c.expect === 'valid') {
-      seen.add(JSON.parse(readFileSync(join(fixturesDir, c.file), 'utf8')).type);
-    }
+test('every error code and top-level-extra rule is covered by fixtures', () => {
+  const codes = new Set(manifest.cases.map((c) => c.expect));
+  for (const code of ['valid', 'SCHEMA_INVALID', 'INVALID_JSON', 'PAYLOAD_TOO_LARGE', 'TS_IN_FUTURE', 'TS_TOO_OLD']) assert.ok(codes.has(code), code);
+});
+
+test('parseWibTimestamp: WIB is UTC+7 without DST', () => {
+  assert.equal(parseWibTimestamp('2026-12-20 15:54:05'), NOW);
+  assert.equal(parseWibTimestamp('2026-12-20 15:54:05'), Date.parse('2026-12-20T15:54:05+07:00') / 1000);
+  assert.equal(parseWibTimestamp('2026-12-20 15:54:05'), Date.parse('2026-12-20T08:54:05Z') / 1000);
+  assert.equal(parseWibTimestamp('1970-01-01 07:00:00'), 0);
+  assert.equal(parseWibTimestamp('2026-07-01 00:00:00'), Date.parse('2026-06-30T17:00:00Z') / 1000);
+  assert.equal(parseWibTimestamp('2028-02-29 23:59:59'), Date.parse('2028-02-29T23:59:59+07:00') / 1000);
+  for (const bad of ['2026-02-30 10:00:00', '2027-02-29 10:00:00', '2026-13-01 00:00:00', '2026-12-20 24:00:00', '2026-12-20 11:60:00',
+    '2026-12-20T11:49:12', '2026-12-20 11:49', ' 2026-12-20 11:49:12', '', null, 12345]) {
+    assert.equal(parseWibTimestamp(bad), null, String(bad));
   }
-  assert.deepEqual([...seen].sort(), [...EVENT_TYPES].sort());
+});
+
+test('formatWib is the inverse of parseWibTimestamp', () => {
+  for (const t of ['2026-12-20 15:54:05', '2026-12-31 23:59:59', '2027-01-01 00:00:00', '2028-02-29 06:30:00', '1970-01-01 07:00:00']) {
+    assert.equal(formatWib(parseWibTimestamp(t)), t);
+  }
+  assert.equal(formatWib(0), '1970-01-01 07:00:00');
+});
+
+test('normalizeGatewayPayload: real sample 2 gives the expected Reading', () => {
+  const r = normalizeGatewayPayload(JSON.parse(read('valid/gateway.real-2026-12-20-1554.json')), { nowS: NOW });
+  assert.deepEqual(r.reading, {
+    ts: parseWibTimestamp('2026-12-20 15:54:00'), ts_wib: '2026-12-20 15:54:00',
+    v: 219.9, i: 0.048, p: 3, e_wh: 74, f: 50, pf: 0.28, pzem_alarm: 0,
+    t1: 39.4, h1: 47.4, t2: 37.4, h2: 51.2, t3: 38.2, h3: 50.7,
+    k1: 1, k2: 1, k3: 1, mcb: 0, fan1: 0, fan2: 0, fan3: 0, extra: null,
+  });
+});
+
+test('normalizeGatewayPayload: boolean mcb, extras, nulls, k4', () => {
+  const bool = normalizeGatewayPayload(JSON.parse(read('valid/gateway.real-2026-12-17-boolean-mcb.json')), { nowS: NOW }).reading;
+  assert.equal(bool.mcb, 1);
+  assert.equal(bool.t1, 34.7);
+  const extra = normalizeGatewayPayload(JSON.parse(read('valid/gateway.unknown-top-level.json')), { nowS: NOW }).reading;
+  assert.deepEqual(JSON.parse(extra.extra), { power_meter2: { v: 220.3, p: 150 }, gateway_fw: '1.2' });
+  const nul = normalizeGatewayPayload(JSON.parse(read('valid/gateway.sensor-null.json')), { nowS: NOW }).reading;
+  assert.equal(nul.t1, null);
+  assert.equal(nul.v, null);
+  const k4 = normalizeGatewayPayload(JSON.parse(read('valid/gateway.k4-present.json')), { nowS: NOW }).reading;
+  assert.equal('k4' in k4, false);
+  const closed = normalizeGatewayPayload(JSON.parse(read('valid/gateway.mcb-closed.json')), { nowS: NOW }).reading;
+  assert.equal(closed.mcb, 1);
+});
+
+test('fan effective rule and dedup key', () => {
+  assert.equal(effectiveFan(1, 1), 1);
+  assert.equal(effectiveFan(1, 0), 0);
+  assert.equal(effectiveFan(0, 1), 0);
+  assert.equal(effectiveFan(0, 0), 0);
+  const p = JSON.parse(read('valid/gateway.real-2026-12-20-1554.json'));
+  p.mcbClosedStatus = 1;
+  const r = normalizeGatewayPayload(p, { nowS: NOW }).reading;
+  assert.deepEqual([r.fan1, r.fan2, r.fan3], [1, 1, 1]);
+  assert.equal(dedupKey(r), '2026-12-20 15:54:00');
 });
 
 test('checkTsWindow boundaries', () => {
-  assert.equal(checkTsWindow(NOW, NOW), null);
-  assert.equal(checkTsWindow(NOW - TS_MAX_PAST_S, NOW), null);
   assert.equal(checkTsWindow(NOW + TS_MAX_FUTURE_S, NOW), null);
-  assert.equal(checkTsWindow(NOW - TS_MAX_PAST_S - 1, NOW).code, 'TS_TOO_OLD');
   assert.equal(checkTsWindow(NOW + TS_MAX_FUTURE_S + 1, NOW).code, 'TS_IN_FUTURE');
-  assert.equal(checkTsWindow(NOW - 5000, NOW, { maxPastS: 6000 }), null);
+  assert.equal(checkTsWindow(NOW - POST_MAX_PAST_S, NOW), null);
+  assert.equal(checkTsWindow(NOW - POST_MAX_PAST_S - 1, NOW).code, 'TS_TOO_OLD');
 });
 
-test('ts window is skipped for status and when checkTs=false', () => {
-  const old = JSON.parse(readFileSync(join(fixturesDir, 'invalid/telemetry.ts-too-old.json'), 'utf8'));
-  assert.equal(validate('telemetry', old, { nowS: NOW, checkTs: false }).ok, true);
-  const online = JSON.parse(readFileSync(join(fixturesDir, 'valid/status.online.json'), 'utf8'));
-  assert.equal(validate('status', online, { nowS: NOW + 86400 * 30 }).ok, true);
+test('normalize without nowS or with checkTs=false', () => {
+  const old = JSON.parse(read('invalid/gateway.timestamp-too-old.json'));
+  assert.equal(normalizeGatewayPayload(old, { nowS: NOW, checkTs: false }).ok, true);
+  assert.equal(validate('gateway', old, { nowS: NOW, checkTs: false }).ok, true);
+  assert.equal(normalizeGatewayPayload(old).ok, false);
 });
 
-test('validateRaw accepts bytes', () => {
-  const text = readFileSync(join(fixturesDir, 'valid/telemetry.utility-normal.json'));
-  assert.equal(validateRaw('telemetry', new Uint8Array(text), { nowS: NOW }).ok, true);
+test('normalizeGatewayRaw accepts bytes', () => {
+  const bytes = new Uint8Array(readFileSync(join(fx, 'valid/gateway.real-2026-12-20-1149.json')));
+  assert.equal(normalizeGatewayRaw(bytes, { nowS: NOW }).ok, true);
+  assert.equal(validateRaw('gateway', bytes, { nowS: NOW }).ok, true);
 });
 
-test('dedupKey separates kinds and boots', () => {
-  const m = { device_id: 'em-proto-01', boot_id: '3fa92c10', seq: 5 };
-  assert.equal(dedupKey('telemetry', m), 'telemetry|em-proto-01|3fa92c10|5');
-  assert.notEqual(dedupKey('telemetry', m), dedupKey('event', m));
-  assert.notEqual(dedupKey('telemetry', m), dedupKey('telemetry', { ...m, boot_id: '00000001' }));
+test('top-level unknown properties never invalidate', () => {
+  const p = JSON.parse(read('valid/gateway.real-2026-12-20-1149.json'));
+  p.anything = { nested: [1, 2, 3] };
+  assert.equal(normalizeGatewayPayload(p, { nowS: NOW }).ok, true);
+  assert.equal(validate('gateway', p, { nowS: NOW }).ok, true);
 });
 
-test('sanitizeCell', () => {
-  for (const s of ['=1+1', '+62', '-5', '@SUM(A1)', '\tx', '\rx']) assert.equal(sanitizeCell(s), `'${s}`);
-  for (const s of ['abc', '', "'=x", 'utility->battery']) assert.equal(sanitizeCell(s), s);
-  assert.equal(sanitizeCell(-5), -5);
-  assert.equal(sanitizeCell(null), null);
-  assert.equal(sanitizeCell(true), true);
+// ---- deriveEvents ----
+const derive = JSON.parse(read('derive/events.json'));
+for (const c of derive.cases) {
+  test(`deriveEvents: ${c.name}`, () => {
+    const { events: got, state } = deriveEvents(c.prev, c.curr);
+    assert.equal(state.hot.length, 3);
+    assert.deepEqual(got.map(({ type, room, severity }) => ({ type, room, severity })), c.expect);
+    for (const e of got) {
+      assert.equal(e.ts, c.curr.ts);
+      assert.equal(e.ts_wib, c.curr.ts_wib);
+      assert.equal(validate('event', e).ok, true, JSON.stringify(e));
+      assert.equal(e.detail.includes('\u2014'), false);
+    }
+  });
+}
+
+for (const c of JSON.parse(read('derive/hysteresis.json')).cases) {
+  test(`deriveEvents hysteresis: ${c.name}`, () => {
+    let prev = null;
+    let state = null;
+    c.steps.forEach((s, i) => {
+      const r = deriveEvents(prev, s.reading, state);
+      const got = r.events.filter((e) => e.room === 1 && e.type.startsWith('room_hot')).map((e) => e.type);
+      assert.deepEqual(got, s.expect, `step ${i}`);
+      prev = s.reading;
+      state = r.state;
+    });
+    assert.equal(state.hot[0], c.final_hot_room1);
+  });
+}
+
+test('initialEventState and explicit state', () => {
+  const base = JSON.parse(read('derive/events.json')).cases[0].curr;
+  const hotR = { ...base, t2: 36 };
+  assert.deepEqual(initialEventState(hotR).hot, [false, true, false]);
+  assert.deepEqual(initialEventState({ ...base, t1: null }).hot, [false, false, false]);
+  // state eksplisit mengalahkan prev: ruang 1 sudah hot, 35.5 -> 36.2 tidak menerbitkan event
+  const r = deriveEvents({ ...base, t1: 35.5 }, { ...base, t1: 36.2 }, { hot: [true, false, false] });
+  assert.deepEqual(r.events, []);
+  assert.deepEqual(r.state.hot, [true, false, false]);
 });
 
-test('unsanitizeCell reverses sanitizeCell only for guarded values', () => {
-  for (const s of ['=1+1', '+62', '-5', '@SUM(A1)', 'abc', '', 'utility->battery']) {
-    assert.equal(unsanitizeCell(sanitizeCell(s)), s);
-  }
-  assert.equal(unsanitizeCell("'abc"), "'abc");
-  assert.equal(unsanitizeCell(7), 7);
-  assert.equal(unsanitizeCell(null), null);
+test('deriveEvents fixtures cover every event type', () => {
+  const seen = new Set(derive.cases.flatMap((c) => c.expect.map((e) => e.type)));
+  assert.deepEqual([...seen].sort(), [...EVENT_TYPES].sort());
 });
 
-test('alignRange widens bucketed ranges to whole buckets, raw unchanged', () => {
+// ---- isFrozen ----
+for (const c of JSON.parse(read('derive/frozen.json')).cases) {
+  test(`isFrozen: ${c.name}`, () => assert.equal(isFrozen(c.readings, c.minSpanS), c.expect));
+}
+test('isFrozen default minSpanS is 120', () => {
+  const f = JSON.parse(read('derive/frozen.json')).cases;
+  assert.equal(isFrozen(f[0].readings), true);
+  assert.equal(isFrozen(f[1].readings), false);
+});
+
+// ---- misc ----
+test('resolveResolution and alignRange', () => {
+  assert.equal(resolveResolution('1m', 0, 99999999), '1m');
+  assert.equal(resolveResolution('auto', 0, 3600), 'raw');
+  assert.equal(resolveResolution(undefined, 0, 6 * 3600), '1m');
+  assert.equal(resolveResolution('auto', 0, 2 * 86400), '5m');
+  assert.equal(resolveResolution('auto', 0, 10 * 86400), '15m');
+  assert.equal(resolveResolution('auto', 0, 60 * 86400), '1h');
   assert.deepEqual(alignRange(1794704430, 1794708010, 60), { from: 1794704400, to: 1794708060 });
-  assert.deepEqual(alignRange(1794704400, 1794708000, 60), { from: 1794704400, to: 1794708000 });
-  assert.deepEqual(alignRange(1794704430, 1794708010, 3600), { from: 1794704400, to: 1794711600 });
   assert.deepEqual(alignRange(1794704430, 1794708010, 0), { from: 1794704430, to: 1794708010 });
+  assert.deepEqual(DOWNSAMPLE_VALUES, ['auto', 'raw', '1m', '5m', '15m', '1h']);
+  assert.equal(MAX_POST_ITEMS, 200);
+});
+
+test('sanitizeCell round trip', () => {
+  for (const s of ['=1+1', '+62', '-5', '@SUM(A1)', '\tx']) assert.equal(sanitizeCell(s), `'${s}`);
+  for (const s of ['=1+1', 'abc', '']) assert.equal(unsanitizeCell(sanitizeCell(s)), s);
+  assert.equal(sanitizeCell(-5), -5);
 });
 
 test('error code tables cover the TypeScript unions', () => {
   assert.deepEqual(Object.keys(API_ERROR_RETRYABLE).sort(), Object.keys(keys.API_ERROR_CODE_SET).sort());
   assert.deepEqual(Object.keys(ROUTE_ERROR_RETRYABLE).sort(), Object.keys(keys.ROUTE_ERROR_CODE_SET).sort());
   assert.deepEqual(Object.keys(ROUTE_ERROR_HTTP_STATUS).sort(), Object.keys(keys.ROUTE_ERROR_CODE_SET).sort());
-  assert.equal(ROUTE_ERROR_RETRYABLE.UPSTREAM_UNAVAILABLE, true);
-  assert.equal(Object.hasOwn(API_ERROR_RETRYABLE, 'UPSTREAM_UNAVAILABLE'), false);
 });
 
-test('topic prefix rules', () => {
-  const p = 'emon/3f9c2a7be41d4c0a9b8e7f6a5d4c3b2a';
-  assert.ok(isValidTopicPrefix(p));
-  assert.deepEqual(topicsFor(p), { telemetry: `${p}/telemetry`, event: `${p}/event`, status: `${p}/status` });
-  assert.equal(kindFromTopic(p, `${p}/event`), 'event');
-  assert.equal(kindFromTopic(p, `${p}/event/x`), null);
-  assert.equal(kindFromTopic(p, 'other/telemetry'), null);
-  for (const bad of ['emon/short', 'emon', '/emon/3f9c2a7be41d4c0a9b8e7f6a5d4c3b2a', 'emon/3F9C2A7BE41D4C0A9B8E7F6A5D4C3B2A', 'emon/#', 'a/b/3f9c2a7be41d4c0a9b8e7f6a5d4c3b2a']) {
-    assert.equal(isValidTopicPrefix(bad), false, bad);
-  }
-  assert.throws(() => topicsFor('bad'));
-});
-
-test('EVENT_TYPES and EVENT_SEVERITY match the schema enum', () => {
+test('event constants match schema and types', () => {
   assert.deepEqual(EVENT_TYPES, eventSchema.properties.type.enum);
   assert.deepEqual(Object.keys(EVENT_SEVERITY).sort(), [...EVENT_TYPES].sort());
   assert.deepEqual(Object.keys(keys.EVENT_TYPE_SET).sort(), [...EVENT_TYPES].sort());
+  assert.equal(EVENT_SEVERITY.mcb_trip, 'critical');
+  assert.equal(EVENT_SEVERITY.fan_blocked, 'critical');
+  assert.equal(EVENT_SEVERITY.room_hot, 'warning');
+  assert.equal(EVENT_SEVERITY.pzem_alarm, 'warning');
 });
 
-test('TypeScript key sets match schema properties and required lists', () => {
-  const same = (tsKeys, schemaObj, label) => {
+test('TypeScript key sets match schema properties', () => {
+  const sameKeys = (tsKeys, schemaObj, label, requiredAll = true) => {
     const props = Object.keys(schemaObj.properties).sort();
-    assert.deepEqual(Object.keys(tsKeys).sort(), props, `${label}: properties`);
-    assert.deepEqual([...schemaObj.required].sort(), props, `${label}: all properties required`);
-    assert.equal(schemaObj.additionalProperties, false, `${label}: additionalProperties`);
+    assert.deepEqual(Object.keys(tsKeys).sort(), props, label);
+    if (requiredAll) assert.deepEqual([...schemaObj.required].sort(), props, `${label}: required`);
   };
-  const tp = telemetrySchema.properties;
-  same(keys.TELEMETRY_KEYS, telemetrySchema, 'telemetry');
-  same(keys.UTILITY_KEYS, tp.utility, 'utility');
-  same(keys.BATTERY_KEYS, tp.battery, 'battery');
-  same(keys.ALARM_KEYS, tp.alarms, 'alarms');
-  same(keys.EVENT_KEYS, eventSchema, 'event');
-  same(keys.SNAPSHOT_KEYS, eventSchema.properties.snapshot, 'snapshot');
-  same(keys.STATUS_ONLINE_KEYS, statusSchema.$defs.online, 'status online');
-  same(keys.STATUS_OFFLINE_KEYS, statusSchema.$defs.offline, 'status offline');
+  const gp = gatewayTelemetrySchema.properties;
+  sameKeys(keys.PZEM_KEYS, gp.pzem, 'pzem');
+  sameKeys(keys.MD02_KEYS, gatewayTelemetrySchema.$defs.md02Sensor, 'md02');
+  sameKeys(keys.CONTROL_KEYS, gp.control, 'control', false);
+  assert.deepEqual([...gp.control.required].sort(), ['k1', 'k2', 'k3']);
+  sameKeys(keys.READING_KEYS, readingSchema, 'reading');
+  sameKeys(keys.EVENT_KEYS, eventSchema, 'event');
+  assert.equal(gatewayTelemetrySchema.additionalProperties, true);
+  for (const o of [gp.pzem, gp.md02, gp.control, gatewayTelemetrySchema.$defs.md02Sensor, readingSchema, eventSchema]) {
+    assert.equal(o.additionalProperties, false);
+  }
+});
+
+test('sheet columns match types', () => {
+  const stored = [...Object.keys(keys.READING_KEYS), 'received_at'];
+  assert.deepEqual(READING_COLUMNS, stored);
+  assert.deepEqual(READING_1M_COLUMNS, Object.keys(keys.READING_1M_KEYS));
+  assert.deepEqual(EVENT_COLUMNS, [...Object.keys(keys.EVENT_KEYS), 'received_at']);
 });

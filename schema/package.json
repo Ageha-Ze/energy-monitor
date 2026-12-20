@@ -1,8 +1,8 @@
 {
   "name": "energy-monitor-contract",
-  "version": "1.0.2",
+  "version": "2.0.0",
   "private": true,
-  "description": "Kontrak data energy monitor v1: JSON Schema, tipe TypeScript, fixture, validator kecil.",
+  "description": "Kontrak data panel datacenter v2: JSON Schema, tipe TypeScript, fixture, fungsi murni.",
   "type": "module",
   "main": "index.js",
   "types": "index.d.ts",

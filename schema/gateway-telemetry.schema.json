@@ -1,0 +1,67 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://datacenter-panel.local/schema/gateway-telemetry.schema.json",
+  "title": "Payload mentah gateway panel datacenter",
+  "description": "Topik datacenter/panel/smart_edge_module/telemetry. Properti tingkat atas yang tidak dikenal diizinkan (power meter menyusul). Pemeriksaan tanggal kalender, jendela waktu (TS_MAX_FUTURE_S, POST_MAX_PAST_S), dan batas 4 KB dilakukan di kode, bukan di schema.",
+  "type": "object",
+  "required": ["timestamp", "pzem", "md02", "control", "mcbClosedStatus"],
+  "properties": {
+    "timestamp": {
+      "description": "Teks YYYY-MM-DD HH:mm:ss, zona WIB (UTC+7)",
+      "type": "string",
+      "pattern": "^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01]) ([01][0-9]|2[0-3]):[0-5][0-9]:[0-5][0-9]$"
+    },
+    "pzem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["v", "i", "p", "e_wh", "e_kwh", "f", "pf", "alarm"],
+      "properties": {
+        "v": { "description": "Tegangan, V", "type": ["number", "null"], "minimum": 0, "maximum": 300 },
+        "i": { "description": "Arus, A", "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "p": { "description": "Daya aktif, W", "type": ["number", "null"], "minimum": 0, "maximum": 25000 },
+        "e_wh": { "description": "Energi kumulatif, Wh", "type": ["number", "null"], "minimum": 0 },
+        "e_kwh": { "description": "Energi kumulatif, kWh (duplikat e_wh)", "type": ["number", "null"], "minimum": 0 },
+        "f": { "description": "Frekuensi, Hz", "type": ["number", "null"], "minimum": 0, "maximum": 70 },
+        "pf": { "description": "Faktor daya", "type": ["number", "null"], "minimum": 0, "maximum": 1 },
+        "alarm": { "description": "Alarm PZEM, 0 normal 1 alarm", "enum": [0, 1, null] }
+      }
+    },
+    "md02": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["1", "2", "3"],
+      "properties": {
+        "1": { "$ref": "#/$defs/md02Sensor" },
+        "2": { "$ref": "#/$defs/md02Sensor" },
+        "3": { "$ref": "#/$defs/md02Sensor" }
+      }
+    },
+    "control": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["k1", "k2", "k3"],
+      "properties": {
+        "k1": { "description": "Perintah relay kipas ruang 1", "enum": [0, 1] },
+        "k2": { "description": "Perintah relay kipas ruang 2", "enum": [0, 1] },
+        "k3": { "description": "Perintah relay kipas ruang 3", "enum": [0, 1] },
+        "k4": { "description": "Opsional, relay keempat", "enum": [0, 1] }
+      }
+    },
+    "mcbClosedStatus": {
+      "description": "1 atau true = terhubung, 0 atau false = trip",
+      "enum": [0, 1, true, false]
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "md02Sensor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["temperature", "humidity"],
+      "properties": {
+        "temperature": { "description": "Suhu, derajat C", "type": ["number", "null"], "minimum": -20, "maximum": 100 },
+        "humidity": { "description": "Kelembaban relatif, persen", "type": ["number", "null"], "minimum": 0, "maximum": 100 }
+      }
+    }
+  }
+}

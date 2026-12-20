@@ -7,10 +7,9 @@ import { dirname, join } from 'node:path';
 
 const root = join(dirname(fileURLToPath(import.meta.url)), '..');
 const files = {
-  commonSchema: 'common.schema.json',
-  telemetrySchema: 'telemetry.schema.json',
+  gatewayTelemetrySchema: 'gateway-telemetry.schema.json',
+  readingSchema: 'reading.schema.json',
   eventSchema: 'event.schema.json',
-  statusSchema: 'status.schema.json',
   postBodySchema: 'post-body.schema.json',
 };
 

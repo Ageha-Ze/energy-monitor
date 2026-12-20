@@ -1,26 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://schema.energy-monitor.invalid/v1/post-body.schema.json",
-  "title": "Body doPost Apps Script",
-  "description": "Body JSON yang dikirim bridge ke doPost Apps Script. Batas: maksimal 500 readings, 100 events, total body 512 KB. Item divalidasi satu per satu oleh Apps Script (item tidak valid ditolak tanpa menggagalkan batch).",
-  "type": "object",
-  "additionalProperties": false,
-  "required": ["token", "readings", "events"],
-  "properties": {
-    "token": {
-      "description": "Token API (rahasia, hanya di server). 32 sampai 128 karakter [A-Za-z0-9_-].",
-      "type": "string",
-      "pattern": "^[A-Za-z0-9_-]{32,128}$"
-    },
-    "readings": {
-      "type": "array",
-      "maxItems": 500,
-      "items": { "$ref": "telemetry.schema.json" }
-    },
-    "events": {
-      "type": "array",
-      "maxItems": 100,
-      "items": { "$ref": "event.schema.json" }
-    }
-  }
+  "$id": "https://datacenter-panel.local/schema/post-body.schema.json",
+  "title": "Body POST ke Apps Script",
+  "description": "Satu payload gateway atau array 1 sampai 200 payload. Setiap item divalidasi sendiri terhadap gateway-telemetry.schema.json dan boleh ditolak satu per satu.",
+  "oneOf": [
+    { "type": "object" },
+    { "type": "array", "minItems": 1, "maxItems": 200, "items": { "type": "object" } }
+  ]
 }
