@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
-import { PowerSystemView } from '@/components/views/PowerSystemView';
+import { PanelView } from '@/components/views/PanelView';
 
-export const metadata: Metadata = { title: 'Sistem Daya' };
+export const metadata: Metadata = { title: 'Panel' };
 
 export default function Page() {
-  return <PowerSystemView />;
+  return <PanelView />;
 }

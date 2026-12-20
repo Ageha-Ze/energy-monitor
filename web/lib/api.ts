@@ -1,6 +1,6 @@
 // Response envelope helpers shared by route handlers and the browser client.
-import { API_ERROR_RETRYABLE, ROUTE_ERROR_HTTP_STATUS } from 'energy-monitor-contract/core';
-import { SCHEMA_VERSION, type ApiErrorCode, type ApiSuccess, type RouteError, type RouteErrorCode } from './contract';
+import { API_ERROR_RETRYABLE, ROUTE_ERROR_HTTP_STATUS, SCHEMA_VERSION } from 'energy-monitor-contract/core';
+import type { ApiErrorCode, ApiSuccess, RouteError, RouteErrorCode } from 'energy-monitor-contract';
 
 /** Where the route handler got its data. Web-internal, not part of the contract. */
 export type DataSource = 'apps-script' | 'demo';

@@ -4,7 +4,32 @@ import net from 'node:net';
 import http from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { Aedes } from 'aedes';
-import { WebSocketServer, createWebSocketStream } from 'ws';
+import { Duplex } from 'node:stream';
+import { WebSocketServer } from 'ws';
+
+// Adaptor WebSocket ke stream. mqtt.js mengirim satu paket sebagai banyak pesan WS kecil (satu per potongan);
+// createWebSocketStream dari ws membuat aedes macet pada kasus itu, jadi pesan yang tiba bersamaan digabung.
+function wsToStream(ws) {
+  let pending = [];
+  const stream = new Duplex({
+    read() {},
+    write(chunk, _enc, cb) { ws.send(chunk, cb); },
+    final(cb) { ws.close(); cb(); },
+    destroy(err, cb) { ws.terminate(); cb(err); },
+  });
+  ws.on('message', (data) => {
+    pending.push(Buffer.isBuffer(data) ? data : Buffer.concat([].concat(data)));
+    if (pending.length === 1) {
+      setImmediate(() => {
+        stream.push(Buffer.concat(pending));
+        pending = [];
+      });
+    }
+  });
+  ws.on('close', () => stream.push(null));
+  ws.on('error', (e) => stream.destroy(e));
+  return stream;
+}
 
 function listen(server, port, host) {
   return new Promise((resolve, reject) => {
@@ -39,7 +64,7 @@ export async function startLocalBroker({ tcpPort = 1883, wsPort = 8080, wsPath =
       res.end(`MQTT over WebSocket at ${wsPath}\n`);
     });
     wss = new WebSocketServer({ server: httpServer, path: wsPath });
-    wss.on('connection', (ws, req) => aedes.handle(createWebSocketStream(ws), req));
+    wss.on('connection', (ws, req) => aedes.handle(wsToStream(ws), req));
     actualWs = await listen(httpServer, wsPort, host);
   }
 

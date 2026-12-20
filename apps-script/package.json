@@ -1,8 +1,8 @@
 {
-  "name": "energy-monitor-apps-script",
-  "version": "1.0.0",
+  "name": "datacenter-panel-apps-script",
+  "version": "2.0.0",
   "private": true,
-  "description": "Google Apps Script energy monitor (Code.gs, Lib.gs) dan uji Node untuk logika murni.",
+  "description": "Google Apps Script web app riwayat panel datacenter (Code.gs, Lib.gs) dan uji Node untuk logika murni.",
   "scripts": {
     "test": "node --test test/*.test.js"
   },

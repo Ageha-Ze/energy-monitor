@@ -1,236 +1,196 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import path from 'node:path';
-import { readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { createValidator } from 'energy-monitor-contract';
-import { createMockAppsScript, DEV_TOKEN, READINGS_CSV_COLUMNS, EVENTS_CSV_COLUMNS, aggregate } from '../mock-appsscript.js';
-import { createSender } from '../src/sender.js';
+import { formatWib, parseWibTimestamp } from 'energy-monitor-contract/core';
+import { createMockServer, seedFromSimulator, createStore, DEV_TOKEN } from '../mock-appsscript.js';
 
-const require = createRequire(import.meta.url);
-const fixturesDir = path.dirname(require.resolve('energy-monitor-contract/fixtures/manifest.json'));
-const fixture = (name) => JSON.parse(readFileSync(path.join(fixturesDir, name), 'utf8'));
-const NOW_S = 1794708000;
+const NOW = Date.parse('2026-12-20T08:00:00Z') / 1000;
+let clock = NOW;
+let mock, base;
 
-let mock;
-let base;
+const payload = (ts, over = {}) => ({
+  timestamp: formatWib(ts),
+  pzem: { v: 219.5, i: 0.05, p: 3, e_wh: 70, e_kwh: 0.07, f: 50, pf: 0.3, alarm: 0 },
+  md02: { 1: { temperature: 31, humidity: 50 }, 2: { temperature: 31, humidity: 50 }, 3: { temperature: 31, humidity: 50 } },
+  control: { k1: 0, k2: 0, k3: 0 },
+  mcbClosedStatus: 1,
+  ...over,
+});
+const post = async (body, token = DEV_TOKEN, raw = false) => {
+  const r = await fetch(`${base}/exec?token=${token}`, { method: 'POST', body: raw ? body : JSON.stringify(body) });
+  assert.equal(r.status, 200);
+  return r.json();
+};
+const get = async (qs, token = DEV_TOKEN) => (await fetch(`${base}/exec?${qs}&token=${token}`)).json();
+
 before(async () => {
-  mock = createMockAppsScript({ nowMs: () => NOW_S * 1000 });
-  base = `http://127.0.0.1:${await mock.listen(0)}/exec`;
+  mock = createMockServer({ now: () => clock });
+  base = `http://127.0.0.1:${await mock.listen(0)}`;
 });
 after(() => mock.close());
 
-const post = async (body) => (await fetch(base, { method: 'POST', body: typeof body === 'string' ? body : JSON.stringify(body) })).json();
-const get = async (params) => (await fetch(`${base}?${new URLSearchParams({ token: DEV_TOKEN, ...params })}`)).json();
-
-function tel(seq, ts, extra = {}) {
-  return { ...fixture('valid/telemetry.utility-normal.json'), seq, ts, ...extra };
-}
-function ev(seq, ts, type = 'utility_down', extra = {}) {
-  return { ...fixture('valid/event.utility-down.json'), seq, ts, type, ...extra };
-}
-
-function assertMeta(res) {
-  assert.equal(res.meta.schema_version, 1);
-  assert.equal(res.meta.server_ts, NOW_S);
-  assert.equal(res.meta.cached, false);
-}
-
-test('doPost: errors per contract', async () => {
-  let r = await post('not json');
-  assert.equal(r.error.code, 'BAD_REQUEST');
-  assert.equal(r.error.retryable, false);
-  assertMeta(r);
-  assert.equal((await post({ readings: [], events: [] })).error.code, 'UNAUTHORIZED');
-  assert.equal((await post({ token: 'x'.repeat(40), readings: [], events: [] })).error.code, 'UNAUTHORIZED');
-  assert.equal((await post({ token: DEV_TOKEN, readings: [] })).error.code, 'BAD_REQUEST');
-  r = await post({ token: DEV_TOKEN, readings: Array(501).fill({}), events: [] });
-  assert.equal(r.error.code, 'PAYLOAD_TOO_LARGE');
-  r = await post({ token: DEV_TOKEN, readings: [], events: Array(101).fill({}) });
-  assert.equal(r.error.code, 'PAYLOAD_TOO_LARGE');
-});
-
-test('doPost: accepts, deduplicates, rejects items individually', async () => {
-  const body = {
-    token: DEV_TOKEN,
-    readings: [tel(1, NOW_S - 60), tel(2, NOW_S - 58), tel(2, NOW_S - 58), tel(3, NOW_S - 56, { soc_pct: 101 }), tel(4, NOW_S + 61), tel(5, NOW_S - 54, { schema_version: 2 })],
-    events: [ev(1, NOW_S - 59)],
-  };
-  const r = await post(body);
+test('POST tunggal diterima, amplop dan meta benar', async () => {
+  const r = await post(payload(NOW - 100));
   assert.equal(r.ok, true);
-  assertMeta(r);
-  assert.deepEqual(r.data.readings, { received: 6, accepted: 2, duplicate: 1, rejected: 3 });
-  assert.deepEqual(r.data.events, { received: 1, accepted: 1, duplicate: 0, rejected: 0 });
-  assert.deepEqual(r.data.rejected_items.map((x) => [x.kind, x.index, x.code]), [
-    ['reading', 3, 'SCHEMA_INVALID'],
-    ['reading', 4, 'TS_IN_FUTURE'],
-    ['reading', 5, 'UNSUPPORTED_SCHEMA_VERSION'],
-  ]);
-  const again = await post({ token: DEV_TOKEN, readings: [tel(1, NOW_S - 60)], events: [ev(1, NOW_S - 59)] });
-  assert.equal(again.data.readings.duplicate, 1);
-  assert.equal(again.data.events.duplicate, 1);
-  // Old data is accepted (no past limit in Apps Script).
-  const old = await post({ token: DEV_TOKEN, readings: [tel(9, NOW_S - 86400 * 2)], events: [] });
-  assert.equal(old.data.readings.accepted, 1);
+  assert.deepEqual(r.data, { accepted: 1, duplicates: 0, rejected: [] });
+  assert.equal(r.meta.schema_version, 2);
+  assert.equal(r.meta.server_ts, NOW);
+  assert.equal(r.meta.cached, false);
 });
 
-test('doGet: token and action errors', async () => {
-  const noToken = await (await fetch(`${base}?action=latest`)).json();
-  assert.equal(noToken.error.code, 'UNAUTHORIZED');
-  assert.equal((await get({})).error.code, 'INVALID_ACTION');
-  assert.equal((await get({ action: 'drop_tables' })).error.code, 'INVALID_ACTION');
-  assert.equal((await get({ action: 'range', from: 'abc' })).error.code, 'INVALID_PARAM');
-  assert.equal((await get({ action: 'range', from: '10', to: '10' })).error.code, 'INVALID_PARAM');
-  assert.equal((await get({ action: 'range', downsample: '2m' })).error.code, 'INVALID_PARAM');
-  assert.equal((await get({ action: 'range', device_id: 'BAD' })).error.code, 'INVALID_PARAM');
-  assert.equal((await get({ action: 'events', type: 'boot,nope' })).error.code, 'INVALID_PARAM');
-  assert.equal((await get({ action: 'events', limit: '501' })).error.code, 'INVALID_PARAM');
-  assert.equal((await get({ action: 'export_csv', kind: 'x' })).error.code, 'INVALID_PARAM');
-  const big = await get({ action: 'range', from: String(NOW_S - 5 * 86400), to: String(NOW_S), downsample: '1m' });
-  assert.equal(big.error.code, 'RANGE_TOO_LARGE');
+test('POST pesan dobel dihitung duplicates, bukan error', async () => {
+  const p = payload(NOW - 90);
+  assert.equal((await post(p)).data.accepted, 1);
+  const r = await post(p);
+  assert.deepEqual(r.data, { accepted: 0, duplicates: 1, rejected: [] });
 });
 
-test('doGet latest, range, events, export_csv shapes', async () => {
-  const latest = await get({ action: 'latest' });
-  assert.equal(latest.ok, true);
-  assert.equal(latest.data.reading.seq, 2, 'reading with the largest ts');
-  assert.equal(latest.data.received_at, NOW_S);
-  assert.equal(createValidator().validate('telemetry', latest.data.reading, { checkTs: false }).ok, true);
-  assert.deepEqual((await get({ action: 'latest', device_id: 'em-none-01' })).data, { reading: null, received_at: null });
-
-  const raw = await get({ action: 'range' });
-  assert.equal(raw.data.downsample, 'raw');
-  assert.equal(raw.data.bucket_s, 0);
-  assert.equal(raw.data.from, NOW_S - 3600);
-  assert.deepEqual(raw.data.points.map((p) => p.n), [1, 1]);
-  const m = await get({ action: 'range', from: String(NOW_S - 86400), to: String(NOW_S) });
-  assert.equal(m.data.downsample, '1m');
-  assert.equal(m.data.points.at(-1).ts % 60, 0);
-  assert.equal((await get({ action: 'range', from: String(NOW_S - 86400 * 7), to: String(NOW_S) })).data.downsample, '15m');
-  assert.equal((await get({ action: 'range', from: String(NOW_S - 86400 * 30), to: String(NOW_S) })).data.downsample, '1h');
-
-  await post({ token: DEV_TOKEN, readings: [], events: [ev(2, NOW_S - 30, 'ats_transfer', { detail: '=HYPERLINK("x")' }), ev(3, NOW_S - 30, 'boot')] });
-  const evs = await get({ action: 'events', limit: '2' });
-  assert.deepEqual(evs.data.events.map((e) => e.seq), [3, 2], 'newest first, seq desc on ts tie');
-  assert.equal(evs.data.has_more, true);
-  assert.equal(evs.data.events[0].severity, 'info');
-  assert.equal(typeof evs.data.events[0].received_at, 'number');
-  const filtered = await get({ action: 'events', type: 'utility_down' });
-  assert.deepEqual(filtered.data.events.map((e) => e.type), ['utility_down']);
-
-  const csv = await get({ action: 'export_csv' });
-  assert.equal(csv.data.content_type, 'text/csv');
-  assert.match(csv.data.filename, /^energy-readings-em-proto-01-\d{8}T\d{4}Z-\d{8}T\d{4}Z\.csv$/);
-  const lines = csv.data.csv.split('\r\n');
-  assert.equal(lines[0], READINGS_CSV_COLUMNS.join(','));
-  assert.equal(lines.at(-1), '', 'ends with CRLF');
-  assert.equal(csv.data.rows, lines.length - 2);
-
-  const ecsv = await get({ action: 'export_csv', kind: 'events' });
-  const elines = ecsv.data.csv.split('\r\n');
-  assert.equal(elines[0], EVENTS_CSV_COLUMNS.join(','));
-  assert.ok(ecsv.data.csv.includes(`"'=HYPERLINK(""x"")"`), 'formula sanitized and quoted');
-  assert.match(elines[1], /^\d+,\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ,\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,/);
+test('POST batch: diterima, dobel dalam batch, ditolak per item', async () => {
+  const bad = payload(NOW - 70, { mcbClosedStatus: 'x' });
+  const future = payload(NOW + 500);
+  const old = payload(NOW - 8 * 86400);
+  const r = await post([payload(NOW - 80), payload(NOW - 80), bad, future, old, payload(NOW - 75)]);
+  assert.equal(r.data.accepted, 2);
+  assert.equal(r.data.duplicates, 1);
+  assert.deepEqual(r.data.rejected.map((x) => [x.index, x.code]), [[2, 'SCHEMA_INVALID'], [3, 'TS_IN_FUTURE'], [4, 'TS_TOO_OLD']]);
+  assert.match(r.data.rejected[0].errors[0], /^\/mcbClosedStatus /);
 });
 
-test('aggregate: mean, OR, max, last source, null runtime handling', () => {
-  const a = tel(1, 120, { runtime_min_est: null, active_source: 'battery', load_level: 2, rssi: -60 });
-  const b = tel(2, 150, { runtime_min_est: 100, active_source: 'utility', load_level: 1, rssi: -63, soc_pct: 80, alarms: { utility_down: true, battery_low: false, battery_critical: false } });
-  const [p] = aggregate([a, b], 60);
-  assert.equal(p.ts, 120);
-  assert.equal(p.n, 2);
-  assert.equal(p.runtime_min_est, 100);
-  assert.equal(p.active_source, 'utility');
-  assert.equal(p.load_level, 2);
-  assert.equal(p.alarms.utility_down, true);
-  assert.equal(p.rssi, -61);
-  assert.equal(p.soc_pct, Math.round(((a.soc_pct + 80) / 2) * 10) / 10);
-  assert.equal(aggregate([a], 60)[0].runtime_min_est, null);
+test('POST error: token salah, JSON rusak, array kosong, >200, body bukan objek, terlalu besar', async () => {
+  assert.equal((await post(payload(NOW), 'salah')).error.code, 'UNAUTHORIZED');
+  assert.equal((await get('action=latest', 'salah')).error.code, 'UNAUTHORIZED');
+  const noTok = await (await fetch(`${base}/exec?action=latest`)).json();
+  assert.equal(noTok.error.code, 'UNAUTHORIZED');
+  assert.equal((await post('{rusak', DEV_TOKEN, true)).error.code, 'BAD_REQUEST');
+  assert.equal((await post([])).error.code, 'BAD_REQUEST');
+  assert.equal((await post(Array.from({ length: 201 }, (_, i) => payload(NOW - 1000 - i)))).error.code, 'BAD_REQUEST');
+  assert.equal((await post('5', DEV_TOKEN, true)).error.code, 'BAD_REQUEST');
+  const big = await post(JSON.stringify({ x: 'a'.repeat(1048576 + 10) }), DEV_TOKEN, true);
+  assert.equal(big.error.code, 'PAYLOAD_TOO_LARGE');
+  assert.equal(big.error.retryable, false);
 });
 
-test('mock failure injection and redirect are handled by the bridge sender', async () => {
-  const m2 = createMockAppsScript({ redirect: true, nowMs: () => NOW_S * 1000 });
-  const url = `http://127.0.0.1:${await m2.listen(0)}/exec`;
-  const send = createSender({ url, token: DEV_TOKEN, timeoutMs: 5000 });
-  const job = { readings: [tel(1, NOW_S - 10)], events: [] };
-  try {
-    for (const [mode, expected] of [['lock', 'retry'], ['internal', 'retry'], ['http500', 'retry'], ['html', 'retry'], ['drop', 'retry']]) {
-      m2.failNext(1, mode);
-      assert.equal((await send(job)).outcome, expected, mode);
-    }
-    assert.equal(m2.store.readings.length, 0);
-    m2.failNext(1, 'after_write');
-    assert.equal((await send(job)).outcome, 'retry');
-    assert.equal(m2.store.readings.length, 1, 'stored although response was lost');
-    const r = await send(job);
-    assert.equal(r.outcome, 'ok', 'followed the 302 redirect');
-    assert.equal(r.data.readings.duplicate, 1);
-    const bad = createSender({ url, token: 'wrong-token-0000000000000000000000000', timeoutMs: 5000 });
-    assert.equal((await bad(job)).outcome, 'unauthorized');
-  } finally {
-    await m2.close();
+test('GET latest: reading, age_s, events', async () => {
+  clock = NOW + 20;
+  const r = await get('action=latest');
+  assert.equal(r.ok, true);
+  assert.equal(r.data.reading.ts_wib, formatWib(NOW - 75));
+  assert.equal(r.data.age_s, 20);
+  assert.equal('received_at' in r.data.reading, false);
+  assert.ok(Array.isArray(r.data.events));
+  clock = NOW;
+});
+
+test('GET action tidak dikenal dan parameter salah', async () => {
+  assert.equal((await get('action=nope')).error.code, 'INVALID_ACTION');
+  assert.equal((await get('action=range&from=1')).error.code, 'INVALID_PARAM');
+  assert.equal((await get('action=range&from=100&to=50')).error.code, 'INVALID_PARAM');
+  assert.equal((await get('action=range&from=abc&to=50')).error.code, 'INVALID_PARAM');
+  assert.equal((await get(`action=range&from=${NOW - 3600}&to=${NOW}&resolution=2m`)).error.code, 'INVALID_PARAM');
+  assert.equal((await get(`action=range&from=${NOW - 100 * 86400}&to=${NOW}`)).error.code, 'RANGE_TOO_LARGE');
+});
+
+// Dataset dengan kejadian: panas, kipas, MCB trip, pulih, di jam-jam sebelum NOW.
+test('range dengan resolusi, events, export_csv pada dataset berkejadian', async () => {
+  const m2 = createMockServer({ now: () => NOW });
+  const b2 = `http://127.0.0.1:${await m2.listen(0)}`;
+  const t0 = NOW - 3 * 3600;
+  const items = [];
+  for (let s = 0; s < 3 * 3600; s += 5) {
+    const ts = t0 + s;
+    const hot = s >= 1000 && s < 2000;
+    const trip = s >= 1500 && s < 1800;
+    items.push(payload(ts, {
+      md02: { 1: { temperature: hot ? 37 : 31, humidity: 50 }, 2: { temperature: 31, humidity: 50 }, 3: { temperature: 31, humidity: 50 } },
+      control: { k1: hot ? 1 : 0, k2: 0, k3: 0 },
+      mcbClosedStatus: trip ? 0 : 1,
+    }));
   }
-});
-
-// ---------- contract 1.0.1 ----------
-test('1.0.1 doPost order: extra top-level property is BAD_REQUEST, but only after the token check', async () => {
-  const extra = { token: DEV_TOKEN, readings: [], events: [], debug: true };
-  const r = await post(extra);
-  assert.equal(r.error.code, 'BAD_REQUEST');
-  assert.match(r.error.message, /debug/);
-  assert.equal((await post({ ...extra, token: 'y'.repeat(40) })).error.code, 'UNAUTHORIZED');
-  assert.equal((await post('')).error.code, 'BAD_REQUEST');
-  const fx = fixture('invalid/post-body.extra-property.json');
-  assert.equal((await post({ ...fx, token: DEV_TOKEN })).error.code, 'BAD_REQUEST');
-});
-
-test('1.0.1 doGet order: token, action, device_id, then parameters', async () => {
-  const q = (p) => fetch(`${base}?${new URLSearchParams(p)}`).then((r) => r.json());
-  assert.equal((await q({ action: 'nope', device_id: 'BAD' })).error.code, 'UNAUTHORIZED');
-  assert.equal((await q({ token: DEV_TOKEN, action: 'nope', device_id: 'BAD' })).error.code, 'INVALID_ACTION');
-  const dev = await q({ token: DEV_TOKEN, action: 'export_csv', kind: 'bad', device_id: 'BAD' });
-  assert.equal(dev.error.code, 'INVALID_PARAM');
-  assert.match(dev.error.message, /device_id/);
-});
-
-test('1.0.1 range: bucket alignment on the UTC grid, raw keeps bounds, available_from', async () => {
-  const from = NOW_S - 86400 + 17;
-  const to = NOW_S - 1;
-  const r = (await get({ action: 'range', from: String(from), to: String(to) })).data;
-  assert.equal(r.downsample, '1m');
-  assert.equal(r.from, Math.floor(from / 60) * 60);
-  assert.equal(r.to, Math.ceil(to / 60) * 60);
-  assert.ok(r.points.every((p) => p.ts >= r.from && p.ts < r.to));
-  assert.equal(r.available_from, undefined);
-  const raw = (await get({ action: 'range', from: String(NOW_S - 100), to: String(NOW_S - 3), downsample: 'raw' })).data;
-  assert.deepEqual([raw.from, raw.to], [NOW_S - 100, NOW_S - 3]);
-  const old = (await get({ action: 'range', from: String(NOW_S - 4 * 86400), to: String(NOW_S - 4 * 86400 + 3600) })).data;
-  assert.equal(old.downsample, 'raw');
-  assert.equal(old.available_from, Math.floor((NOW_S - 3 * 86400) / 60) * 60);
-  assert.deepEqual(old.points, []);
-  const longAgo = (await get({ action: 'range', from: String(NOW_S - 200 * 86400), to: String(NOW_S) })).data;
-  assert.equal(longAgo.available_from, Math.floor((NOW_S - 120 * 86400) / 60) * 60);
-});
-
-test('1.0.1 export filename uses all, JSON returns original text, CSV re-sanitized once', async () => {
-  const empty = createMockAppsScript({ nowMs: () => NOW_S * 1000 });
-  const url = `http://127.0.0.1:${await empty.listen(0)}/exec`;
-  try {
-    const q = (p) => fetch(`${url}?${new URLSearchParams({ token: DEV_TOKEN, ...p })}`).then((r) => r.json());
-    const csv = (await q({ action: 'export_csv' })).data;
-    assert.match(csv.filename, /^energy-readings-all-\d{8}T\d{4}Z-\d{8}T\d{4}Z\.csv$/);
-    assert.match(csv.filename, /^[a-z0-9TZ.-]+$/);
-    await fetch(url, {
-      method: 'POST',
-      body: JSON.stringify({ token: DEV_TOKEN, readings: [], events: [ev(7, NOW_S - 5, 'boot', { detail: '-reset' })] }),
-    });
-    assert.equal(empty.store.events[0].event.detail, "'-reset", 'stored sanitized like a Sheet cell');
-    assert.equal((await q({ action: 'events' })).data.events[0].detail, '-reset');
-    const ecsv = (await q({ action: 'export_csv', kind: 'events' })).data;
-    assert.match(ecsv.filename, /^energy-events-all-/);
-    assert.ok(ecsv.csv.includes(",'-reset,"));
-    assert.ok(!ecsv.csv.includes("''-reset"));
-  } finally {
-    await empty.close();
+  for (let i = 0; i < items.length; i += 200) {
+    const r = await (await fetch(`${b2}/exec?token=${DEV_TOKEN}`, { method: 'POST', body: JSON.stringify(items.slice(i, i + 200)) })).json();
+    assert.equal(r.data.rejected.length, 0);
   }
+  const q = (qs) => fetch(`${b2}/exec?${qs}&token=${DEV_TOKEN}`).then((r) => r.json());
+
+  // raw untuk rentang pendek
+  const raw = await q(`action=range&from=${t0}&to=${t0 + 600}`);
+  assert.equal(raw.data.resolution, 'raw');
+  assert.equal(raw.data.rows.length, 120);
+  assert.ok(raw.data.rows.every((r, j, a) => !j || r.ts > a[j - 1].ts));
+
+  // auto 3 jam -> 1m, count 12 per menit
+  const m1 = await q(`action=range&from=${t0}&to=${NOW}`);
+  assert.equal(m1.data.resolution, '1m');
+  assert.equal(m1.data.rows.length, 180);
+  assert.equal(m1.data.rows[0].count, 12);
+  const hotRow = m1.data.rows.find((r) => r.t1_min === 37);
+  assert.equal(hotRow.t1_avg, 37);
+  const tripRow = m1.data.rows.find((r) => r.mcb_min === 0);
+  assert.ok(tripRow);
+  assert.equal(tripRow.fan1_last, 0);
+
+  // 5m dari 1m, selaras grid, rata-rata berbobot
+  const m5 = await q(`action=range&from=${t0 + 7}&to=${NOW - 7}&resolution=5m`);
+  assert.equal(m5.data.resolution, '5m');
+  assert.equal(m5.data.from % 300, 0);
+  assert.equal(m5.data.to % 300, 0);
+  assert.ok(m5.data.from <= t0 + 7 && m5.data.to >= NOW - 7);
+  assert.ok(m5.data.rows.every((r) => r.ts % 300 === 0));
+  assert.equal(m5.data.rows[0].count, 60);
+  const mixed = m5.data.rows.find((r) => r.t1_min === 31 && r.t1_max === 37);
+  assert.ok(mixed && mixed.t1_avg > 31 && mixed.t1_avg < 37);
+  const m1h = await q(`action=range&from=${t0}&to=${NOW}&resolution=1h`);
+  assert.equal(m1h.data.rows.reduce((s, r) => s + r.count, 0), 2160);
+
+  // events: urut terbaru dulu, histeresis tidak dobel
+  const ev = await q(`action=events&from=${t0}&to=${NOW}`);
+  const types = ev.data.events.map((e) => e.type);
+  for (const t of ['room_hot', 'fan_on', 'mcb_trip', 'fan_blocked', 'mcb_restored', 'fan_blocked_cleared', 'fan_off', 'room_hot_cleared']) {
+    assert.ok(types.includes(t), t);
+  }
+  assert.equal(types.filter((t) => t === 'room_hot').length, 1);
+  assert.ok(ev.data.events.every((e, j, a) => !j || e.ts <= a[j - 1].ts));
+  assert.equal((await q(`action=events&from=${t0}&to=${NOW}&limit=2`)).data.events.length, 2);
+  assert.equal((await q('action=events&limit=0')).error.code, 'INVALID_PARAM');
+  const latest = await q('action=latest');
+  assert.ok(latest.data.events.length >= 8 && latest.data.events.length <= 20);
+
+  // export_csv
+  const csvRaw = await q(`action=export_csv&from=${t0}&to=${t0 + 60}`);
+  const lines = csvRaw.data.csv.split('\n');
+  assert.equal(lines[0], 'ts,ts_wib,v,i,p,e_wh,f,pf,pzem_alarm,t1,h1,t2,h2,t3,h3,k1,k2,k3,mcb,fan1,fan2,fan3,extra,received_at');
+  assert.equal(csvRaw.data.rows, 12);
+  assert.equal(lines.length, 12 + 2);
+  assert.ok(csvRaw.data.csv.endsWith('\n') && !csvRaw.data.csv.includes('\r'));
+  assert.match(csvRaw.data.filename, /^readings_20261220_20261220\.csv$/);
+  const csv1m = await q(`action=export_csv&from=${t0}&to=${NOW}&resolution=1m`);
+  assert.ok(csv1m.data.csv.startsWith('ts,ts_wib,count,v_avg'));
+  const csvEv = await q(`action=export_csv&kind=events&from=${t0}&to=${NOW}`);
+  assert.ok(csvEv.data.csv.startsWith('ts,ts_wib,type,room,severity,detail,received_at'));
+  assert.ok(csvEv.data.rows >= 8);
+  assert.equal((await q(`action=export_csv&kind=x&from=${t0}&to=${NOW}`)).error.code, 'INVALID_PARAM');
+  await m2.close();
+});
+
+test('backfill (lebih tua dari reading terakhir) tidak menurunkan event', async () => {
+  const m = createMockServer({ now: () => NOW });
+  const b = `http://127.0.0.1:${await m.listen(0)}`;
+  const send = (body) => fetch(`${b}/exec?token=${DEV_TOKEN}`, { method: 'POST', body: JSON.stringify(body) }).then((r) => r.json());
+  await send(payload(NOW - 10));
+  const r = await send(payload(NOW - 500, { mcbClosedStatus: 0 }));
+  assert.equal(r.data.accepted, 1);
+  assert.equal(m.store.events.length, 0);
+  await m.close();
+});
+
+test('seed dari simulator mengisi riwayat berhari-hari', async () => {
+  const store = createStore();
+  const n = await seedFromSimulator(store, { days: 1, seed: 2, nowS: NOW });
+  assert.ok(n > 10000);
+  assert.ok(store.events.length > 5);
+  const m = createMockServer({ now: () => NOW, store });
+  const b = `http://127.0.0.1:${await m.listen(0)}`;
+  const r = await (await fetch(`${b}/exec?action=range&from=${NOW - 86400}&to=${NOW}&token=${DEV_TOKEN}`)).json();
+  assert.equal(r.data.resolution, '5m');
+  assert.ok(r.data.rows.length > 250);
+  await m.close();
 });

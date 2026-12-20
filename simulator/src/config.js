@@ -1,36 +1,40 @@
-// CLI configuration helpers (pure, unit tested).
-import { isValidTopicPrefix } from 'energy-monitor-contract';
+// Target broker dan penjaga topik. Simulator tidak boleh menimpa data panel nyata milik tim Mas Danu.
+import { DEFAULT_TOPIC } from 'energy-monitor-contract/core';
+
+export const REAL_TOPIC = DEFAULT_TOPIC; // datacenter/panel/smart_edge_module/telemetry
+export const DEFAULT_SIM_TOPIC = 'datacenter-sim/panel/smart_edge_module/telemetry';
 
 export const BROKERS = {
-  local: 'mqtt://localhost:1883', // aedes from bridge (npm run broker), no TLS
-  hivemq: 'mqtts://broker.hivemq.com:8883', // public HiveMQ over TLS
-  'hivemq-tcp': 'mqtt://broker.hivemq.com:1883', // public HiveMQ without TLS
+  local: 'mqtt://localhost:1883',
+  emqx: 'mqtt://broker.emqx.io:1883',
 };
 
-// Old placeholder prefixes that pass the pattern (QA S-09).
-export const EXAMPLE_PREFIXES = ['emon/ganti0dengan0hex0acak0minimal024'];
-
-/** Broker name from BROKERS or a URL. Throws on unsupported schemes. */
 export function resolveBroker(arg) {
-  const url = BROKERS[arg] ?? arg;
-  let protocol;
-  try {
-    protocol = new URL(url).protocol;
-  } catch {
-    protocol = null;
-  }
-  if (!['mqtt:', 'mqtts:', 'ws:', 'wss:'].includes(protocol)) {
-    throw new Error(`Broker "${arg}" tidak dikenal. Pakai ${Object.keys(BROKERS).join(' | ')} atau URL mqtt://, mqtts://, ws://, wss://`);
-  }
+  const v = (arg ?? 'local').trim();
+  const url = BROKERS[v] ?? v;
+  if (!/^(mqtt|mqtts|ws|wss):\/\//.test(url)) throw new Error(`URL broker tidak valid: ${v}. Pakai local, emqx, atau mqtt(s)/ws(s)://host:port`);
   return url;
 }
 
-/** Returns an error message, or null when the prefix is usable. */
-export function checkTopicPrefix(prefix) {
-  const howTo = 'Buat segmen acak: node -e "console.log(require(\'crypto\').randomBytes(16).toString(\'hex\'))"';
-  if (EXAMPLE_PREFIXES.includes(prefix)) {
-    return `TOPIC_PREFIX masih nilai contoh dari .env.example. Ganti dengan prefix sendiri (sama dengan bridge dan web). ${howTo}`;
+const normalizeTopic = (t) => t.trim().replace(/^\/+|\/+$/g, '').toLowerCase();
+
+export function isLoopbackBroker(url) {
+  const host = new URL(url).hostname.replace(/^\[|\]$/g, '');
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1';
+}
+
+/**
+ * Tolak topik asli di broker mana pun selain loopback (broker lokal untuk uji dashboard lokal tidak berbahaya),
+ * dan tolak karakter wildcard. Mengembalikan topik yang sudah dibersihkan.
+ */
+export function assertSafeTopic(brokerUrl, topic) {
+  if (typeof topic !== 'string' || !topic.trim()) throw new Error('Topik kosong');
+  if (/[+#]/.test(topic)) throw new Error('Topik publish tidak boleh memuat wildcard + atau #');
+  if (normalizeTopic(topic) === normalizeTopic(REAL_TOPIC) && !isLoopbackBroker(brokerUrl)) {
+    throw new Error(
+      `DITOLAK: topik ${REAL_TOPIC} adalah data panel nyata milik tim Mas Danu. ` +
+        `Pakai topik uji, mis. ${DEFAULT_SIM_TOPIC}.`,
+    );
   }
-  if (!isValidTopicPrefix(prefix)) return `TOPIC_PREFIX tidak ada atau tidak valid. Contoh bentuk: emon/<32 hex>. ${howTo}`;
-  return null;
+  return topic.trim();
 }

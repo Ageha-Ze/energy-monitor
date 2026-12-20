@@ -86,6 +86,7 @@ class FakeSheet {
     this.maxRows -= n;
   }
   deleteColumns(start, n) { this.maxCols -= n; }
+  insertColumnsAfter(after, n) { this.maxCols += n; }
   setFrozenRows() {}
   /** Data rows (without header) for assertions. */
   dataRows() {
@@ -94,7 +95,7 @@ class FakeSheet {
 }
 
 class FakeSpreadsheet {
-  constructor(name = 'energy-monitor') {
+  constructor(name = 'datacenter-panel') {
     this.name = name;
     this.id = 'ss-' + crypto.randomBytes(4).toString('hex');
     this.sheets = [new FakeSheet('Sheet1')];
@@ -183,6 +184,7 @@ function createFakes() {
       }),
     },
     Utilities: {
+      getUuid: () => crypto.randomUUID(),
       DigestAlgorithm: { MD5: 'md5' },
       Charset: { UTF_8: 'utf8' },
       computeDigest: (alg, s) =>

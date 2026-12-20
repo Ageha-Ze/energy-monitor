@@ -1,5 +1,5 @@
 // Pure sparkline helpers: pick a recent window from the live buffer, scale it, and build SVG paths.
-import type { Telemetry } from './contract';
+import type { Reading } from './contract';
 
 /** Default trend window shown in the measurement table. */
 export const SPARK_WINDOW_S = 300;
@@ -38,8 +38,8 @@ export interface SparkBox {
  * The buffer is ascending by ts; non-finite values are skipped.
  */
 export function sparkWindow(
-  buffer: readonly Telemetry[],
-  pick: (t: Telemetry) => number | null | undefined,
+  buffer: readonly Reading[],
+  pick: (t: Reading) => number | null | undefined,
   windowS = SPARK_WINDOW_S,
 ): SparkPoint[] {
   if (buffer.length === 0) return [];

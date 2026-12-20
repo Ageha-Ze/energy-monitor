@@ -1,10 +1,8 @@
 'use client';
-import { useState } from 'react';
-import type { EventSeverity, StoredEvent } from '@/lib/contract';
-import { formatClock, formatDateTime, formatNumber, formatSigned } from '@/lib/format';
-import { EVENT_LABEL, SEVERITY_LABEL, SOURCE_LABEL } from '@/lib/labels';
-import { eventKey } from '@/lib/live';
-import { EmptyState, Segmented, TONE_CELL } from './ui';
+import type { EventSeverity, PanelEvent } from 'energy-monitor-contract';
+import { EVENT_TYPE_LABEL, SEVERITY_LABEL, eventKey, roomLabel } from '@/lib/event-labels';
+import { formatWibFull } from '@/lib/history-format';
+import { EmptyState, TONE_CELL } from './ui';
 
 export const SEVERITY_TONE: Record<EventSeverity, 'idle' | 'warn' | 'crit'> = {
   info: 'idle',
@@ -20,77 +18,40 @@ export function SeverityCell({ severity }: { severity: EventSeverity }) {
   );
 }
 
-type Filter = 'all' | 'alert';
-
-const FILTERS = [
-  { key: 'all', label: 'Semua' },
-  { key: 'alert', label: 'Peringatan dan kritis' },
-] as const;
-
 const th = 'sticky top-0 z-10 bg-head-cell px-2 py-1.5 text-left text-[11px] font-bold uppercase tracking-wider text-white';
 
-export function EventLog({ events, max = 300 }: { events: StoredEvent[]; max?: number }) {
-  const [filter, setFilter] = useState<Filter>('all');
-  const shown = (filter === 'all' ? events : events.filter((e) => e.severity !== 'info')).slice(0, max);
-
+export function EventLog({ events }: { events: readonly PanelEvent[] }) {
+  if (events.length === 0) {
+    return <EmptyState className="border border-line bg-panel-2">Tidak ada kejadian yang cocok dengan saringan ini.</EmptyState>;
+  }
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <Segmented options={FILTERS} value={filter} onChange={setFilter} label="Saring kejadian" />
-        <span className="text-xs text-muted" aria-live="polite">
-          {shown.length} kejadian ditampilkan
-        </span>
-      </div>
-
-      {shown.length === 0 ? (
-        <EmptyState className="border border-line bg-panel-2">Belum ada kejadian pada daftar ini.</EmptyState>
-      ) : (
-        <div className="max-h-[70vh] overflow-auto border border-line">
-          <table className="w-full min-w-[760px] text-sm">
-            <caption className="sr-only">Log kejadian, terbaru di atas</caption>
-            <thead>
-              <tr>
-                <th scope="col" className={th}>
-                  Waktu (WIB)
-                </th>
-                <th scope="col" className={th}>
-                  Tingkat
-                </th>
-                <th scope="col" className={th}>
-                  Kejadian
-                </th>
-                <th scope="col" className={th}>
-                  Cuplikan saat kejadian
-                </th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-line">
-              {shown.map((e) => (
-                <tr key={eventKey(e)} className="odd:bg-panel even:bg-panel-2 align-top">
-                  <td className="px-2 py-1.5 whitespace-nowrap">
-                    <time dateTime={new Date(e.ts * 1000).toISOString()} title={formatDateTime(e.ts)} className="num font-semibold">
-                      {formatClock(e.ts)}
-                    </time>
-                    <div className="num text-[11px] text-muted">{formatDateTime(e.ts).slice(0, 10)}</div>
-                  </td>
-                  <td className="px-2 py-1.5">
-                    <SeverityCell severity={e.severity} />
-                  </td>
-                  <td className="px-2 py-1.5">
-                    <div className="font-semibold">{EVENT_LABEL[e.type]}</div>
-                    {e.detail ? <div className="text-xs text-muted">{e.detail}</div> : null}
-                  </td>
-                  <td className="num px-2 py-1.5 text-xs text-muted">
-                    Utility {formatNumber(e.snapshot.utility_v, 2)} V, baterai {formatNumber(e.snapshot.battery_v, 2)} V{' '}
-                    {formatSigned(e.snapshot.battery_i, 2)} A, beban {formatNumber(e.snapshot.load_p, 1)} W, SOC {formatNumber(e.snapshot.soc_pct, 1)} %,
-                    sumber {SOURCE_LABEL[e.snapshot.active_source]}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
+    <div className="max-h-[70vh] overflow-auto border border-line">
+      <table className="w-full min-w-[680px] text-sm">
+        <caption className="sr-only">Daftar kejadian, terbaru di atas</caption>
+        <thead>
+          <tr>
+            <th scope="col" className={th}>Waktu (WIB)</th>
+            <th scope="col" className={th}>Tingkat</th>
+            <th scope="col" className={th}>Ruang</th>
+            <th scope="col" className={th}>Kejadian</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-line">
+          {events.map((e) => (
+            <tr key={eventKey(e)} className="odd:bg-panel even:bg-panel-2 align-top">
+              <td className="num whitespace-nowrap px-2 py-1.5 font-semibold">{formatWibFull(e.ts)}</td>
+              <td className="px-2 py-1.5">
+                <SeverityCell severity={e.severity} />
+              </td>
+              <td className="whitespace-nowrap px-2 py-1.5">{roomLabel(e.room)}</td>
+              <td className="px-2 py-1.5">
+                <div className="font-semibold">{EVENT_TYPE_LABEL[e.type] ?? e.type}</div>
+                {e.detail ? <div className="text-xs text-muted">{e.detail}</div> : null}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
     </div>
   );
 }

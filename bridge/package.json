@@ -1,14 +1,13 @@
 {
-  "name": "energy-monitor-bridge",
-  "version": "1.0.0",
+  "name": "datacenter-panel-devtools",
+  "version": "2.0.0",
   "private": true,
-  "description": "Bridge MQTT ke Google Apps Script untuk energy monitor, plus mock Apps Script dan broker lokal.",
+  "description": "Alat pengembangan lokal: broker MQTT aedes dan tiruan Apps Script v2 (tanpa bridge, Node-RED Mas Danu yang mem-POST).",
   "type": "module",
-  "main": "src/index.js",
   "scripts": {
-    "start": "node --env-file-if-exists=.env src/index.js",
     "broker": "node --env-file-if-exists=.env scripts/local-broker.js",
     "mock": "node --env-file-if-exists=.env mock-appsscript.js",
+    "mock:seed": "node --env-file-if-exists=.env mock-appsscript.js --seed-days 3",
     "test": "node --test --test-concurrency=4"
   },
   "dependencies": {
@@ -18,7 +17,5 @@
     "mqtt": "^5.16.1",
     "ws": "^8.23.0"
   },
-  "engines": {
-    "node": ">=22"
-  }
+  "engines": { "node": ">=22" }
 }

@@ -1,14 +1,17 @@
 // Browser tab title: the worst active alarm first, otherwise the page title.
-import type { ActiveAlarm } from './live';
+import type { ActiveAlarm } from './alarms';
 
-export const APP_TITLE = 'Monitor Daya DC 12 V';
-/** Shorter suffix while an alarm is shown so the alarm name stays readable in a narrow tab. */
-export const ALARM_TITLE_SUFFIX = 'Monitor Daya DC';
+export const APP_TITLE = 'Panel Datacenter';
+export const ALARM_TITLE_SUFFIX = 'Panel Datacenter';
 
 const RANK: Record<ActiveAlarm['key'], number> = {
-  battery_critical: 3,
-  battery_low: 2,
-  utility_down: 1,
+  offline: 7,
+  mcb_trip: 6,
+  fan_blocked: 5,
+  room_hot: 4,
+  pzem_alarm: 3,
+  frozen: 2,
+  broker_down: 1,
 };
 
 /** Critical before warning; within the same severity the fixed rank above decides. */
@@ -29,6 +32,6 @@ export function worstAlarm(alarms: readonly ActiveAlarm[]): ActiveAlarm | null {
 /** Same format as the metadata template in app/layout.tsx when there is no alarm. */
 export function documentTitle(pageLabel: string, alarms: readonly ActiveAlarm[]): string {
   const worst = worstAlarm(alarms);
-  if (worst !== null) return `${worst.title} · ${ALARM_TITLE_SUFFIX}`;
+  if (worst !== null) return `${worst.title} | ${ALARM_TITLE_SUFFIX}`;
   return `${pageLabel} | ${APP_TITLE}`;
 }

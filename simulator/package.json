@@ -1,12 +1,10 @@
 {
-  "name": "energy-monitor-simulator",
-  "version": "1.0.0",
+  "name": "datacenter-panel-simulator",
+  "version": "2.0.0",
   "private": true,
-  "description": "Simulator ESP32 energy monitor: publish telemetry, event, dan status MQTT sesuai kontrak v1.",
+  "description": "Simulator gateway panel datacenter: publish payload kontrak v2 ke broker uji dan/atau POST ke Apps Script atau mock.",
   "type": "module",
-  "bin": {
-    "energy-sim": "src/cli.js"
-  },
+  "bin": { "datacenter-sim": "src/cli.js" },
   "scripts": {
     "start": "node --env-file-if-exists=.env src/cli.js",
     "demo": "node --env-file-if-exists=.env src/cli.js --scenario demo",
@@ -17,7 +15,5 @@
     "energy-monitor-contract": "file:../schema",
     "mqtt": "^5.16.1"
   },
-  "engines": {
-    "node": ">=22"
-  }
+  "engines": { "node": ">=22" }
 }

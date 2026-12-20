@@ -26,9 +26,6 @@
   --brand-tile: #ffffff;
   --brand-bolt: #1572ae;
 
-  --wire-flow: #1479c9;
-  --wire-live: #7fb0d8;
-  --wire-dead: #a9b2bc;
   --accent: #1479c9;
 
   --util: #0270b8;
@@ -43,8 +40,7 @@
   --cell-warn: #b45309;
   --cell-crit: #c81e1e;
   --cell-idle: #687583;
-  --glow: color-mix(in srgb, var(--wire-flow) 45%, transparent);
-  --flash: color-mix(in srgb, var(--accent) 22%, transparent);
+    --flash: color-mix(in srgb, var(--accent) 22%, transparent);
   --skel: #d5dbe2;
   color-scheme: light;
 }
@@ -68,9 +64,6 @@
   --brand-tile: #1572ae;
   --brand-bolt: #ffffff;
 
-  --wire-flow: #38bdf8;
-  --wire-live: #1d5a80;
-  --wire-dead: #334150;
   --accent: #38bdf8;
 
   --util: #38bdf8;
@@ -85,8 +78,7 @@
   --cell-warn: #a15c07;
   --cell-crit: #b91c1c;
   --cell-idle: #3d4a58;
-  --glow: color-mix(in srgb, var(--wire-flow) 55%, transparent);
-  --flash: color-mix(in srgb, var(--accent) 26%, transparent);
+    --flash: color-mix(in srgb, var(--accent) 26%, transparent);
   --skel: #24323f;
   color-scheme: dark;
 }
@@ -132,33 +124,6 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
-/* Single-line diagram wires. Dashes travel along the path direction of current. */
-.wire-flow {
-  stroke-dasharray: 10 7;
-  animation: wire-move 0.9s linear infinite;
-}
-
-.wire-flow.wire-rev {
-  animation-direction: reverse;
-}
-
-.wire-flow.wire-paused {
-  animation-play-state: paused;
-}
-
-@keyframes wire-move {
-  to {
-    stroke-dashoffset: -17;
-  }
-}
-
-.switch-blade {
-  /* Pivot on the left contact; fill-box keeps the origin independent of the SVG viewBox offset. */
-  transform-box: fill-box;
-  transform-origin: 0 50%;
-  transition: transform 450ms cubic-bezier(0.5, 0, 0.2, 1), stroke 300ms ease;
-}
-
 .led-pulse {
   animation: led-pulse 1.6s ease-in-out infinite;
 }
@@ -170,36 +135,9 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .wire-flow,
   .led-pulse {
     animation: none;
   }
-  .switch-blade {
-    transition: none;
-  }
-}
-
-/* Equipment pictures in the single-line diagram: greyed out when not energized. */
-.equip {
-  transition: opacity 0.3s ease, filter 0.3s ease;
-}
-.equip-off {
-  opacity: 0.45;
-  filter: grayscale(1);
-}
-.dark .equip-off {
-  opacity: 0.6;
-  filter: grayscale(1) brightness(1.35);
-}
-@media (prefers-reduced-motion: reduce) {
-  .equip {
-    transition: none;
-  }
-}
-
-/* Source currently feeding the load: soft static glow, no looping animation. */
-.equip-active {
-  filter: drop-shadow(0 0 5px var(--glow)) drop-shadow(0 0 1px var(--glow));
 }
 
 /* Alarm strip: three short pulses when an alarm first appears, then still. */
@@ -272,6 +210,35 @@ body {
 .brand-tile {
   fill: var(--brand-tile);
 }
-.brand-bolt {
-  fill: var(--brand-bolt);
+.brand-stroke {
+  stroke: var(--brand-bolt);
+}
+
+/* Fan rotor: spins while the fan is effectively on. Static (state shown in text) with reduced motion. */
+.fan-spin {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: fan-spin 0.7s linear infinite;
+}
+@keyframes fan-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fan-spin {
+    animation: none;
+  }
+}
+
+/* Room compartment tint when hot or blocked. */
+.room-hot {
+  background-image: linear-gradient(color-mix(in srgb, var(--warn) 12%, transparent), color-mix(in srgb, var(--warn) 12%, transparent));
+}
+.room-crit {
+  background-image: linear-gradient(color-mix(in srgb, var(--crit) 12%, transparent), color-mix(in srgb, var(--crit) 12%, transparent));
+}
+/* Frozen data: diagonal hatch over values so they are not trusted. */
+.frozen-mark {
+  background-image: repeating-linear-gradient(135deg, transparent 0 9px, color-mix(in srgb, var(--warn) 14%, transparent) 9px 11px);
 }

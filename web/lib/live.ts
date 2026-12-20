@@ -1,341 +1,269 @@
-// Pure live-state logic: ordered telemetry buffer, event merge, status handling, online classification.
-import { EVENT_SEVERITY, type DeviceEvent, type EventSeverity, type Status, type StoredEvent, type Telemetry } from './contract';
+// Pure live-state logic: normalize + dedup + order buffer, live events, link status, frozen detection, stats.
+import {
+  FROZEN_MIN_SPAN_S,
+  STALE_AFTER_S,
+  deriveEvents,
+  isFrozen,
+  normalizeGatewayRaw,
+  type EventState,
+  type Reading,
+  type StoredEvent,
+} from './contract';
 
-/** Data older than this (by arrival of the newest sample) counts as stale: 5 telemetry intervals. */
-export const STALE_AFTER_S = 10;
-/** How much telemetry history (by ts) the browser keeps. */
-export const LIVE_BUFFER_SPAN_S = 3600;
-export const LIVE_BUFFER_MAX = 2000;
+export { STALE_AFTER_S };
+/** How much live history (by ts, seconds) the browser keeps for sparklines. */
+export const LIVE_BUFFER_SPAN_S = 1800;
+export const LIVE_BUFFER_MAX = 600;
 export const EVENT_BUFFER_MAX = 300;
-/** Battery current below this magnitude is treated as idle (sensor noise). */
-export const BATTERY_IDLE_A = 0.02;
-/** Samples with ts further ahead of the browser clock than this are dropped (same limit as Apps Script TS_IN_FUTURE). */
-export const FUTURE_TS_TOLERANCE_S = 60;
-/** Distinct device_ids remembered for the multi-device warning. */
-export const SEEN_DEVICES_MAX = 10;
+export const RAW_PREVIEW_MAX = 4096;
 
 export type BrokerState = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'offline' | 'error';
 
+export interface InvalidInfo {
+  code: string;
+  message: string;
+  atMs: number;
+}
+
 export interface LiveStats {
+  /** Every message from the broker, valid or not (silent backfill excluded). */
   received: number;
-  rejected: number;
+  /** Valid and new. */
+  accepted: number;
   duplicate: number;
+  /** Accepted but older than the newest reading. */
   outOfOrder: number;
-  ignored: number;
-  /** Dropped because ts is more than FUTURE_TS_TOLERANCE_S ahead of the browser clock. */
-  future: number;
+  invalid: number;
+  invalidByCode: Record<string, number>;
+  lastInvalid: InvalidInfo | null;
+  intervalCount: number;
+  intervalSumMs: number;
+  intervalMaxMs: number;
 }
 
 export interface LiveState {
-  /** Device the dashboard follows (configured, or first one seen). */
-  deviceId: string | null;
-  /** True when deviceId came from NEXT_PUBLIC_DEVICE_ID. */
-  deviceConfigured: boolean;
-  /** Distinct device_ids seen on the prefix (bounded), in order of first appearance. */
-  seenDevices: string[];
-  /** Sorted ascending by ts, deduplicated by boot_id and seq. */
-  telemetry: Telemetry[];
-  /** Sample with the greatest ts; late or replayed samples never replace it. */
-  latest: Telemetry | null;
-  /** Browser clock (ms) when `latest` last advanced. Robust to device clock skew. */
+  broker: BrokerState;
+  /** Ascending by ts, deduplicated by ts_wib. */
+  readings: Reading[];
+  /** Reading with the greatest ts; late readings never replace it. */
+  latest: Reading | null;
+  /** Browser clock (ms) when `latest` last advanced. Robust to gateway clock skew. */
   latestAdvancedAtMs: number | null;
+  /** Browser clock of the previous new reading, for interval stats. */
+  lastArrivalMs: number | null;
   /** Live events, newest first. */
   events: StoredEvent[];
-  status: Status | null;
-  statusReceivedAtMs: number | null;
-  broker: BrokerState;
+  eventState: EventState | null;
+  lastRaw: { text: string; truncated: boolean; atMs: number } | null;
   stats: LiveStats;
 }
 
-export function initialLiveState(deviceId: string | null = null): LiveState {
+export function initialStats(): LiveStats {
   return {
-    deviceId,
-    deviceConfigured: deviceId !== null,
-    seenDevices: [],
-    telemetry: [],
+    received: 0,
+    accepted: 0,
+    duplicate: 0,
+    outOfOrder: 0,
+    invalid: 0,
+    invalidByCode: {},
+    lastInvalid: null,
+    intervalCount: 0,
+    intervalSumMs: 0,
+    intervalMaxMs: 0,
+  };
+}
+
+export function initialLiveState(): LiveState {
+  return {
+    broker: 'idle',
+    readings: [],
     latest: null,
     latestAdvancedAtMs: null,
+    lastArrivalMs: null,
     events: [],
-    status: null,
-    statusReceivedAtMs: null,
-    broker: 'idle',
-    stats: { received: 0, rejected: 0, duplicate: 0, outOfOrder: 0, ignored: 0, future: 0 },
+    eventState: null,
+    lastRaw: null,
+    stats: initialStats(),
   };
 }
 
 export type LiveAction =
-  | { type: 'telemetry'; msg: Telemetry; nowMs: number }
-  | { type: 'event'; msg: DeviceEvent; nowMs: number }
-  | { type: 'status'; msg: Status; nowMs: number }
-  | { type: 'rejected' }
+  | { type: 'message'; raw: string; nowMs: number; /** Backfill: no counters, no interval stats. */ silent?: boolean }
   | { type: 'broker'; state: BrokerState }
-  | { type: 'reset'; deviceId: string | null };
+  | { type: 'reset' };
 
-function sameSample(a: Telemetry, b: Telemetry): boolean {
-  return a.boot_id === b.boot_id && a.seq === b.seq;
+/** Key shared by live and stored events. */
+export function eventKey(e: { ts_wib: string; type: string; room: number | null }): string {
+  return `${e.ts_wib}|${e.type}|${e.room ?? ''}`;
 }
 
-/** Compare by ts, then seq within the same boot. */
-function compareTelemetry(a: Telemetry, b: Telemetry): number {
-  if (a.ts !== b.ts) return a.ts - b.ts;
-  return a.boot_id === b.boot_id ? a.seq - b.seq : 0;
+/** Merges event lists, dedups by eventKey, newest first (stable for equal ts). */
+export function mergeEvents(...lists: ReadonlyArray<readonly StoredEvent[]>): StoredEvent[] {
+  const map = new Map<string, StoredEvent>();
+  for (const list of lists) for (const e of list) if (!map.has(eventKey(e))) map.set(eventKey(e), e);
+  return [...map.values()].sort((a, b) => b.ts - a.ts);
 }
 
 /**
- * Inserts a sample into an ascending buffer. Handles duplicates (QoS redelivery, replay)
- * and out-of-order arrival (firmware buffer flush after WiFi loss).
+ * Inserts a reading into an ascending buffer, deduplicating by ts_wib.
+ * Handles out-of-order arrival and trims by time span and size.
  */
-export function insertTelemetry(
-  buffer: readonly Telemetry[],
-  msg: Telemetry,
+export function insertReading(
+  buffer: readonly Reading[],
+  r: Reading,
   { spanS = LIVE_BUFFER_SPAN_S, max = LIVE_BUFFER_MAX } = {},
-): { buffer: Telemetry[]; duplicate: boolean; outOfOrder: boolean } {
-  // Scan from the end: the common case is append.
+): { buffer: Reading[]; duplicate: boolean; outOfOrder: boolean } {
   let idx = buffer.length;
-  while (idx > 0 && compareTelemetry(buffer[idx - 1], msg) > 0) idx--;
-  for (let k = idx - 1; k >= 0 && buffer[k].ts === msg.ts; k--) {
-    if (sameSample(buffer[k], msg)) return { buffer: buffer as Telemetry[], duplicate: true, outOfOrder: false };
-  }
-  for (let k = idx; k < buffer.length && buffer[k].ts === msg.ts; k++) {
-    if (sameSample(buffer[k], msg)) return { buffer: buffer as Telemetry[], duplicate: true, outOfOrder: false };
+  while (idx > 0 && buffer[idx - 1].ts > r.ts) idx--;
+  for (let k = idx - 1; k >= 0 && buffer[k].ts === r.ts; k--) {
+    if (buffer[k].ts_wib === r.ts_wib) return { buffer: buffer as Reading[], duplicate: true, outOfOrder: false };
   }
   const outOfOrder = idx < buffer.length;
   const next = buffer.slice(0, idx);
-  next.push(msg);
+  next.push(r);
   for (let k = idx; k < buffer.length; k++) next.push(buffer[k]);
 
-  const newestTs = next[next.length - 1].ts;
+  const newest = next[next.length - 1].ts;
   let start = 0;
-  while (start < next.length && next[start].ts < newestTs - spanS) start++;
+  while (start < next.length && next[start].ts < newest - spanS) start++;
   start = Math.max(start, next.length - max);
   return { buffer: start > 0 ? next.slice(start) : next, duplicate: false, outOfOrder };
-}
-
-export function eventKey(e: Pick<DeviceEvent, 'device_id' | 'boot_id' | 'seq'>): string {
-  return `${e.device_id}|${e.boot_id}|${e.seq}`;
-}
-
-export function toStoredEvent(e: DeviceEvent, receivedAtS: number): StoredEvent {
-  return { ...e, severity: EVENT_SEVERITY[e.type], received_at: receivedAtS };
-}
-
-/** Merges event lists, dedups by device|boot|seq, sorts newest first (ts desc, seq desc). */
-export function mergeEvents(
-  ...lists: ReadonlyArray<readonly StoredEvent[]>
-): StoredEvent[] {
-  const map = new Map<string, StoredEvent>();
-  for (const list of lists) {
-    for (const e of list) {
-      const key = eventKey(e);
-      if (!map.has(key)) map.set(key, e);
-    }
-  }
-  return [...map.values()].sort((a, b) => (b.ts !== a.ts ? b.ts - a.ts : b.seq - a.seq));
-}
-
-/** True when a sample claims a time too far ahead of the browser clock (spoofed or broken clock). */
-export function isFutureTs(ts: number | undefined, nowMs: number, toleranceS = FUTURE_TS_TOLERANCE_S): boolean {
-  return ts !== undefined && ts > nowMs / 1000 + toleranceS;
-}
-
-/** Records a device_id; returns the same array when nothing changed. */
-export function noteDevice(seen: readonly string[], deviceId: string, max = SEEN_DEVICES_MAX): string[] {
-  if (seen.includes(deviceId) || seen.length >= max) return seen as string[];
-  return [...seen, deviceId];
-}
-
-/**
- * Other devices seen on the prefix while following the first one automatically.
- * Empty when NEXT_PUBLIC_DEVICE_ID is set (others are then ignored on purpose).
- */
-export function otherDevices(state: Pick<LiveState, 'deviceId' | 'deviceConfigured' | 'seenDevices'>): string[] {
-  if (state.deviceConfigured) return [];
-  return state.seenDevices.filter((d) => d !== state.deviceId);
-}
-
-function acceptDevice(state: LiveState, deviceId: string): { ok: boolean; deviceId: string } {
-  if (state.deviceId === null) return { ok: true, deviceId };
-  return { ok: state.deviceId === deviceId, deviceId: state.deviceId };
 }
 
 export function liveReducer(state: LiveState, action: LiveAction): LiveState {
   switch (action.type) {
     case 'reset':
-      return { ...initialLiveState(action.deviceId), broker: state.broker };
+      return { ...initialLiveState(), broker: state.broker };
     case 'broker':
-      return state.broker === action.state ? state : { ...state, broker: action.state };
-    case 'rejected':
-      return { ...state, stats: { ...state.stats, rejected: state.stats.rejected + 1 } };
-    case 'telemetry':
-    case 'event':
-    case 'status': {
-      // Checked before the device lock so a spoofed future sample cannot pick the followed device.
-      const ts = 'ts' in action.msg ? action.msg.ts : undefined;
-      if (isFutureTs(ts, action.nowMs)) {
-        return { ...state, stats: { ...state.stats, future: state.stats.future + 1 } };
-      }
-      const seenDevices = noteDevice(state.seenDevices, action.msg.device_id);
-      const next = seenDevices === state.seenDevices ? state : { ...state, seenDevices };
-      return reduceSample(next, action);
-    }
+      if (state.broker === action.state) return state;
+      // A broker outage is not a gateway gap: do not count it in interval stats.
+      return { ...state, broker: action.state, lastArrivalMs: action.state === 'connected' ? state.lastArrivalMs : null };
+    case 'message':
+      return reduceMessage(state, action);
   }
 }
 
-function reduceSample(
-  state: LiveState,
-  action: Extract<LiveAction, { type: 'telemetry' | 'event' | 'status' }>,
-): LiveState {
-  switch (action.type) {
-    case 'telemetry': {
-      const dev = acceptDevice(state, action.msg.device_id);
-      if (!dev.ok) return { ...state, stats: { ...state.stats, ignored: state.stats.ignored + 1 } };
-      const res = insertTelemetry(state.telemetry, action.msg);
-      const stats = {
-        ...state.stats,
-        received: state.stats.received + 1,
-        duplicate: state.stats.duplicate + (res.duplicate ? 1 : 0),
-        outOfOrder: state.stats.outOfOrder + (res.outOfOrder ? 1 : 0),
-      };
-      if (res.duplicate) return { ...state, deviceId: dev.deviceId, stats };
-      const advances = state.latest === null || compareTelemetry(action.msg, state.latest) > 0;
-      return {
-        ...state,
-        deviceId: dev.deviceId,
-        telemetry: res.buffer,
-        latest: advances ? action.msg : state.latest,
-        latestAdvancedAtMs: advances ? action.nowMs : state.latestAdvancedAtMs,
-        stats,
-      };
-    }
-    case 'event': {
-      const dev = acceptDevice(state, action.msg.device_id);
-      if (!dev.ok) return { ...state, stats: { ...state.stats, ignored: state.stats.ignored + 1 } };
-      const stored = toStoredEvent(action.msg, Math.floor(action.nowMs / 1000));
-      const events = mergeEvents(state.events, [stored]).slice(0, EVENT_BUFFER_MAX);
-      return { ...state, deviceId: dev.deviceId, events };
-    }
-    case 'status': {
-      const dev = acceptDevice(state, action.msg.device_id);
-      if (!dev.ok) return { ...state, stats: { ...state.stats, ignored: state.stats.ignored + 1 } };
-      const cur = state.status;
-      // A late LWT from an older session must not override the online status of a newer boot.
-      if (
-        action.msg.state === 'offline' &&
-        cur !== null &&
-        cur.state === 'online' &&
-        cur.boot_id !== action.msg.boot_id
-      ) {
-        return { ...state, deviceId: dev.deviceId, stats: { ...state.stats, ignored: state.stats.ignored + 1 } };
-      }
-      return { ...state, deviceId: dev.deviceId, status: action.msg, statusReceivedAtMs: action.nowMs };
+function reduceMessage(state: LiveState, action: Extract<LiveAction, { type: 'message' }>): LiveState {
+  const { raw, nowMs, silent = false } = action;
+  let stats: LiveStats = silent ? state.stats : { ...state.stats, received: state.stats.received + 1 };
+  const lastRaw = silent
+    ? state.lastRaw
+    : { text: raw.slice(0, RAW_PREVIEW_MAX), truncated: raw.length > RAW_PREVIEW_MAX, atMs: nowMs };
+
+  const res = normalizeGatewayRaw(raw, { nowS: nowMs / 1000 });
+  if (!res.ok) {
+    const first = res.errors[0];
+    stats = {
+      ...stats,
+      invalid: stats.invalid + 1,
+      invalidByCode: { ...stats.invalidByCode, [res.code]: (stats.invalidByCode[res.code] ?? 0) + 1 },
+      lastInvalid: { code: res.code, message: first ? `${first.path} ${first.message}`.trim() : res.code, atMs: nowMs },
+    };
+    return { ...state, stats, lastRaw };
+  }
+
+  const reading = res.reading;
+  const ins = insertReading(state.readings, reading);
+  if (ins.duplicate) {
+    return { ...state, stats: { ...stats, duplicate: stats.duplicate + 1 }, lastRaw };
+  }
+
+  const advances = state.latest === null || reading.ts > state.latest.ts;
+  let events = state.events;
+  let eventState = state.eventState;
+  if (advances) {
+    const d = deriveEvents(state.latest, reading, state.eventState);
+    eventState = d.state;
+    if (d.events.length > 0) {
+      const stored: StoredEvent[] = d.events.map((e) => ({ ...e, received_at: Math.floor(nowMs / 1000) }));
+      events = [...stored, ...state.events].slice(0, EVENT_BUFFER_MAX);
     }
   }
+
+  stats = { ...stats, accepted: stats.accepted + 1, outOfOrder: stats.outOfOrder + (advances ? 0 : 1) };
+  let lastArrivalMs = state.lastArrivalMs;
+  if (!silent) {
+    if (lastArrivalMs !== null) {
+      const gap = Math.max(0, nowMs - lastArrivalMs);
+      stats = {
+        ...stats,
+        intervalCount: stats.intervalCount + 1,
+        intervalSumMs: stats.intervalSumMs + gap,
+        intervalMaxMs: Math.max(stats.intervalMaxMs, gap),
+      };
+    }
+    lastArrivalMs = nowMs;
+  }
+
+  return {
+    ...state,
+    readings: ins.buffer,
+    latest: advances ? reading : state.latest,
+    latestAdvancedAtMs: advances ? nowMs : state.latestAdvancedAtMs,
+    lastArrivalMs,
+    events,
+    eventState,
+    lastRaw,
+    stats,
+  };
 }
 
-export type LinkState = 'online' | 'stale' | 'offline' | 'waiting' | 'broker-down';
+/** Average and maximum seconds between new readings (null before two readings). */
+export function intervalStats(stats: LiveStats): { avgS: number | null; maxS: number | null } {
+  if (stats.intervalCount === 0) return { avgS: null, maxS: null };
+  return { avgS: stats.intervalSumMs / stats.intervalCount / 1000, maxS: stats.intervalMaxMs / 1000 };
+}
+
+/**
+ * Frozen gateway: all measurements identical over the latest FROZEN_MIN_SPAN_S seconds.
+ * The window is the readings inside that span plus the last one just before it, so gaps do not hide a freeze.
+ */
+export function detectFrozen(readings: readonly Reading[], minSpanS = FROZEN_MIN_SPAN_S): boolean {
+  if (readings.length < 2) return false;
+  const newest = readings[readings.length - 1].ts;
+  const cut = newest - minSpanS;
+  let start = readings.length - 1;
+  while (start > 0 && readings[start].ts > cut) start--;
+  return isFrozen(readings.slice(start), minSpanS);
+}
+
+export type LinkState = 'online' | 'frozen' | 'offline' | 'waiting' | 'broker-down';
 
 export interface LinkInfo {
   state: LinkState;
   label: string;
   detail: string;
-  /** Seconds since the newest sample arrived; null when none. */
+  /** Seconds since the newest reading arrived; null when none. */
   ageS: number | null;
 }
 
 export interface ClassifyInput {
   broker: BrokerState;
-  status: Status | null;
-  statusReceivedAtMs: number | null;
-  latest: Telemetry | null;
   latestAdvancedAtMs: number | null;
   nowMs: number;
+  frozen?: boolean;
   staleAfterS?: number;
 }
 
-/** Combines broker link, retained status/LWT, and data age into one indicator. */
+/** Combines broker link, data age, and frozen detection into one indicator. */
 export function classifyLink(input: ClassifyInput): LinkInfo {
   const staleAfter = input.staleAfterS ?? STALE_AFTER_S;
-  const ageS =
-    input.latestAdvancedAtMs === null ? null : Math.max(0, (input.nowMs - input.latestAdvancedAtMs) / 1000);
-  const fresh = ageS !== null && ageS <= staleAfter;
+  const ageS = input.latestAdvancedAtMs === null ? null : Math.max(0, (input.nowMs - input.latestAdvancedAtMs) / 1000);
 
   if (input.broker !== 'connected') {
-    const detail =
-      input.broker === 'connecting' || input.broker === 'idle'
-        ? 'Menghubungkan ke broker MQTT'
-        : 'Koneksi ke broker terputus, mencoba lagi';
-    return { state: 'broker-down', label: 'Broker terputus', detail, ageS };
-  }
-
-  const st = input.status;
-  if (st !== null && st.state === 'offline') {
-    // Fresh data that arrived after the LWT, or from a newer boot, means the device is back.
-    const newerData =
-      fresh &&
-      input.latest !== null &&
-      (input.latest.boot_id !== st.boot_id ||
-        (input.statusReceivedAtMs !== null &&
-          input.latestAdvancedAtMs !== null &&
-          input.latestAdvancedAtMs > input.statusReceivedAtMs));
-    if (!newerData) {
-      return { state: 'offline', label: 'Perangkat offline', detail: 'Status LWT offline diterima dari broker', ageS };
+    if (input.broker === 'idle' || input.broker === 'connecting') {
+      return { state: 'broker-down', label: 'Menghubungkan', detail: 'Menghubungkan ke broker MQTT', ageS };
     }
+    return { state: 'broker-down', label: 'Broker terputus', detail: 'Koneksi ke broker terputus, mencoba lagi', ageS };
   }
-
-  if (fresh) return { state: 'online', label: 'Online', detail: 'Data live diterima', ageS };
-  if (input.latest !== null) {
-    return { state: 'stale', label: 'Data basi', detail: `Tidak ada data baru lebih dari ${staleAfter} detik`, ageS };
+  if (ageS === null) {
+    return { state: 'waiting', label: 'Menunggu data', detail: 'Terhubung ke broker, belum ada pesan dari gateway', ageS };
   }
-  return {
-    state: 'waiting',
-    label: 'Menunggu data',
-    detail: st?.state === 'online' ? 'Perangkat online, menunggu telemetry' : 'Belum ada pesan dari perangkat',
-    ageS,
-  };
-}
-
-export type BatteryFlow = 'charging' | 'discharging' | 'idle';
-
-export function batteryFlow(currentA: number, idleA = BATTERY_IDLE_A): BatteryFlow {
-  if (currentA > idleA) return 'charging';
-  if (currentA < -idleA) return 'discharging';
-  return 'idle';
-}
-
-export interface ActiveAlarm {
-  key: 'utility_down' | 'battery_low' | 'battery_critical';
-  severity: EventSeverity;
-  title: string;
-  message: string;
-}
-
-/** Alarm banners from the level flags in the newest telemetry, most severe first. */
-export function activeAlarms(t: Telemetry | null): ActiveAlarm[] {
-  if (t === null) return [];
-  const out: ActiveAlarm[] = [];
-  if (t.alarms.battery_critical) {
-    out.push({
-      key: 'battery_critical',
-      severity: 'critical',
-      title: 'Baterai kritis',
-      message: 'Tegangan baterai di bawah 11,0 V saat mengosongkan. Kurangi beban atau pulihkan PLN.',
-    });
+  if (ageS > staleAfter) {
+    return { state: 'offline', label: 'Gateway offline', detail: `Tidak ada pesan baru lebih dari ${staleAfter} detik`, ageS };
   }
-  if (t.alarms.battery_low) {
-    out.push({
-      key: 'battery_low',
-      severity: 'warning',
-      title: 'Baterai lemah',
-      message: 'SOC di bawah atau sama dengan 60 % atau tegangan di bawah 11,5 V saat mengosongkan.',
-    });
+  if (input.frozen) {
+    return { state: 'frozen', label: 'Data beku', detail: 'Pesan masih datang tetapi nilainya tidak berubah, gateway kemungkinan macet', ageS };
   }
-  if (t.alarms.utility_down) {
-    out.push({
-      key: 'utility_down',
-      severity: 'warning',
-      title: 'PLN padam',
-      message: 'Sumber utility tidak tersedia. Beban disuplai baterai.',
-    });
-  }
-  return out;
+  return { state: 'online', label: 'Online', detail: 'Data live diterima', ageS };
 }

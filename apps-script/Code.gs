@@ -1,719 +1,568 @@
-/**
- * Code.gs: Apps Script entry points for the energy monitor (contract v1, docs/data-contract.md).
- *
- * Pure logic lives in Lib.gs (same global scope in Apps Script). This file only talks to
- * SpreadsheetApp, CacheService, PropertiesService, LockService, ContentService and ScriptApp.
- *
- * Script Properties:
- *   API_TOKENS          required, comma separated tokens (see README, rotation)
- *   SPREADSHEET_ID      optional, only for a standalone script (not bound to the Sheet)
- *   RAW_RETENTION_DAYS  optional, default 3
- *   AGG_RETENTION_DAYS  optional, default 120 (older readings_1m rows move to monthly archives)
- *   AGG_WATERMARK       managed by the script: minutes with bucket_ts < value are in readings_1m
- *   ARCHIVE_1M_YYYY_MM  managed by the script: archive spreadsheet id per month
- *   dd|...              managed by the script: dedup state per (kind, device_id, boot_id)
- */
+// Code.gs: I/O Google untuk kontrak v2 panel datacenter (docs/data-contract.md). Logika murni ada di Lib.gs.
 
-var LOCK_WAIT_MS = 10000;
+var LOCK_WAIT_MS = 20000;
 var MAINT_LOCK_WAIT_MS = 30000;
-var TOKEN_CACHE_S = 60;
-var WATERMARK_CACHE_S = 300;
-var CACHE_CHUNK_CHARS = 90000;
-var CACHE_MAX_CHUNKS = 20;
+var DEDUP_WINDOW = 2000; // sekitar 2,8 jam pada interval 5 detik
+var DEDUP_CACHE_KEY = 'dd_keys';
+var DEDUP_CACHE_S = 21600; // maksimum CacheService
+var LATEST_CACHE_KEY = 'latest';
+var LATEST_CACHE_S = 5;
+var AGG_SETTLE_S = 90;
+var AGG_MAX_MINUTES = 360;
 var ROW_GROW_CHUNK = 2000;
-var LATEST_FIRST_CHUNK = 300;
-var AGG_MAX_MINUTES_PER_WINDOW = 360;
-var MAINT_TIME_BUDGET_MS = 60 * 1000;
-var CELL_WARN_THRESHOLD = 9000000;
-var DEFAULT_RAW_RETENTION_DAYS = 3;
-var DEFAULT_AGG_RETENTION_DAYS = 120;
+var DELETE_CHUNK = 20000;
+var MAINT_TIME_BUDGET_MS = 4.5 * 60 * 1000;
+var CELL_WARN_THRESHOLD = 8500000;
+var CELL_LIMIT = 10000000;
+var RETENTION_DEFAULT_DAYS = { RETENTION_RAW_DAYS: 7, RETENTION_1M_DAYS: 45, RETENTION_EVENTS_DAYS: 180 };
 
-var CACHE_TTL = { latest: 5, events: 10, rangeFine: 30, rangeCoarse: 300 };
+var READINGS_TEXT_COLS = [2, 23];
+var READINGS_1M_TEXT_COLS = [2];
+var EVENTS_TEXT_COLS = [2, 3, 5, 6];
 
-// ---------------------------------------------------------------------------
-// Entry points
-// ---------------------------------------------------------------------------
+// ---------- Entry point ----------
+
+function nowS_() { return Math.floor(Date.now() / 1000); }
+
+function jsonOutput_(payload) {
+  return ContentService.createTextOutput(JSON.stringify(payload)).setMimeType(ContentService.MimeType.JSON);
+}
+
+function apiFail_(code, message) {
+  var e = new Error(message);
+  e.apiCode = code;
+  return e;
+}
+
+function fail_(err, nowS) {
+  if (err && err.apiCode) return jsonOutput_(errorEnvelope(err.apiCode, err.message, nowS));
+  console.error(err && err.stack ? err.stack : String(err));
+  return jsonOutput_(errorEnvelope('INTERNAL', 'kesalahan internal', nowS));
+}
+
+function authorized_(e) {
+  var token = e && e.parameter ? e.parameter.token : undefined;
+  var list = PropertiesService.getScriptProperties().getProperty('API_TOKENS');
+  return tokenMatches(token, list);
+}
+
+function acquireLock_(waitMs) {
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(waitMs)) throw apiFail_('LOCK_TIMEOUT', 'server sibuk, coba lagi');
+  return lock;
+}
 
 function doPost(e) {
-  return jsonOutput_(handlePost_(e));
+  var nowS = nowS_();
+  try {
+    if (!authorized_(e)) return jsonOutput_(errorEnvelope('UNAUTHORIZED', 'token tidak valid', nowS));
+    var contents = e && e.postData ? e.postData.contents : undefined;
+    if (typeof contents !== 'string' || contents.length === 0) throw apiFail_('BAD_REQUEST', 'body kosong');
+    if (utf8ByteLength(contents) > MAX_POST_BODY_BYTES) throw apiFail_('PAYLOAD_TOO_LARGE', 'body melebihi ' + MAX_POST_BODY_BYTES + ' byte');
+    var body;
+    try { body = JSON.parse(contents); } catch (err) { throw apiFail_('BAD_REQUEST', 'JSON rusak'); }
+    if (Array.isArray(body)) {
+      if (body.length < 1 || body.length > MAX_POST_ITEMS) throw apiFail_('BAD_REQUEST', 'array harus 1 sampai ' + MAX_POST_ITEMS + ' item');
+    } else if (!isObj_(body)) throw apiFail_('BAD_REQUEST', 'body harus objek atau array objek');
+    var items = Array.isArray(body) ? body : [body];
+
+    var lock = acquireLock_(LOCK_WAIT_MS);
+    var data;
+    try { data = processBatch_(items, nowS); } finally { lock.releaseLock(); }
+    return jsonOutput_(successEnvelope(data, nowS, false));
+  } catch (err) {
+    return fail_(err, nowS);
+  }
 }
 
 function doGet(e) {
-  return jsonOutput_(handleGet_(e));
-}
-
-function nowS_() {
-  return Math.floor(Date.now() / 1000);
-}
-
-function jsonOutput_(payload) {
-  var text = typeof payload === 'string' ? payload : JSON.stringify(payload);
-  return ContentService.createTextOutput(text).setMimeType(ContentService.MimeType.JSON);
-}
-
-function internalError_(err, nowS) {
-  console.error('INTERNAL: ' + (err && err.message ? err.message : String(err)));
-  return errorEnvelope('INTERNAL', 'terjadi kesalahan internal', nowS);
-}
-
-// ---------------------------------------------------------------------------
-// doPost
-// ---------------------------------------------------------------------------
-
-function handlePost_(e) {
-  var now = nowS_();
+  var nowS = nowS_();
   try {
-    var contents = e && e.postData ? e.postData.contents : null;
-    var parsed = parseJsonBody(contents);
-    if (!parsed.ok) return errorEnvelope(parsed.code, parsed.message, now);
-    var body = parsed.body;
-
-    if (!tokenMatches(body.token, getTokenList_())) {
-      return errorEnvelope('UNAUTHORIZED', 'token tidak ada atau salah', now);
-    }
-    var shapeErr = checkPostShape(body);
-    if (shapeErr) return errorEnvelope(shapeErr.code, shapeErr.message, now);
-
-    var lock = LockService.getScriptLock();
-    if (!lock.tryLock(LOCK_WAIT_MS)) {
-      return errorEnvelope('LOCK_TIMEOUT', 'tidak dapat lock dalam 10 detik', now);
-    }
-    var plan;
-    try {
-      // Dedup state is read inside the lock so concurrent requests see each other's writes.
-      var store = PropertiesService.getScriptProperties();
-      var props = store.getProperties();
-      plan = planPost(body, now, props);
-      var ss = getSpreadsheet_();
-      if (plan.readingRows.length) appendRows_(requireSheet_(ss, SHEET_READINGS), plan.readingRows, READINGS_TEXT_COLS);
-      if (plan.eventRows.length) appendRows_(requireSheet_(ss, SHEET_EVENTS), plan.eventRows, EVENTS_TEXT_COLS);
-      if (plan.readingRows.length || plan.eventRows.length) SpreadsheetApp.flush();
-      // Saved after the rows; failures are logged only, so the batch is not retried (T-02).
-      if (Object.keys(plan.dedupUpdates).length) saveDedupState_(store, props, plan.dedupUpdates, now);
-      // Bumped inside the lock so concurrent posts never compute the same generation.
-      if (plan.result.readings.accepted) bumpGeneration_('r');
-      if (plan.result.events.accepted) bumpGeneration_('e');
-    } finally {
-      lock.releaseLock();
-    }
-    return successEnvelope(plan.result, now, false);
-  } catch (err) {
-    return internalError_(err, now);
-  }
-}
-
-/**
- * Rows are already stored when this runs. Returning INTERNAL here would make the bridge resend
- * the batch and write it again on every retry, so errors are logged and the request still succeeds.
- * Trims the oldest streams first when near the cap, so the Properties quota is not exhausted.
- */
-function saveDedupState_(store, props, updates, nowS) {
-  try {
-    var drop = dedupKeysToPruneOnPost(props, updates, nowS, DEDUP_POST_PRUNE_AT, DEDUP_POST_PRUNE_TO, DEDUP_POST_PRUNE_MAX);
-    for (var i = 0; i < drop.length; i++) store.deleteProperty(drop[i]);
-    if (drop.length) console.warn('dedup: ' + drop.length + ' aliran tertua dipangkas di doPost');
-  } catch (err) {
-    console.error('dedup prune gagal: ' + (err && err.message ? err.message : String(err)));
-  }
-  try {
-    store.setProperties(updates, false);
-  } catch (err) {
-    console.error('dedup state gagal disimpan, baris sudah tertulis: ' + (err && err.message ? err.message : String(err)));
-  }
-}
-
-/** Appends rows with one setValues call, growing the grid first if needed. */
-function appendRows_(sheet, rows, textCols) {
-  var start = sheet.getLastRow() + 1;
-  var needed = start + rows.length - 1;
-  var maxRows = sheet.getMaxRows();
-  if (needed > maxRows) {
-    var grow = Math.max(needed - maxRows, ROW_GROW_CHUNK);
-    sheet.insertRowsAfter(maxRows, grow);
-    formatRows_(sheet, maxRows + 1, grow, textCols);
-  }
-  sheet.getRange(start, 1, rows.length, rows[0].length).setValues(rows);
-}
-
-/** Plain text for text columns and a readable format for column B (time). */
-function formatRows_(sheet, startRow, numRows, textCols) {
-  for (var i = 0; i < textCols.length; i++) {
-    sheet.getRange(startRow, textCols[i], numRows, 1).setNumberFormat('@');
-  }
-  sheet.getRange(startRow, 2, numRows, 1).setNumberFormat('yyyy-mm-dd hh:mm:ss');
-}
-
-// ---------------------------------------------------------------------------
-// doGet
-// ---------------------------------------------------------------------------
-
-function handleGet_(e) {
-  var now = nowS_();
-  try {
+    if (!authorized_(e)) return jsonOutput_(errorEnvelope('UNAUTHORIZED', 'token tidak valid', nowS));
     var params = (e && e.parameter) || {};
-    if (!tokenMatches(params.token, getTokenList_())) {
-      return errorEnvelope('UNAUTHORIZED', 'token tidak ada atau salah', now);
-    }
     var action = params.action;
-    var handlers = { latest: getLatest_, range: getRange_, events: getEvents_, export_csv: getExportCsv_ };
-    if (typeof action !== 'string' || !Object.prototype.hasOwnProperty.call(handlers, action)) {
-      return errorEnvelope('INVALID_ACTION', 'action tidak dikenal atau tidak ada', now);
-    }
-    var handler = handlers[action];
-    var device = parseDeviceParam(params);
-    if (device.error) return errorEnvelope('INVALID_PARAM', device.error, now);
-    var res = handler(params, device.value, now);
-    if (res.error) return errorEnvelope('INVALID_PARAM', res.error, now);
-    if (res.dataJson !== undefined) return successJsonFromDataJson(res.dataJson, now, res.cached);
-    return successEnvelope(res.data, now, false);
+    var res;
+    if (action === 'latest') res = getLatest_(nowS);
+    else if (action === 'range') res = getRange_(params, nowS);
+    else if (action === 'events') res = getEvents_(params, nowS);
+    else if (action === 'export_csv') res = getExportCsv_(params, nowS);
+    else throw apiFail_('INVALID_ACTION', 'action tidak dikenal');
+    return jsonOutput_(successEnvelope(res.data, nowS, !!res.cached, res.meta));
   } catch (err) {
-    if (err && err.apiCode) return errorEnvelope(err.apiCode, err.message, now);
-    return internalError_(err, now);
+    return fail_(err, nowS);
   }
 }
 
-function getLatest_(params, deviceId, now) {
-  var key = cacheKeyFor('latest', [generation_('r'), deviceId]);
-  return cachedData_(key, CACHE_TTL.latest, function () {
-    var sheet = getSpreadsheet_().getSheetByName(SHEET_READINGS);
-    var row = sheet ? findLatestRow_(sheet, deviceId) : null;
-    return row ? { reading: rowToTelemetry(row), received_at: cellNum(row[22]) } : { reading: null, received_at: null };
-  });
-}
-
-function getRange_(params, deviceParam, now) {
-  // Validate before touching the cache so bad params never get cached.
-  var r = parseRangeParams(params, now, 3600);
-  if (r.error) return { error: r.error };
-  checkPointBudget_(r, MAX_RANGE_POINTS);
-  var ttl = r.bucket_s === 0 || r.bucket_s === 60 ? CACHE_TTL.rangeFine : CACHE_TTL.rangeCoarse;
-  // Keyed on the raw params: a missing "to" means "now", which is fine to reuse for ttl seconds.
-  var key = cacheKeyFor('range', [deviceParam, params.from, params.to, params.downsample]);
-  return cachedData_(key, ttl, function () {
-    var deviceId = deviceParam || latestDeviceId_();
-    var data = {
-      device_id: deviceId,
-      from: r.from,
-      to: r.to,
-      downsample: r.downsample,
-      bucket_s: r.bucket_s,
-      points: deviceId ? loadPoints_(deviceId, r, MAX_RANGE_POINTS) : []
-    };
-    var ret = getRetentionDays_();
-    var avail = availableFrom(now, r.bucket_s === 0 ? ret.raw : ret.agg);
-    if (r.from < avail) data.available_from = avail;
-    return data;
-  });
-}
-
-function getEvents_(params, deviceId, now) {
-  var q = parseEventsParams(params);
-  if (q.error) return { error: q.error };
-  var key = cacheKeyFor('events', [generation_('e'), deviceId, q.from, q.to, q.types ? q.types.join(',') : '', q.limit]);
-  return cachedData_(key, CACHE_TTL.events, function () {
-    var all = filterEvents(readAllEvents_(), { from: q.from, to: q.to, types: q.types, deviceId: deviceId });
-    return pageEvents(all, q.limit);
-  });
-}
-
-function getExportCsv_(params, deviceParam, now) {
-  var kind = parseExportKind(params);
-  if (kind.error) return { error: kind.error };
-  var csv;
-  var rows;
-  var deviceId;
-  var r;
-  if (kind.value === 'readings') {
-    r = parseRangeParams(params, now, 86400);
-    if (r.error) return { error: r.error };
-    deviceId = deviceParam || latestDeviceId_();
-    checkPointBudget_(r, MAX_EXPORT_ROWS);
-    var points = deviceId ? loadPoints_(deviceId, r, MAX_EXPORT_ROWS) : [];
-    rows = points.length;
-    csv = buildCsv(CSV_READINGS_HEADER, points.map(function (p) { return pointToCsvRow(p, deviceId); }));
-  } else {
-    // Events: downsample is ignored and from/to are not aligned; no device_id means all devices.
-    var evParams = {};
-    Object.keys(params).forEach(function (k) { if (k !== 'downsample') evParams[k] = params[k]; });
-    var er = parseRangeParams(evParams, now, 86400);
-    if (er.error) return { error: er.error };
-    r = { from: er.requested_from, to: er.requested_to };
-    deviceId = deviceParam;
-    var types = parseTypesParam(params);
-    if (types.error) return { error: types.error };
-    var events = filterEvents(readAllEvents_(), { from: r.from, to: r.to, types: types.value, deviceId: deviceId });
-    if (events.length > MAX_EXPORT_ROWS) throw apiError('RANGE_TOO_LARGE', 'lebih dari ' + MAX_EXPORT_ROWS + ' baris');
-    events.reverse(); // ascending ts for CSV
-    rows = events.length;
-    csv = buildCsv(CSV_EVENTS_HEADER, events.map(eventToCsvRow));
-  }
-  return {
-    data: {
-      filename: csvFilename(kind.value, deviceId, r.from, r.to),
-      content_type: 'text/csv',
-      rows: rows,
-      csv: csv
-    }
-  };
-}
-
-function checkPointBudget_(r, maxPoints) {
-  if (r.bucket_s > 0 && bucketCount(r.from, r.to, r.bucket_s) > maxPoints) {
-    throw apiError('RANGE_TOO_LARGE', 'jumlah titik melebihi ' + maxPoints + ', perkecil rentang atau perbesar downsample');
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Sheet reads
-// ---------------------------------------------------------------------------
+// ---------- Akses sheet ----------
 
 function getSpreadsheet_() {
-  var ss = SpreadsheetApp.getActiveSpreadsheet();
-  if (ss) return ss;
   var id = PropertiesService.getScriptProperties().getProperty('SPREADSHEET_ID');
-  if (!id) throw new Error('Spreadsheet tidak ditemukan: bind script ke Sheet atau isi SPREADSHEET_ID');
-  return SpreadsheetApp.openById(id);
+  var ss = id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActiveSpreadsheet();
+  if (!ss) throw new Error('spreadsheet tidak ditemukan (set SPREADSHEET_ID atau pakai script yang terikat ke Sheet)');
+  return ss;
 }
 
-function requireSheet_(ss, name) {
-  var sheet = ss.getSheetByName(name);
-  if (!sheet) throw new Error('Sheet ' + name + ' tidak ada, jalankan setup()');
-  return sheet;
+function sheet_(ss, name) {
+  var s = ss.getSheetByName(name);
+  if (!s) throw new Error('sheet ' + name + ' tidak ada, jalankan setup()');
+  return s;
 }
 
-/** Latest reading row for device (null = any). Scans upward in growing chunks. */
-function findLatestRow_(sheet, deviceId) {
-  var bottom = sheet.getLastRow();
-  var chunk = LATEST_FIRST_CHUNK;
-  while (bottom >= 2) {
-    var top = Math.max(2, bottom - chunk + 1);
-    var rows = sheet.getRange(top, 1, bottom - top + 1, READINGS_HEADER.length).getValues();
-    var best = pickLatestRow(rows, deviceId);
-    if (best) return best;
-    bottom = top - 1;
-    chunk *= 4;
-  }
-  return null;
+function readTs_(sheet) {
+  var last = sheet.getLastRow();
+  if (last < 2) return [];
+  return sheet.getRange(2, 1, last - 1, 1).getValues().map(function (r) { return r[0]; });
 }
 
-/** device_id of the most recent reading, falling back to readings_1m. null when no data. */
-function latestDeviceId_() {
-  var ss = getSpreadsheet_();
-  var names = [SHEET_READINGS, SHEET_READINGS_1M];
-  for (var i = 0; i < names.length; i++) {
-    var sheet = ss.getSheetByName(names[i]);
-    if (!sheet || sheet.getLastRow() < 2) continue;
-    if (names[i] === SHEET_READINGS) {
-      var row = findLatestRow_(sheet, null);
-      if (row) return cellText(row[2]);
-    } else {
-      return cellText(sheet.getRange(sheet.getLastRow(), 3).getValue());
-    }
-  }
-  return null;
-}
-
-/**
- * Raw telemetry from `readings` with ts in [fromTs, toTs). Reads the ts and device columns first,
- * then only the matching row runs. limit: throw RANGE_TOO_LARGE above this many readings.
- */
-function readRawReadings_(fromTs, toTs, deviceId, limit) {
-  var sheet = getSpreadsheet_().getSheetByName(SHEET_READINGS);
-  if (!sheet) return [];
-  var n = sheet.getLastRow() - 1;
-  if (n < 1) return [];
-  var tsCol = sheet.getRange(2, 1, n, 1).getValues();
-  var devCol = deviceId ? sheet.getRange(2, 3, n, 1).getValues() : null;
-  var idx = matchingRowIndices(tsCol, devCol, fromTs, toTs, deviceId);
-  if (limit && idx.length > limit) {
-    throw apiError('RANGE_TOO_LARGE', 'jumlah reading melebihi ' + limit + ', perkecil rentang atau pakai downsample');
-  }
-  if (!idx.length) return [];
-  var runs = indexRuns(idx);
-  if (runs.length > 50) runs = [{ start: idx[0], length: idx[idx.length - 1] - idx[0] + 1 }];
+function readRows_(sheet, runs, ncols) {
   var out = [];
   runs.forEach(function (run) {
-    var values = sheet.getRange(run.start + 2, 1, run.length, READINGS_HEADER.length).getValues();
-    values.forEach(function (row) {
-      var ts = cellNum(row[0]);
-      if (ts === null || ts < fromTs || ts >= toTs) return;
-      if (deviceId && cellText(row[2]) !== deviceId) return;
-      out.push(rowToTelemetry(row));
+    var vals = sheet.getRange(run[0] + 2, 1, run[1], ncols).getValues();
+    for (var i = 0; i < vals.length; i++) out.push(vals[i]);
+  });
+  return out;
+}
+
+function readTail_(sheet, n, ncols) {
+  var last = sheet.getLastRow();
+  if (last < 2) return [];
+  var cnt = Math.min(n, last - 1);
+  return sheet.getRange(last - cnt + 1, 1, cnt, ncols).getValues();
+}
+
+/** Tambah baris di akhir. Format teks dipasang sebelum nilai agar "2026-12-20 15:54:00" tidak diubah jadi tanggal. */
+function appendRows_(sheet, rows, textCols) {
+  if (!rows.length) return;
+  var ncols = rows[0].length;
+  var last = Math.max(sheet.getLastRow(), 1);
+  var need = last + rows.length;
+  var max = sheet.getMaxRows();
+  if (need > max) sheet.insertRowsAfter(max, Math.max(need - max, ROW_GROW_CHUNK));
+  textCols.forEach(function (c) { sheet.getRange(last + 1, c, rows.length, 1).setNumberFormat('@'); });
+  sheet.getRange(last + 1, 1, rows.length, ncols).setValues(rows);
+}
+
+function deleteRowsSafe_(sheet, startRow, count) {
+  // Sheets tidak mengizinkan menghapus semua baris non-beku
+  if (count >= sheet.getMaxRows() - 1) sheet.insertRowsAfter(sheet.getMaxRows(), 1);
+  sheet.deleteRows(startRow, count);
+}
+
+function numProp_(props, key) {
+  var v = props.getProperty(key);
+  if (v === null || v === undefined || v === '') return null;
+  var n = Number(v);
+  return isFinite(n) ? n : null;
+}
+
+function jsonProp_(props, key) {
+  var v = props.getProperty(key);
+  if (!v) return null;
+  try { return JSON.parse(v); } catch (e) { return null; }
+}
+
+function retentionDays_(props, key) {
+  var n = numProp_(props, key);
+  return n !== null && n > 0 ? n : RETENTION_DEFAULT_DAYS[key];
+}
+
+// ---------- POST ----------
+
+function loadKnownKeys_(readingsSheet) {
+  var cache = CacheService.getScriptCache();
+  var cached = cache.get(DEDUP_CACHE_KEY);
+  var list = null;
+  if (cached) {
+    try { list = JSON.parse(cached); } catch (e) { list = null; }
+  }
+  if (!Array.isArray(list)) {
+    list = readTail_(readingsSheet, DEDUP_WINDOW, READING_COLUMNS.length).map(function (r) { return formatWib(cellNum_(r[0])); });
+  } else {
+    // selalu cocokkan juga dengan baris terakhir sheet
+    readTail_(readingsSheet, 5, READING_COLUMNS.length).forEach(function (r) {
+      var k = formatWib(cellNum_(r[0]));
+      if (list.indexOf(k) < 0) list.push(k);
     });
+  }
+  return list;
+}
+
+function loadPrev_(props, readingsSheet) {
+  var p = jsonProp_(props, 'LAST_READING');
+  if (p && typeof p.ts === 'number') return p;
+  var best = null;
+  readTail_(readingsSheet, 20, READING_COLUMNS.length).forEach(function (row) {
+    var r = rowToReading(row);
+    if (!best || r.ts >= best.ts) best = r;
   });
+  return best;
+}
+
+function processBatch_(items, nowS) {
+  var ss = getSpreadsheet_();
+  var readingsSheet = sheet_(ss, SHEET_NAMES.readings);
+  var props = PropertiesService.getScriptProperties();
+  var cache = CacheService.getScriptCache();
+
+  var keyList = loadKnownKeys_(readingsSheet);
+  var known = {};
+  keyList.forEach(function (k) { known[k] = true; });
+  var prev = loadPrev_(props, readingsSheet);
+  var state = jsonProp_(props, 'EVENT_STATE');
+
+  var plan = planBatch(items, nowS, known, prev, state);
+
+  if (plan.readings.length) {
+    appendRows_(readingsSheet, plan.readings.map(function (r) { return readingToRow(r, nowS); }), READINGS_TEXT_COLS);
+  }
+  if (plan.events.length) {
+    var eventsSheet = sheet_(ss, SHEET_NAMES.events);
+    var recent = {};
+    readTail_(eventsSheet, 20, EVENT_COLUMNS.length).forEach(function (row) {
+      var ev = rowToEvent(row);
+      recent[ev.ts_wib + '|' + ev.type + '|' + ev.room] = true;
+    });
+    var evs = plan.events.filter(function (ev) { return !recent[ev.ts_wib + '|' + ev.type + '|' + ev.room]; });
+    appendRows_(eventsSheet, evs.map(function (ev) { return eventToRow(ev, nowS); }), EVENTS_TEXT_COLS);
+  }
+
+  if (plan.readings.length) {
+    var updates = {};
+    if (plan.prev && plan.prev !== prev) {
+      updates.LAST_READING = JSON.stringify(slimReading(plan.prev));
+      updates.EVENT_STATE = JSON.stringify(plan.state);
+    }
+    // data lama yang masuk di belakang watermark agregasi: tandai agar menit itu dihitung ulang
+    var wm = numProp_(props, 'AGG_WATERMARK');
+    if (wm !== null) {
+      var dirty = numProp_(props, 'AGG_DIRTY_FROM');
+      plan.readings.forEach(function (r) {
+        var m = Math.floor(r.ts / 60) * 60;
+        if (m < wm && (dirty === null || m < dirty)) dirty = m;
+      });
+      if (dirty !== null) updates.AGG_DIRTY_FROM = String(dirty);
+    }
+    if (Object.keys(updates).length) props.setProperties(updates);
+
+    var newList = keyList.concat(plan.readings.map(dedupKey));
+    if (newList.length > DEDUP_WINDOW) newList = newList.slice(newList.length - DEDUP_WINDOW);
+    cache.put(DEDUP_CACHE_KEY, JSON.stringify(newList), DEDUP_CACHE_S);
+    cache.remove(LATEST_CACHE_KEY);
+  }
+  return { accepted: plan.readings.length, duplicates: plan.duplicates, rejected: plan.rejected };
+}
+
+// ---------- GET ----------
+
+function pickCols_(o, cols) {
+  var out = {};
+  cols.forEach(function (c) { out[c] = o[c] === undefined ? null : o[c]; });
   return out;
 }
 
-/** readings_1m points for device with bucket_ts in [fromTs, toTs). The sheet is sorted by bucket_ts. */
-function read1mPoints_(fromTs, toTs, deviceId) {
-  var sheet = getSpreadsheet_().getSheetByName(SHEET_READINGS_1M);
-  if (!sheet || fromTs >= toTs) return [];
-  var n = sheet.getLastRow() - 1;
-  if (n < 1) return [];
-  var getAt = function (i) { return cellNum(sheet.getRange(i + 2, 1).getValue()); };
-  var lo = lowerBound(n, getAt, fromTs);
-  var hi = lowerBound(n, getAt, toTs);
-  if (hi <= lo) return [];
-  var values = sheet.getRange(lo + 2, 1, hi - lo, READINGS_1M_HEADER.length).getValues();
-  var out = [];
-  values.forEach(function (row) {
-    if (cellText(row[2]) === deviceId) out.push(row1mToPoint(row));
+function getLatest_(nowS) {
+  var cache = CacheService.getScriptCache();
+  var cached = cache.get(LATEST_CACHE_KEY);
+  var snap = null;
+  if (cached) { try { snap = JSON.parse(cached); } catch (e) { snap = null; } }
+  var fromCache = !!snap;
+  if (!snap) {
+    var ss = getSpreadsheet_();
+    var best = null, bestRow = null;
+    readTail_(sheet_(ss, SHEET_NAMES.readings), 20, READING_COLUMNS.length).forEach(function (row) {
+      var r = rowToReading(row);
+      if (!best || r.ts >= best.ts) { best = r; bestRow = row; }
+    });
+    var evRows = readTail_(sheet_(ss, SHEET_NAMES.events), 20, EVENT_COLUMNS.length).map(rowToEvent).reverse();
+    evRows = stableSortDesc_(evRows).slice(0, 20);
+    snap = { reading: best, received_at: bestRow ? rowReceivedAt(bestRow) : null, events: evRows };
+    cache.put(LATEST_CACHE_KEY, JSON.stringify(snap), LATEST_CACHE_S);
+  }
+  var age = snap.reading && snap.received_at !== null ? Math.max(0, nowS - snap.received_at) : null;
+  return { data: { reading: snap.reading, age_s: age, events: snap.events }, cached: fromCache };
+}
+
+function stableSortDesc_(events) {
+  return events.map(function (ev, i) { return { ev: ev, i: i }; })
+    .sort(function (a, b) { return b.ev.ts - a.ev.ts || a.i - b.i; })
+    .map(function (x) { return x.ev; });
+}
+
+function readReadingPairs_(from, to, limit) {
+  var sheet = sheet_(getSpreadsheet_(), SHEET_NAMES.readings);
+  var idx = matchingIndices(readTs_(sheet), from, to);
+  if (idx.length > limit) throw apiFail_('RANGE_TOO_LARGE', 'hasil melebihi ' + limit + ' baris, persempit rentang atau pakai resolusi lebih kasar');
+  var pairs = readRows_(sheet, indexRuns(idx), READING_COLUMNS.length).map(function (row) {
+    return { reading: rowToReading(row), received_at: rowReceivedAt(row) };
   });
-  return out;
+  pairs.sort(function (a, b) { return a.reading.ts - b.reading.ts; });
+  return pairs;
 }
 
-/** Points for range/export. Bucketed data = readings_1m below the watermark plus raw readings above it. */
-function loadPoints_(deviceId, r, limit) {
-  if (r.bucket_s === 0) return buildRawPoints(readRawReadings_(r.from, r.to, deviceId, limit));
-  var wm = getWatermark_();
-  var minutePoints = read1mPoints_(r.from, Math.min(r.to, wm), deviceId);
-  var raw = readRawReadings_(Math.max(r.from, wm), r.to, deviceId, 0);
-  return buildBucketPoints(minutePoints, raw, r.bucket_s);
+function read1mRows_(from, to) {
+  var sheet = sheet_(getSpreadsheet_(), SHEET_NAMES.readings_1m);
+  var idx = matchingIndices(readTs_(sheet), from, to);
+  var rows = readRows_(sheet, indexRuns(idx), READING_1M_COLUMNS.length).map(row1mToObj);
+  rows.sort(function (a, b) { return a.ts - b.ts; });
+  return rows;
 }
 
-function readAllEvents_() {
-  var sheet = getSpreadsheet_().getSheetByName(SHEET_EVENTS);
-  if (!sheet || sheet.getLastRow() < 2) return [];
-  return sheet.getRange(2, 1, sheet.getLastRow() - 1, EVENTS_HEADER.length).getValues()
-    .filter(function (row) { return cellNum(row[0]) !== null; })
-    .map(rowToStoredEvent);
+function retentionMeta_(props, key, from, nowS) {
+  var days = retentionDays_(props, key);
+  var availableFrom = nowS - days * 86400;
+  return { retention_days: days, available_from: availableFrom, truncated: from < availableFrom };
 }
 
-// ---------------------------------------------------------------------------
-// Config and cache
-// ---------------------------------------------------------------------------
-
-/** API_TOKENS, cached briefly to save Properties quota. Run clearConfigCache() after rotation. */
-function getTokenList_() {
-  var cache = CacheService.getScriptCache();
-  var cached = cache.get('cfg|tokens');
-  if (cached !== null) return cached;
-  var raw = PropertiesService.getScriptProperties().getProperty('API_TOKENS') || '';
-  if (raw) cache.put('cfg|tokens', raw, TOKEN_CACHE_S);
-  return raw;
-}
-
-/** Safe to cache: the watermark only grows, and a stale lower value just reads more raw rows. */
-function getWatermark_() {
-  var cache = CacheService.getScriptCache();
-  var cached = cache.get('cfg|wm');
-  if (cached !== null) return Number(cached);
-  var wm = Number(PropertiesService.getScriptProperties().getProperty('AGG_WATERMARK') || 0);
-  cache.put('cfg|wm', String(wm), WATERMARK_CACHE_S);
-  return wm;
-}
-
-/** RAW_RETENTION_DAYS and AGG_RETENTION_DAYS (defaults 3 and 120), cached like the watermark. */
-function getRetentionDays_() {
-  var cache = CacheService.getScriptCache();
-  var cached = cache.get('cfg|ret');
-  if (cached !== null) return JSON.parse(cached);
-  var store = PropertiesService.getScriptProperties();
-  var ret = {
-    raw: Number(store.getProperty('RAW_RETENTION_DAYS') || DEFAULT_RAW_RETENTION_DAYS),
-    agg: Number(store.getProperty('AGG_RETENTION_DAYS') || DEFAULT_AGG_RETENTION_DAYS)
+/** Hitung baris untuk range dan export. Hasil {resolution, from, to, bucketed, pairs|rows}. */
+function loadRange_(params, nowS) {
+  var rp = parseRangeParams(params, { required: true, nowS: nowS });
+  if (rp.error) throw apiFail_('INVALID_PARAM', rp.error);
+  var rs = parseResolutionParam(params);
+  if (rs.error) throw apiFail_('INVALID_PARAM', rs.error);
+  if (rp.to - rp.from > MAX_RANGE_S) throw apiFail_('RANGE_TOO_LARGE', 'rentang melebihi 90 hari');
+  var res = resolveResolution(rs.value, rp.from, rp.to);
+  var bucket = DOWNSAMPLE_BUCKET_S[res];
+  var props = PropertiesService.getScriptProperties();
+  if (!bucket) {
+    var pairs = readReadingPairs_(rp.from, rp.to, MAX_RANGE_ROWS);
+    return { resolution: 'raw', from: rp.from, to: rp.to, pairs: pairs, meta: retentionMeta_(props, 'RETENTION_RAW_DAYS', rp.from, nowS) };
+  }
+  var al = alignRange(rp.from, rp.to, bucket);
+  if ((al.to - al.from) / bucket > MAX_RANGE_ROWS) throw apiFail_('RANGE_TOO_LARGE', 'hasil melebihi ' + MAX_RANGE_ROWS + ' baris, pakai resolusi lebih kasar');
+  var rows = read1mRows_(al.from, al.to);
+  // menit yang belum diagregasi trigger dihitung langsung dari data mentah
+  var wm = numProp_(props, 'AGG_WATERMARK');
+  var rawFrom = Math.max(al.from, wm === null ? 0 : wm);
+  var rawTo = Math.min(al.to, Math.floor(nowS / 60) * 60);
+  if (rawTo > rawFrom) {
+    var have = {};
+    rows.forEach(function (r) { have[r.ts] = true; });
+    var raws = readReadingPairs_(rawFrom, rawTo, Infinity).map(function (p) { return p.reading; });
+    buildMinuteRows(raws).forEach(function (m) { if (!have[m.ts]) rows.push(m); });
+    rows.sort(function (a, b) { return a.ts - b.ts; });
+  }
+  if (bucket > 60) rows = rebucket(rows, bucket);
+  if (rows.length > MAX_RANGE_ROWS) throw apiFail_('RANGE_TOO_LARGE', 'hasil melebihi ' + MAX_RANGE_ROWS + ' baris');
+  return {
+    resolution: res, from: al.from, to: al.to,
+    rows: rows.map(function (r) { return pickCols_(r, READING_1M_COLUMNS); }),
+    meta: retentionMeta_(props, 'RETENTION_1M_DAYS', al.from, nowS)
   };
-  cache.put('cfg|ret', JSON.stringify(ret), WATERMARK_CACHE_S);
-  return ret;
 }
 
-function clearConfigCache() {
-  CacheService.getScriptCache().removeAll(['cfg|tokens', 'cfg|wm', 'cfg|ret']);
+function getRange_(params, nowS) {
+  var r = loadRange_(params, nowS);
+  var rows = r.pairs ? r.pairs.map(function (p) { return p.reading; }) : r.rows;
+  return { data: { resolution: r.resolution, from: r.from, to: r.to, rows: rows }, meta: r.meta };
 }
 
-function generation_(name) {
-  return CacheService.getScriptCache().get('gen|' + name) || '0';
+function readEvents_(from, to) {
+  var sheet = sheet_(getSpreadsheet_(), SHEET_NAMES.events);
+  var idx = matchingIndices(readTs_(sheet), from, to);
+  return readRows_(sheet, indexRuns(idx), EVENT_COLUMNS.length).map(function (row) {
+    var ev = rowToEvent(row);
+    return { ev: ev, received_at: rowReceivedAt(row) };
+  });
 }
 
-function bumpGeneration_(name) {
-  try {
-    var cache = CacheService.getScriptCache();
-    cache.put('gen|' + name, nextGeneration(cache.get('gen|' + name), Date.now()), 21600);
-  } catch (err) {
-    console.warn('bumpGeneration_ gagal: ' + err.message);
+function getEvents_(params, nowS) {
+  var rp = parseRangeParams(params, { required: false, defaultSpanS: 86400, nowS: nowS });
+  if (rp.error) throw apiFail_('INVALID_PARAM', rp.error);
+  var lim = parseLimitParam(params);
+  if (lim.error) throw apiFail_('INVALID_PARAM', lim.error);
+  if (rp.to - rp.from > MAX_RANGE_S) throw apiFail_('RANGE_TOO_LARGE', 'rentang melebihi 90 hari');
+  var evs = stableSortDesc_(readEvents_(rp.from, rp.to).map(function (x) { return x.ev; }).reverse()).slice(0, lim.value);
+  var props = PropertiesService.getScriptProperties();
+  return { data: { from: rp.from, to: rp.to, events: evs }, meta: retentionMeta_(props, 'RETENTION_EVENTS_DAYS', rp.from, nowS) };
+}
+
+function getExportCsv_(params, nowS) {
+  var kind = parseKindParam(params);
+  if (kind.error) throw apiFail_('INVALID_PARAM', kind.error);
+  if (kind.value === 'events') {
+    var rp = parseRangeParams(params, { required: true, nowS: nowS });
+    if (rp.error) throw apiFail_('INVALID_PARAM', rp.error);
+    if (rp.to - rp.from > MAX_RANGE_S) throw apiFail_('RANGE_TOO_LARGE', 'rentang melebihi 90 hari');
+    var list = readEvents_(rp.from, rp.to);
+    if (list.length > MAX_RANGE_ROWS) throw apiFail_('RANGE_TOO_LARGE', 'hasil melebihi ' + MAX_RANGE_ROWS + ' baris');
+    list.sort(function (a, b) { return a.ev.ts - b.ev.ts; });
+    var lines = list.map(function (x) {
+      return [x.ev.ts, x.ev.ts_wib, x.ev.type, x.ev.room, x.ev.severity, x.ev.detail, x.received_at];
+    });
+    return {
+      data: { kind: 'events', filename: csvFilename('events', rp.from, rp.to), rows: lines.length, csv: buildCsv(EVENT_COLUMNS, lines) },
+      meta: retentionMeta_(PropertiesService.getScriptProperties(), 'RETENTION_EVENTS_DAYS', rp.from, nowS)
+    };
   }
-}
-
-function hashKey_(key) {
-  if (key.length <= 200) return key;
-  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, key, Utilities.Charset.UTF_8);
-  return 'h|' + bytes.map(function (b) { return ('0' + (b & 0xff).toString(16)).slice(-2); }).join('');
-}
-
-/**
- * Returns { dataJson, cached }. Values over 100 KB are split into chunks; responses over
- * CACHE_MAX_CHUNKS chunks are not cached. Cache failures never fail the request.
- */
-function cachedData_(rawKey, ttlS, producer) {
-  var cache = CacheService.getScriptCache();
-  var key = hashKey_(rawKey);
-  try {
-    var head = cache.get(key);
-    if (head !== null) {
-      if (head.charAt(0) === 'J') return { dataJson: head.slice(1), cached: true };
-      var count = parseInt(head.slice(1), 10);
-      var keys = [];
-      for (var i = 0; i < count; i++) keys.push(key + '|' + i);
-      var parts = cache.getAll(keys);
-      var joined = '';
-      var complete = true;
-      for (var j = 0; j < keys.length; j++) {
-        if (typeof parts[keys[j]] !== 'string') { complete = false; break; }
-        joined += parts[keys[j]];
-      }
-      if (complete) return { dataJson: joined, cached: true };
-    }
-  } catch (err) {
-    console.warn('cache get gagal: ' + err.message);
+  var r = loadRange_(params, nowS);
+  var header, table;
+  if (r.pairs) {
+    header = READING_COLUMNS;
+    table = r.pairs.map(function (p) {
+      return READING_COLUMNS.map(function (c) { return c === 'received_at' ? p.received_at : p.reading[c]; });
+    });
+  } else {
+    header = READING_1M_COLUMNS;
+    table = r.rows.map(function (row) { return READING_1M_COLUMNS.map(function (c) { return row[c]; }); });
   }
-  var dataJson = JSON.stringify(producer());
-  try {
-    if (dataJson.length <= CACHE_CHUNK_CHARS) {
-      cache.put(key, 'J' + dataJson, ttlS);
-    } else {
-      var chunks = splitString(dataJson, CACHE_CHUNK_CHARS);
-      if (chunks.length <= CACHE_MAX_CHUNKS) {
-        var obj = {};
-        chunks.forEach(function (c, idx) { obj[key + '|' + idx] = c; });
-        cache.putAll(obj, ttlS);
-        cache.put(key, 'C' + chunks.length, ttlS);
-      }
-    }
-  } catch (err2) {
-    console.warn('cache put gagal: ' + err2.message);
-  }
-  return { dataJson: dataJson, cached: false };
+  return {
+    data: { kind: 'readings', filename: csvFilename('readings', r.from, r.to), rows: table.length, csv: buildCsv(header, table) },
+    meta: r.meta
+  };
 }
 
-// ---------------------------------------------------------------------------
-// Maintenance: aggregation (every 15 min) and retention (daily)
-// ---------------------------------------------------------------------------
-
-// True while a maintenance job holds the script lock itself (standalone script without document lock).
-var maintHoldsScriptLock_ = false;
-
-/** Lock for maintenance jobs, separate from the write lock so doPost is not blocked while reading. */
-function maintenanceLock_() {
-  var doc = LockService.getDocumentLock();
-  maintHoldsScriptLock_ = !doc;
-  return doc || LockService.getScriptLock();
-}
+// ---------- Agregasi 1 menit (trigger) ----------
 
 function aggregateTrigger() {
-  var lock = maintenanceLock_();
-  if (!lock.tryLock(MAINT_LOCK_WAIT_MS)) {
-    console.warn('aggregateTrigger: maintenance lock sibuk, dilewati');
-    return;
-  }
-  try {
-    runAggregation_(Date.now() + MAINT_TIME_BUDGET_MS);
-  } finally {
-    lock.releaseLock();
-  }
-}
-
-/**
- * Aggregates settled minutes from readings into readings_1m, window by window, until caught up
- * or the time budget runs out. Must be called with the maintenance lock held.
- */
-function runAggregation_(deadlineMs) {
-  var ss = getSpreadsheet_();
-  var raw = requireSheet_(ss, SHEET_READINGS);
-  var agg = requireSheet_(ss, SHEET_READINGS_1M);
-  var store = PropertiesService.getScriptProperties();
-  var now = nowS_();
-  var wmRaw = store.getProperty('AGG_WATERMARK');
-  var n = raw.getLastRow() - 1;
-  var tsCol = n > 0 ? raw.getRange(2, 1, n, 1).getValues() : [];
-  var wm;
-  if (wmRaw) {
-    wm = Number(wmRaw);
-  } else {
-    var first = minTs(tsCol);
-    wm = first === null ? Math.floor((now - AGG_SETTLE_S) / 60) * 60 : Math.floor(first / 60) * 60;
-    store.setProperty('AGG_WATERMARK', String(wm));
-  }
-  var windows = 0;
-  var written = 0;
-  var win;
-  while ((win = aggregationWindow(wm, now, AGG_MAX_MINUTES_PER_WINDOW)) && Date.now() < deadlineMs) {
-    var idx = matchingRowIndices(tsCol, null, win.from, win.to, null);
-    var readings = [];
-    indexRuns(idx).forEach(function (run) {
-      raw.getRange(run.start + 2, 1, run.length, READINGS_HEADER.length).getValues().forEach(function (row) {
-        readings.push(rowToTelemetry(row));
-      });
-    });
-    var rows = buildMinuteRows(readings, win.from, win.to);
-    if (rows.length) appendRows_(agg, rows, READINGS_1M_TEXT_COLS);
-    SpreadsheetApp.flush();
-    wm = win.to;
-    store.setProperty('AGG_WATERMARK', String(wm));
-    windows++;
-    written += rows.length;
-  }
-  CacheService.getScriptCache().remove('cfg|wm');
-  console.log('aggregation: ' + windows + ' jendela, ' + written + ' baris readings_1m, watermark ' + wm);
-  return { windows: windows, rows: written, watermark: wm };
-}
-
-function retentionTrigger() {
-  var lock = maintenanceLock_();
-  if (!lock.tryLock(MAINT_LOCK_WAIT_MS)) {
-    console.warn('retentionTrigger: maintenance lock sibuk, dilewati');
-    return;
-  }
-  try {
-    var deadline = Date.now() + 4 * 60 * 1000;
-    runAggregation_(Date.now() + MAINT_TIME_BUDGET_MS);
-    runRetention_(deadline);
-  } finally {
-    lock.releaseLock();
-  }
-}
-
-/** Deletes aggregated raw rows older than RAW_RETENTION_DAYS, archives old readings_1m, prunes dedup state. */
-function runRetention_(deadlineMs) {
-  var ss = getSpreadsheet_();
-  var store = PropertiesService.getScriptProperties();
-  var props = store.getProperties();
-  var now = nowS_();
-  var rawDays = Number(props.RAW_RETENTION_DAYS || DEFAULT_RAW_RETENTION_DAYS);
-  var aggDays = Number(props.AGG_RETENTION_DAYS || DEFAULT_AGG_RETENTION_DAYS);
-  var wm = Number(props.AGG_WATERMARK || 0);
-  var report = { rawDeleted: 0, archived: 0, dedupPruned: 0 };
-
-  // Raw rows are deleted only once their minute is in readings_1m (ts < watermark).
-  var raw = requireSheet_(ss, SHEET_READINGS);
-  var cutoff = Math.min(now - rawDays * 86400, wm);
-  var n = raw.getLastRow() - 1;
-  if (n > 0) {
-    var k = countLeadingBelow(raw.getRange(2, 1, n, 1).getValues(), cutoff);
-    if (k > 0) {
-      withWriteLock_(function () { deleteDataRows_(raw, k, READINGS_TEXT_COLS); });
-      report.rawDeleted = k;
-    }
-  }
-
-  if (Date.now() < deadlineMs) report.archived = archiveReadings1m_(ss, store, now - aggDays * 86400);
-
-  var drop = dedupKeysToPrune(props, now, DEDUP_STREAM_MAX_AGE_S, DEDUP_MAX_STREAMS);
-  drop.forEach(function (key) { store.deleteProperty(key); });
-  report.dedupPruned = drop.length;
-
-  var cells = countCells_(ss);
-  report.cells = cells;
-  if (cells > CELL_WARN_THRESHOLD) {
-    console.warn('Spreadsheet memakai ' + cells + ' sel (batas 10.000.000). Kurangi RAW_RETENTION_DAYS atau AGG_RETENTION_DAYS.');
-  }
-  console.log('retention: ' + JSON.stringify(report));
-  return report;
-}
-
-/** Deletes rows while holding the write lock so doPost never appends during a row shift. */
-function withWriteLock_(fn) {
-  if (maintHoldsScriptLock_) {
-    fn();
-    SpreadsheetApp.flush();
-    return;
-  }
   var lock = LockService.getScriptLock();
-  if (!lock.tryLock(MAINT_LOCK_WAIT_MS)) throw new Error('write lock sibuk');
-  try {
-    fn();
-    SpreadsheetApp.flush();
-  } finally {
-    lock.releaseLock();
-  }
+  if (!lock.tryLock(MAINT_LOCK_WAIT_MS)) { console.warn('aggregateTrigger: lock tidak didapat'); return; }
+  try { runAggregation_(nowS_()); } finally { lock.releaseLock(); }
 }
 
-/** Moves readings_1m rows with bucket_ts < cutoff into one archive spreadsheet per month. */
-function archiveReadings1m_(ss, store, cutoff) {
-  var agg = requireSheet_(ss, SHEET_READINGS_1M);
-  var n = agg.getLastRow() - 1;
-  if (n < 1) return 0;
-  var k = lowerBound(n, function (i) { return cellNum(agg.getRange(i + 2, 1).getValue()); }, cutoff);
-  if (k === 0) return 0;
-  var rows = agg.getRange(2, 1, k, READINGS_1M_HEADER.length).getValues();
-  var byMonth = {};
-  rows.forEach(function (row) {
-    var m = monthKeyUtc(cellNum(row[0]));
-    (byMonth[m] = byMonth[m] || []).push(row);
+function runAggregation_(nowS) {
+  var ss = getSpreadsheet_();
+  var R = sheet_(ss, SHEET_NAMES.readings);
+  var M = sheet_(ss, SHEET_NAMES.readings_1m);
+  var props = PropertiesService.getScriptProperties();
+  var tsCol = readTs_(R);
+  if (!tsCol.length) return { minutes: 0 };
+
+  var closedEnd = Math.floor((nowS - AGG_SETTLE_S) / 60) * 60;
+  var wm = numProp_(props, 'AGG_WATERMARK');
+  if (wm === null) {
+    var mn = Infinity;
+    for (var i = 0; i < tsCol.length; i++) if (typeof tsCol[i] === 'number' && tsCol[i] < mn) mn = tsCol[i];
+    if (mn === Infinity) return { minutes: 0 };
+    wm = Math.floor(mn / 60) * 60;
+  }
+  var total = 0;
+  var dirty = numProp_(props, 'AGG_DIRTY_FROM');
+  if (dirty !== null) {
+    if (dirty < wm) {
+      var dEnd = Math.min(dirty + AGG_MAX_MINUTES * 60, wm);
+      total += aggregateWindow_(R, M, tsCol, dirty, dEnd);
+      if (dEnd >= wm) props.deleteProperty('AGG_DIRTY_FROM');
+      else props.setProperty('AGG_DIRTY_FROM', String(dEnd));
+    } else props.deleteProperty('AGG_DIRTY_FROM');
+  }
+  if (wm < closedEnd) {
+    var end = Math.min(wm + AGG_MAX_MINUTES * 60, closedEnd);
+    total += aggregateWindow_(R, M, tsCol, wm, end);
+    wm = end;
+  }
+  props.setProperty('AGG_WATERMARK', String(wm));
+  return { minutes: total, watermark: wm };
+}
+
+/** Hitung menit di [from, to) dan upsert ke readings_1m (idempoten: menit yang sudah ada ditimpa). */
+function aggregateWindow_(R, M, tsCol, from, to) {
+  var idx = matchingIndices(tsCol, from, to);
+  if (!idx.length) return 0;
+  var readings = readRows_(R, indexRuns(idx), READING_COLUMNS.length).map(rowToReading);
+  var rows = buildMinuteRows(readings);
+  var pos = {};
+  readTs_(M).forEach(function (t, i) { if (typeof t === 'number') pos[t] = i + 2; });
+  var append = [];
+  rows.forEach(function (o) {
+    var row = obj1mToRow(o);
+    row[1] = sanitizeCell(row[1]);
+    if (pos[o.ts]) M.getRange(pos[o.ts], 1, 1, READING_1M_COLUMNS.length).setValues([row]);
+    else append.push(row);
   });
-  Object.keys(byMonth).sort().forEach(function (month) {
-    var sheet = archiveSheet_(store, month);
-    appendRows_(sheet, byMonth[month].map(sanitizeRow), READINGS_1M_TEXT_COLS);
-  });
-  SpreadsheetApp.flush();
-  // readings_1m is only written by maintenance, which holds the maintenance lock already.
-  deleteDataRows_(agg, k, READINGS_1M_TEXT_COLS);
-  return k;
+  appendRows_(M, append, READINGS_1M_TEXT_COLS);
+  return rows.length;
 }
 
-/** Deletes k data rows below the header. Sheets refuses to delete every non-frozen row, so keep one. */
-function deleteDataRows_(sheet, k, textCols) {
-  var maxRows = sheet.getMaxRows();
-  if (k >= maxRows - 1) {
-    sheet.insertRowsAfter(maxRows, 1);
-    formatRows_(sheet, maxRows + 1, 1, textCols);
-  }
-  sheet.deleteRows(2, k);
+// ---------- Retensi (trigger harian) ----------
+
+function retentionTrigger() { return runRetention_(nowS_()); }
+
+function runRetention_(nowS) {
+  var props = PropertiesService.getScriptProperties();
+  var started = Date.now();
+  var plan = [
+    [SHEET_NAMES.readings, nowS - retentionDays_(props, 'RETENTION_RAW_DAYS') * 86400],
+    [SHEET_NAMES.readings_1m, nowS - retentionDays_(props, 'RETENTION_1M_DAYS') * 86400],
+    [SHEET_NAMES.events, nowS - retentionDays_(props, 'RETENTION_EVENTS_DAYS') * 86400]
+  ];
+  var deleted = {};
+  plan.forEach(function (p) { deleted[p[0]] = purgeSheet_(p[0], p[1], started); });
+  var cells = countCells_(getSpreadsheet_());
+  props.setProperty('CELL_COUNT', String(cells));
+  if (cells > CELL_WARN_THRESHOLD) console.warn('Jumlah sel ' + cells + ' mendekati batas ' + CELL_LIMIT + ', turunkan retensi');
+  return { deleted: deleted, cells: cells };
 }
 
-function archiveSheet_(store, month) {
-  var prop = 'ARCHIVE_1M_' + month;
-  var id = store.getProperty(prop);
-  var ss = id ? SpreadsheetApp.openById(id) : null;
-  if (!ss) {
-    ss = SpreadsheetApp.create('energy-monitor-archive-readings_1m-' + month.replace('_', '-'));
-    store.setProperty(prop, ss.getId());
+/** Hapus baris awal yang ts-nya di bawah cutoff, per potongan, dengan lock per potongan. */
+function purgeSheet_(name, cutoff, started) {
+  var total = 0;
+  for (var round = 0; round < 50; round++) {
+    if (Date.now() - started > MAINT_TIME_BUDGET_MS) break;
+    var lock = LockService.getScriptLock();
+    if (!lock.tryLock(MAINT_LOCK_WAIT_MS)) break;
+    var n = 0;
+    try {
+      var sheet = sheet_(getSpreadsheet_(), name);
+      n = Math.min(countLeadingBelow(readTs_(sheet), cutoff), DELETE_CHUNK);
+      if (n > 0) deleteRowsSafe_(sheet, 2, n);
+    } finally { lock.releaseLock(); }
+    if (n === 0) break;
+    total += n;
   }
-  var sheet = ss.getSheetByName(SHEET_READINGS_1M);
-  if (!sheet) sheet = prepareSheet_(ss, SHEET_READINGS_1M, READINGS_1M_HEADER, READINGS_1M_TEXT_COLS);
-  return sheet;
+  return total;
 }
 
 function countCells_(ss) {
-  return ss.getSheets().reduce(function (sum, sh) { return sum + sh.getMaxRows() * sh.getMaxColumns(); }, 0);
+  var total = 0;
+  ss.getSheets().forEach(function (s) { total += s.getMaxRows() * s.getMaxColumns(); });
+  return total;
 }
 
-// ---------------------------------------------------------------------------
-// Setup (run once from the editor)
-// ---------------------------------------------------------------------------
-
-/** Creates the sheets with headers and formats, and installs the time triggers. Idempotent. */
-function setup() {
-  var ss = getSpreadsheet_();
-  ss.setSpreadsheetTimeZone('Asia/Jakarta');
-  prepareSheet_(ss, SHEET_READINGS, READINGS_HEADER, READINGS_TEXT_COLS);
-  prepareSheet_(ss, SHEET_READINGS_1M, READINGS_1M_HEADER, READINGS_1M_TEXT_COLS);
-  prepareSheet_(ss, SHEET_EVENTS, EVENTS_HEADER, EVENTS_TEXT_COLS);
-  // Remove the default empty sheet, it only costs cells.
-  ss.getSheets().forEach(function (sh) {
-    var name = sh.getName();
-    if ([SHEET_READINGS, SHEET_READINGS_1M, SHEET_EVENTS].indexOf(name) < 0 && sh.getLastRow() === 0) {
-      ss.deleteSheet(sh);
-    }
-  });
-  installTriggers_();
-  console.log('setup selesai');
-}
+// ---------- Setup ----------
 
 function prepareSheet_(ss, name, header, textCols) {
-  var sheet = ss.getSheetByName(name) || ss.insertSheet(name);
-  sheet.getRange(1, 1, 1, header.length).setValues([header]);
-  sheet.setFrozenRows(1);
-  var extraCols = sheet.getMaxColumns() - header.length;
-  if (extraCols > 0) sheet.deleteColumns(header.length + 1, extraCols);
-  if (sheet.getMaxRows() > 1) formatRows_(sheet, 2, sheet.getMaxRows() - 1, textCols);
-  return sheet;
+  var sh = ss.getSheetByName(name) || ss.insertSheet(name);
+  var n = header.length;
+  if (sh.getMaxColumns() < n) sh.insertColumnsAfter(sh.getMaxColumns(), n - sh.getMaxColumns());
+  if (sh.getMaxColumns() > n) sh.deleteColumns(n + 1, sh.getMaxColumns() - n);
+  if (sh.getLastRow() <= 1 && sh.getMaxRows() > 2) sh.deleteRows(3, sh.getMaxRows() - 2);
+  textCols.forEach(function (c) { sh.getRange(1, c, sh.getMaxRows(), 1).setNumberFormat('@'); });
+  sh.getRange(1, 1, 1, n).setValues([header]);
+  sh.setFrozenRows(1);
+  return sh;
 }
 
 function installTriggers_() {
+  var handlers = ['aggregateTrigger', 'retentionTrigger'];
   ScriptApp.getProjectTriggers().forEach(function (t) {
-    var fn = t.getHandlerFunction();
-    if (fn === 'aggregateTrigger' || fn === 'retentionTrigger') ScriptApp.deleteTrigger(t);
+    if (handlers.indexOf(t.getHandlerFunction()) >= 0) ScriptApp.deleteTrigger(t);
   });
-  ScriptApp.newTrigger('aggregateTrigger').timeBased().everyMinutes(15).create();
+  ScriptApp.newTrigger('aggregateTrigger').timeBased().everyMinutes(5).create();
   ScriptApp.newTrigger('retentionTrigger').timeBased().everyDays(1).atHour(3).create();
+}
+
+/** Jalankan sekali dari editor (aman diulang): zona waktu, sheet, header, format, trigger. */
+function setup() {
+  var ss = getSpreadsheet_();
+  ss.setSpreadsheetTimeZone('Asia/Jakarta');
+  prepareSheet_(ss, SHEET_NAMES.readings, READING_COLUMNS, READINGS_TEXT_COLS);
+  prepareSheet_(ss, SHEET_NAMES.readings_1m, READING_1M_COLUMNS, READINGS_1M_TEXT_COLS);
+  prepareSheet_(ss, SHEET_NAMES.events, EVENT_COLUMNS, EVENTS_TEXT_COLS);
+  ss.getSheets().forEach(function (s) {
+    var n = s.getName();
+    if ((n === 'Sheet1' || n === 'Lembar1') && s.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(s);
+  });
+  installTriggers_();
+  var props = PropertiesService.getScriptProperties();
+  if (!props.getProperty('API_TOKENS')) console.warn('Script Property API_TOKENS belum diisi (jalankan generateToken, lalu isi API_TOKENS)');
+  var cells = countCells_(ss);
+  props.setProperty('CELL_COUNT', String(cells));
+  return { cells: cells };
+}
+
+/** Cetak token acak 64 karakter heksadesimal ke log. Salin ke Script Property API_TOKENS. */
+function generateToken() {
+  var t = Utilities.getUuid().replace(/-/g, '') + Utilities.getUuid().replace(/-/g, '');
+  console.log(t);
+  return t;
 }

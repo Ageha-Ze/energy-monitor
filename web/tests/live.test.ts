@@ -1,209 +1,212 @@
 import { describe, expect, it } from 'vitest';
-import normal from 'energy-monitor-contract/fixtures/valid/telemetry.utility-normal.json';
-import discharging from 'energy-monitor-contract/fixtures/valid/telemetry.battery-discharging.json';
-import critical from 'energy-monitor-contract/fixtures/valid/telemetry.alarms-active.json';
-import atsTransfer from 'energy-monitor-contract/fixtures/valid/event.ats-transfer.json';
-import utilityDown from 'energy-monitor-contract/fixtures/valid/event.utility-down.json';
-import online from 'energy-monitor-contract/fixtures/valid/status.online.json';
-import offline from 'energy-monitor-contract/fixtures/valid/status.offline.json';
-import type { DeviceEvent, Status, Telemetry } from '@/lib/contract';
-import {
-  activeAlarms,
-  batteryFlow,
-  classifyLink,
-  initialLiveState,
-  insertTelemetry,
-  liveReducer,
-  isFutureTs,
-  mergeEvents,
-  noteDevice,
-  otherDevices,
-  toStoredEvent,
-  type LiveState,
-} from '@/lib/live';
+import { formatWib, type GatewayTelemetry } from '@/lib/contract';
+import { activeAlarms, alarmHistory, blockedFans, hotRooms } from '@/lib/alarms';
+import { classifyLink, detectFrozen, initialLiveState, insertReading, intervalStats, liveReducer, type LiveAction, type LiveState } from '@/lib/live';
+import { demoReadingAt } from '@/lib/demo';
 
-const base = normal as Telemetry;
-const at = (ts: number, seq: number, over: Partial<Telemetry> = {}): Telemetry => ({ ...base, ts, seq, ...over });
+const T0 = 1_794_700_000;
+const nowOf = (ts: number) => ts * 1000;
 
-describe('insertTelemetry', () => {
-  it('appends in order', () => {
-    let buf: Telemetry[] = [];
-    for (let k = 0; k < 3; k++) buf = insertTelemetry(buf, at(1794708000 + 2 * k, k)).buffer;
-    expect(buf.map((t) => t.seq)).toEqual([0, 1, 2]);
-  });
-  it('inserts late samples at the right place and flags them', () => {
-    const r = insertTelemetry([at(1794708000, 0), at(1794708004, 2)], at(1794708002, 1));
-    expect(r.outOfOrder).toBe(true);
-    expect(r.buffer.map((t) => t.seq)).toEqual([0, 1, 2]);
-  });
-  it('drops duplicates by boot_id and seq', () => {
-    const r = insertTelemetry([at(1794708000, 0), at(1794708002, 1)], at(1794708002, 1));
-    expect(r.duplicate).toBe(true);
-    expect(r.buffer).toHaveLength(2);
-  });
-  it('keeps samples with same seq from a different boot', () => {
-    const r = insertTelemetry([at(1794708000, 0)], at(1794708000, 0, { boot_id: 'aaaaaaaa' }));
-    expect(r.duplicate).toBe(false);
-    expect(r.buffer).toHaveLength(2);
-  });
-  it('trims by span and max length', () => {
-    const buf = [at(1794700000, 0), at(1794708000, 1)];
-    expect(insertTelemetry(buf, at(1794708002, 2), { spanS: 60 }).buffer.map((t) => t.seq)).toEqual([1, 2]);
-    expect(insertTelemetry(buf, at(1794708002, 2), { max: 2 }).buffer.map((t) => t.seq)).toEqual([1, 2]);
-  });
-});
+function payload(ts: number, over: Partial<{ t: number; k: number; mcb: number | boolean; alarm: number | null; p: number }> = {}): GatewayTelemetry {
+  const t = over.t ?? 31;
+  return {
+    timestamp: formatWib(ts),
+    pzem: { v: 219.9, i: 0.05, p: over.p ?? 3, e_wh: 74, e_kwh: 0.074, f: 50, pf: 0.3, alarm: (over.alarm ?? 0) as 0 },
+    md02: { '1': { temperature: t, humidity: 50 }, '2': { temperature: t, humidity: 50 }, '3': { temperature: t, humidity: 50 } },
+    control: { k1: (over.k ?? 0) as 0, k2: (over.k ?? 0) as 0, k3: (over.k ?? 0) as 0 },
+    mcbClosedStatus: over.mcb ?? 1,
+  } as GatewayTelemetry;
+}
 
-/** Browser clock for reducer tests, a little after the fixture ts. */
-const T0 = 1794709000 * 1000;
+function feed(state: LiveState, ts: number, over?: Parameters<typeof payload>[1], nowMs = nowOf(ts)): LiveState {
+  const action: LiveAction = { type: 'message', raw: JSON.stringify(payload(ts, over)), nowMs };
+  return liveReducer(state, action);
+}
 
-describe('liveReducer', () => {
-  const s0 = initialLiveState();
-  it('late sample does not replace latest', () => {
-    let s = liveReducer(s0, { type: 'telemetry', msg: at(1794708010, 5), nowMs: T0 + 1000 });
-    s = liveReducer(s, { type: 'telemetry', msg: at(1794708002, 1), nowMs: T0 + 2000 });
-    expect(s.latest?.seq).toBe(5);
-    expect(s.latestAdvancedAtMs).toBe(T0 + 1000);
-    expect(s.telemetry.map((t) => t.seq)).toEqual([1, 5]);
+describe('normalize + dedup + order pipeline', () => {
+  it('accepts valid messages, sorts, and keeps the greatest ts as latest', () => {
+    let s = initialLiveState();
+    s = feed(s, T0 + 10);
+    s = feed(s, T0 + 5, undefined, nowOf(T0 + 12)); // late
+    s = feed(s, T0 + 15);
+    expect(s.readings.map((r) => r.ts)).toEqual([T0 + 5, T0 + 10, T0 + 15]);
+    expect(s.latest?.ts).toBe(T0 + 15);
+    expect(s.stats.accepted).toBe(3);
     expect(s.stats.outOfOrder).toBe(1);
   });
-  it('follows only the first device seen (or the configured one)', () => {
-    let s = liveReducer(s0, { type: 'telemetry', msg: at(1794708000, 0), nowMs: T0 + 0 });
-    s = liveReducer(s, { type: 'telemetry', msg: at(1794708002, 1, { device_id: 'em-other-02' }), nowMs: T0 + 0 });
-    expect(s.telemetry).toHaveLength(1);
-    expect(s.stats.ignored).toBe(1);
-    const cfg = liveReducer(initialLiveState('em-other-02'), { type: 'telemetry', msg: at(1794708000, 0), nowMs: T0 + 0 });
-    expect(cfg.telemetry).toHaveLength(0);
-  });
-  it('ignores a stale LWT from an older boot', () => {
-    let s = liveReducer(s0, { type: 'status', msg: { ...(online as Status), boot_id: 'bbbbbbbb' }, nowMs: T0 + 0 });
-    s = liveReducer(s, { type: 'status', msg: offline as Status, nowMs: T0 + 1 });
-    expect(s.status?.state).toBe('online');
-    s = liveReducer(s, { type: 'status', msg: { ...(offline as Status), boot_id: 'bbbbbbbb' }, nowMs: T0 + 2 });
-    expect(s.status?.state).toBe('offline');
-  });
-  it('dedups events and sorts newest first', () => {
-    let s: LiveState = s0;
-    s = liveReducer(s, { type: 'event', msg: utilityDown as DeviceEvent, nowMs: T0 + 0 });
-    s = liveReducer(s, { type: 'event', msg: atsTransfer as DeviceEvent, nowMs: T0 + 0 });
-    s = liveReducer(s, { type: 'event', msg: atsTransfer as DeviceEvent, nowMs: T0 + 0 });
-    expect(s.events.map((e) => e.type)).toEqual(['ats_transfer', 'utility_down']);
-    expect(s.events[1].severity).toBe('warning');
-  });
-});
 
-describe('future ts filter', () => {
-  const nowS = T0 / 1000;
-  it('isFutureTs allows up to 60 s ahead and ignores missing ts', () => {
-    expect(isFutureTs(nowS + 60, T0)).toBe(false);
-    expect(isFutureTs(nowS + 61, T0)).toBe(true);
-    expect(isFutureTs(undefined, T0)).toBe(false);
-  });
-  it('drops a spoofed future telemetry: latest and buffer stay intact, counted in stats', () => {
-    let s = liveReducer(initialLiveState(), { type: 'telemetry', msg: at(nowS - 4, 1), nowMs: T0 });
-    s = liveReducer(s, { type: 'telemetry', msg: at(4102444800, 999), nowMs: T0 + 100 });
-    s = liveReducer(s, { type: 'telemetry', msg: at(nowS - 2, 2), nowMs: T0 + 200 });
-    expect(s.latest?.seq).toBe(2);
-    expect(s.latestAdvancedAtMs).toBe(T0 + 200);
-    expect(s.telemetry.map((t) => t.seq)).toEqual([1, 2]);
-    expect(s.stats.future).toBe(1);
+  it('counts duplicates by ts_wib and does not add a reading', () => {
+    let s = feed(initialLiveState(), T0);
+    s = feed(s, T0, undefined, nowOf(T0) + 100);
+    expect(s.readings).toHaveLength(1);
+    expect(s.stats.duplicate).toBe(1);
     expect(s.stats.received).toBe(2);
+    expect(s.stats.accepted).toBe(1);
   });
-  it('keeps a sample within the tolerance', () => {
-    const s = liveReducer(initialLiveState(), { type: 'telemetry', msg: at(nowS + 30, 1), nowMs: T0 });
-    expect(s.latest?.seq).toBe(1);
-    expect(s.stats.future).toBe(0);
+
+  it('ignores and counts invalid payloads with the reason', () => {
+    let s = initialLiveState();
+    s = liveReducer(s, { type: 'message', raw: '{not json', nowMs: nowOf(T0) });
+    s = liveReducer(s, { type: 'message', raw: JSON.stringify({ timestamp: 'x' }), nowMs: nowOf(T0) });
+    expect(s.readings).toHaveLength(0);
+    expect(s.stats.invalid).toBe(2);
+    expect(s.stats.invalidByCode.INVALID_JSON).toBe(1);
+    expect(s.stats.invalidByCode.SCHEMA_INVALID).toBe(1);
+    expect(s.stats.lastInvalid?.code).toBe('SCHEMA_INVALID');
+    expect(s.lastRaw?.text).toContain('timestamp');
   });
-  it('drops future events and online status', () => {
-    let s = liveReducer(initialLiveState(), { type: 'event', msg: { ...(utilityDown as DeviceEvent), ts: nowS + 3600 }, nowMs: T0 });
-    s = liveReducer(s, { type: 'status', msg: { ...(online as Status), ts: nowS + 3600 } as Status, nowMs: T0 });
+
+  it('drops timestamps more than 60 s in the future', () => {
+    const s = liveReducer(initialLiveState(), { type: 'message', raw: JSON.stringify(payload(T0 + 120)), nowMs: nowOf(T0) });
+    expect(s.latest).toBeNull();
+    expect(s.stats.lastInvalid?.code).toBe('TS_IN_FUTURE');
+    const ok = liveReducer(initialLiveState(), { type: 'message', raw: JSON.stringify(payload(T0 + 50)), nowMs: nowOf(T0) });
+    expect(ok.latest).not.toBeNull();
+  });
+
+  it('accepts boolean and numeric mcbClosedStatus', () => {
+    expect(feed(initialLiveState(), T0, { mcb: true }).latest?.mcb).toBe(1);
+    expect(feed(initialLiveState(), T0, { mcb: 0 }).latest?.mcb).toBe(0);
+  });
+
+  it('trims the buffer by span', () => {
+    let buf: ReturnType<typeof insertReading>['buffer'] = [];
+    for (let k = 0; k < 500; k++) buf = insertReading(buf, demoReadingAt(T0 + k * 5), { spanS: 600 }).buffer;
+    expect(buf[buf.length - 1].ts - buf[0].ts).toBeLessThanOrEqual(600);
+  });
+});
+
+describe('live events with hysteresis', () => {
+  it('emits one room_hot for 35.5 -> 36.2 -> 35.6 -> 36.1 and clears below 35', () => {
+    let s = initialLiveState();
+    const temps = [35.5, 36.2, 35.6, 36.1, 34.9];
+    temps.forEach((t, k) => (s = feed(s, T0 + k * 5, { t })));
+    const types = s.events.map((e) => e.type).filter((t) => t.startsWith('room_hot'));
+    expect(types.filter((t) => t === 'room_hot')).toHaveLength(3); // rooms 1..3 once each
+    expect(types.filter((t) => t === 'room_hot_cleared')).toHaveLength(3);
+    expect(s.eventState?.hot).toEqual([false, false, false]);
+  });
+
+  it('reports mcb_trip and fan_blocked on transition', () => {
+    let s = feed(initialLiveState(), T0, { k: 1, mcb: 1 });
+    s = feed(s, T0 + 5, { k: 1, mcb: 0 });
+    const types = s.events.map((e) => e.type);
+    expect(types).toContain('mcb_trip');
+    expect(types.filter((t) => t === 'fan_blocked')).toHaveLength(3);
+  });
+
+  it('late readings do not derive events', () => {
+    let s = feed(initialLiveState(), T0 + 10, { mcb: 1 });
+    s = feed(s, T0 + 5, { mcb: 0 });
     expect(s.events).toHaveLength(0);
-    expect(s.status).toBeNull();
-    expect(s.stats.future).toBe(2);
-  });
-  it('a future sample from a new device does not pick the followed device', () => {
-    let s = liveReducer(initialLiveState(), { type: 'telemetry', msg: at(4102444800, 0, { device_id: 'em-fake-99' }), nowMs: T0 });
-    expect(s.deviceId).toBeNull();
-    s = liveReducer(s, { type: 'telemetry', msg: at(nowS, 1), nowMs: T0 });
-    expect(s.deviceId).toBe(base.device_id);
-    expect(s.seenDevices).toEqual([base.device_id]);
-  });
-  it('offline LWT without ts is still accepted', () => {
-    const s = liveReducer(initialLiveState(), { type: 'status', msg: offline as Status, nowMs: T0 });
-    expect(s.status?.state).toBe('offline');
   });
 });
 
-describe('multiple devices', () => {
-  it('noteDevice records distinct ids up to a limit', () => {
-    expect(noteDevice(['a1a'], 'a1a')).toEqual(['a1a']);
-    expect(noteDevice(['a1a'], 'b2b')).toEqual(['a1a', 'b2b']);
-    expect(noteDevice(['a1a', 'b2b'], 'c3c', 2)).toEqual(['a1a', 'b2b']);
+describe('link status', () => {
+  const base = { broker: 'connected' as const, nowMs: 100_000 };
+  it('is connecting, then waiting, then online', () => {
+    expect(classifyLink({ ...base, broker: 'connecting', latestAdvancedAtMs: null }).state).toBe('broker-down');
+    expect(classifyLink({ ...base, latestAdvancedAtMs: null }).state).toBe('waiting');
+    const l = classifyLink({ ...base, latestAdvancedAtMs: 95_000 });
+    expect(l.state).toBe('online');
+    expect(l.ageS).toBe(5);
   });
-  it('warns about other devices when following the first one seen', () => {
-    let s = liveReducer(initialLiveState(), { type: 'telemetry', msg: at(1794708000, 0), nowMs: T0 });
-    expect(otherDevices(s)).toEqual([]);
-    s = liveReducer(s, { type: 'event', msg: { ...(utilityDown as DeviceEvent), device_id: 'em-other-02' }, nowMs: T0 });
-    s = liveReducer(s, { type: 'telemetry', msg: at(1794708002, 1, { device_id: 'em-other-02' }), nowMs: T0 });
-    expect(s.deviceId).toBe(base.device_id);
-    expect(otherDevices(s)).toEqual(['em-other-02']);
-    expect(s.stats.ignored).toBe(2);
+  it('goes offline after STALE_AFTER_S', () => {
+    expect(classifyLink({ ...base, latestAdvancedAtMs: 70_000 }).state).toBe('online');
+    expect(classifyLink({ ...base, latestAdvancedAtMs: 69_000 }).state).toBe('offline');
   });
-  it('no warning when NEXT_PUBLIC_DEVICE_ID is configured', () => {
-    let s = liveReducer(initialLiveState('em-other-02'), { type: 'telemetry', msg: at(1794708000, 0), nowMs: T0 });
-    s = liveReducer(s, { type: 'telemetry', msg: at(1794708002, 1, { device_id: 'em-other-02' }), nowMs: T0 });
-    expect(s.seenDevices).toHaveLength(2);
-    expect(otherDevices(s)).toEqual([]);
+  it('shows frozen only while data is fresh', () => {
+    expect(classifyLink({ ...base, latestAdvancedAtMs: 95_000, frozen: true }).state).toBe('frozen');
+    expect(classifyLink({ ...base, latestAdvancedAtMs: 10_000, frozen: true }).state).toBe('offline');
   });
-});
-
-describe('mergeEvents', () => {
-  it('merges live and stored lists with ts and seq ordering', () => {
-    const a = toStoredEvent(utilityDown as DeviceEvent, 1);
-    const b = toStoredEvent(atsTransfer as DeviceEvent, 1);
-    const sameTs = toStoredEvent({ ...(atsTransfer as DeviceEvent), seq: 9 }, 1);
-    expect(mergeEvents([a], [b, a], [sameTs]).map((e) => e.seq)).toEqual([9, 4, 3]);
+  it('broker down wins over data age', () => {
+    expect(classifyLink({ ...base, broker: 'reconnecting', latestAdvancedAtMs: 99_000 }).state).toBe('broker-down');
   });
 });
 
-describe('classifyLink', () => {
-  const input = {
-    broker: 'connected' as const,
-    status: online as Status,
-    statusReceivedAtMs: 0,
-    latest: at(1794708000, 1),
-    latestAdvancedAtMs: 100_000,
-    nowMs: 105_000,
-  };
-  it('online when data is fresh', () => {
-    expect(classifyLink(input).state).toBe('online');
+describe('frozen detection', () => {
+  it('detects identical values over 120 s with moving timestamps', () => {
+    const rs = Array.from({ length: 30 }, (_, k) => ({ ...demoReadingAt(T0), ts: T0 + k * 5, ts_wib: formatWib(T0 + k * 5) }));
+    expect(detectFrozen(rs)).toBe(true);
+    expect(detectFrozen(rs.slice(0, 20))).toBe(false); // span 95 s
   });
-  it('stale after 10 seconds without new data', () => {
-    expect(classifyLink({ ...input, nowMs: 110_000 }).state).toBe('online');
-    expect(classifyLink({ ...input, nowMs: 110_001 }).state).toBe('stale');
+  it('is not frozen when any value changed inside the window', () => {
+    const rs = Array.from({ length: 30 }, (_, k) => ({ ...demoReadingAt(T0), ts: T0 + k * 5, ts_wib: formatWib(T0 + k * 5), p: k === 12 ? 9 : 3 }));
+    expect(detectFrozen(rs)).toBe(false);
   });
-  it('offline on LWT unless newer data arrived after it', () => {
-    expect(classifyLink({ ...input, status: offline as Status, statusReceivedAtMs: 101_000 }).state).toBe('offline');
-    expect(classifyLink({ ...input, status: offline as Status, statusReceivedAtMs: 99_000 }).state).toBe('online');
-    expect(
-      classifyLink({ ...input, status: { ...(offline as Status), boot_id: 'cccccccc' }, statusReceivedAtMs: 101_000 }).state,
-    ).toBe('online');
-  });
-  it('waiting with no data, broker-down when not connected', () => {
-    expect(classifyLink({ ...input, latest: null, latestAdvancedAtMs: null }).state).toBe('waiting');
-    expect(classifyLink({ ...input, broker: 'reconnecting' }).state).toBe('broker-down');
+  it('recovers once values change again', () => {
+    const rs = Array.from({ length: 30 }, (_, k) => ({ ...demoReadingAt(T0), ts: T0 + k * 5, ts_wib: formatWib(T0 + k * 5), p: k === 29 ? 9 : 3 }));
+    expect(detectFrozen(rs)).toBe(false);
   });
 });
 
-describe('batteryFlow and alarms', () => {
-  it('classifies signed battery current', () => {
-    expect(batteryFlow(0.214)).toBe('charging');
-    expect(batteryFlow(-1.96)).toBe('discharging');
-    expect(batteryFlow(0.01)).toBe('idle');
+describe('active alarms and effective fan', () => {
+  const online = { state: 'online' as const };
+  const read = (over: Parameters<typeof payload>[1]) => feed(initialLiveState(), T0, over).latest!;
+
+  it('shows the fan off when the MCB tripped even though kN = 1', () => {
+    const r = read({ k: 1, mcb: 0 });
+    expect([r.k1, r.fan1]).toEqual([1, 0]);
+    expect(blockedFans(r)).toEqual([1, 2, 3]);
+    const keys = activeAlarms(r, online).map((a) => a.key);
+    expect(keys).toEqual(expect.arrayContaining(['mcb_trip', 'fan_blocked']));
   });
-  it('lists active alarms most severe first', () => {
-    expect(activeAlarms(base)).toEqual([]);
-    expect(activeAlarms(discharging as Telemetry).map((a) => a.key)).toEqual(['utility_down']);
-    expect(activeAlarms(critical as Telemetry).map((a) => a.key)).toEqual(['battery_critical', 'battery_low', 'utility_down']);
-    expect(activeAlarms(null)).toEqual([]);
+  it('has no alarm in the normal state', () => {
+    expect(activeAlarms(read({ k: 0, mcb: 1 }), online)).toEqual([]);
+  });
+  it('flags hot rooms by hysteresis state, falling back to 36 C', () => {
+    const r = read({ t: 35.5 });
+    expect(hotRooms(r, [true, false, false])).toEqual([true, false, false]);
+    expect(hotRooms(read({ t: 36 }))).toEqual([true, true, true]);
+    expect(activeAlarms(read({ t: 36.4 }), online, [true, true, true]).map((a) => a.key)).toContain('room_hot');
+  });
+  it('flags PZEM alarm, frozen, offline, broker down', () => {
+    expect(activeAlarms(read({ alarm: 1 }), online).map((a) => a.key)).toContain('pzem_alarm');
+    const r = read({});
+    expect(activeAlarms(r, { state: 'frozen' }).map((a) => a.key)).toContain('frozen');
+    expect(activeAlarms(r, { state: 'offline' })[0].key).toBe('offline');
+    expect(activeAlarms(r, { state: 'broker-down' }).map((a) => a.key)).toContain('broker_down');
+    expect(activeAlarms(null, { state: 'waiting' })).toEqual([]);
+  });
+  it('orders critical before warning', () => {
+    const list = activeAlarms(read({ k: 1, mcb: 0, alarm: 1 }), online);
+    expect(list[0].severity).toBe('critical');
+    expect(list[list.length - 1].severity).toBe('warning');
+  });
+});
+
+describe('alarm history', () => {
+  it('pairs raise and clear per alarm and room with duration', () => {
+    let s = feed(initialLiveState(), T0, { t: 30 });
+    s = feed(s, T0 + 5, { t: 37 });
+    s = feed(s, T0 + 65, { t: 34 });
+    const h = alarmHistory(s.events).filter((r) => r.alarm === 'room_hot' && r.room === 1);
+    expect(h.map((r) => r.phase)).toEqual(['cleared', 'raised']);
+    expect(h[0].durationS).toBe(60);
+    expect(h[1].durationS).toBe(60);
+  });
+});
+
+describe('diagnostics statistics', () => {
+  it('computes average and maximum interval between new readings, ignoring duplicates and outages', () => {
+    let s = initialLiveState();
+    s = liveReducer(s, { type: 'broker', state: 'connected' });
+    const arrivals = [0, 5, 10, 35];
+    arrivals.forEach((a) => (s = feed(s, T0 + a, undefined, nowOf(T0) + a * 1000)));
+    s = feed(s, T0 + 35, undefined, nowOf(T0) + 35_100); // duplicate
+    expect(intervalStats(s.stats)).toEqual({ avgS: 35 / 3, maxS: 25 });
+    s = liveReducer(s, { type: 'broker', state: 'offline' });
+    s = liveReducer(s, { type: 'broker', state: 'connected' });
+    s = feed(s, T0 + 200, undefined, nowOf(T0) + 200_000);
+    expect(intervalStats(s.stats).maxS).toBe(25);
+    expect(s.stats.duplicate).toBe(1);
+  });
+  it('reports no interval before two readings', () => {
+    expect(intervalStats(feed(initialLiveState(), T0).stats)).toEqual({ avgS: null, maxS: null });
+  });
+  it('silent backfill is not counted', () => {
+    const s = liveReducer(initialLiveState(), { type: 'message', raw: JSON.stringify(payload(T0)), nowMs: nowOf(T0), silent: true });
+    expect(s.stats.received).toBe(0);
+    expect(s.readings).toHaveLength(1);
   });
 });

@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import normal from 'energy-monitor-contract/fixtures/valid/telemetry.utility-normal.json';
-import type { Telemetry } from '@/lib/contract';
+import type { Reading } from '@/lib/contract';
+import { demoReadingAt } from '@/lib/demo';
 import { buildSparkline, sparkScale, sparkWindow } from '@/lib/sparkline';
 
-const tel = (ts: number, p: number): Telemetry => ({ ...(normal as Telemetry), ts, load_p: p });
+const tel = (ts: number, p: number): Reading => ({ ...demoReadingAt(1794707760), ts, p });
 
 describe('sparkWindow', () => {
   it('keeps only the last window measured from the newest ts', () => {
     const buf = [tel(0, 1), tel(100, 2), tel(250, 3), tel(400, 4)];
-    expect(sparkWindow(buf, (t) => t.load_p, 300)).toEqual([
+    expect(sparkWindow(buf, (t) => t.p, 300)).toEqual([
       { t: 100, v: 2 },
       { t: 250, v: 3 },
       { t: 400, v: 4 },
@@ -16,9 +16,9 @@ describe('sparkWindow', () => {
   });
 
   it('skips non-finite values and handles an empty buffer', () => {
-    expect(sparkWindow([], (t) => t.load_p)).toEqual([]);
+    expect(sparkWindow([], (t) => t.p)).toEqual([]);
     const buf = [tel(0, Number.NaN), tel(2, 5)];
-    expect(sparkWindow(buf, (t) => t.load_p)).toEqual([{ t: 2, v: 5 }]);
+    expect(sparkWindow(buf, (t) => t.p)).toEqual([{ t: 2, v: 5 }]);
     expect(sparkWindow(buf, () => null)).toEqual([]);
   });
 });

@@ -3,7 +3,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { formatAge, formatClock } from '@/lib/format';
-import { linkTone } from '@/lib/diagram';
+import { linkTone } from '@/lib/tone';
 import { NAV_ITEMS, isActivePath, navTitle } from '@/lib/nav';
 import { documentTitle } from '@/lib/title';
 import { useDocumentTitle } from '@/hooks/useDocumentTitle';
@@ -52,8 +52,8 @@ function Sidebar({ open, onNavigate }: { open: boolean; onNavigate: () => void }
       <div className="flex h-12 shrink-0 items-center gap-2.5 border-b border-side-line px-3.5">
         <BrandGlyph className="h-7 w-7 shrink-0" />
         <div className="min-w-0 leading-tight lg:navc:sr-only">
-          <div className="truncate text-sm font-bold tracking-wide">Monitor Daya DC</div>
-          <div className="truncate text-[11px] text-side-muted">Cadangan baterai 12 V</div>
+          <div className="truncate text-sm font-bold tracking-wide">Panel Datacenter</div>
+          <div className="truncate text-[11px] text-side-muted">Monitoring simulasi</div>
         </div>
         <button
           type="button"
@@ -100,7 +100,7 @@ function Sidebar({ open, onNavigate }: { open: boolean; onNavigate: () => void }
       </nav>
 
       <div className="border-t border-side-line px-4 py-3 text-[11px] leading-snug text-side-muted lg:navc:sr-only">
-        Hanya baca. Tidak ada perintah kontrol ke perangkat.
+        Hanya baca. Tidak ada perintah kontrol ke panel.
       </div>
     </aside>
   );
@@ -108,10 +108,9 @@ function Sidebar({ open, onNavigate }: { open: boolean; onNavigate: () => void }
 
 function TopBar({ onMenu, menuOpen }: { onMenu: () => void; menuOpen: boolean }) {
   const pathname = usePathname();
-  const { link, live, current, nowMs, cfg } = useLive();
+  const { link, nowMs, cfg } = useLive();
   const collapsed = useSyncExternalStore(subscribeNav, isCollapsed, () => false);
   const tone = linkTone(link);
-  const deviceId = live.deviceId ?? current?.device_id ?? null;
   const iconBtn = `h-9 w-9 items-center justify-center rounded-sm text-muted hover:bg-panel-2 hover:text-ink ${focusRing}`;
 
   return (
@@ -133,7 +132,7 @@ function TopBar({ onMenu, menuOpen }: { onMenu: () => void; menuOpen: boolean })
       <div className="flex min-w-0 items-baseline gap-3">
         <h1 className="truncate text-base font-bold tracking-tight sm:text-lg">{navTitle(pathname)}</h1>
         <span className="hidden truncate text-sm text-muted md:inline">
-          Perangkat <span className="num font-medium text-ink">{deviceId ?? 'belum terdeteksi'}</span>
+          Gateway <span className="font-medium text-ink">Smart Edge Module</span>
         </span>
       </div>
 
@@ -149,7 +148,7 @@ function TopBar({ onMenu, menuOpen }: { onMenu: () => void; menuOpen: boolean })
           <div className="leading-tight">
             <div className="text-xs font-bold uppercase tracking-wider sm:text-sm">{link.label}</div>
             <div className="hidden text-[11px] text-muted sm:block">
-              {link.state === 'broker-down' || link.state === 'offline' ? link.detail : `Data ${formatAge(link.ageS)}`}
+              {link.state === 'broker-down' || link.state === 'offline' || link.state === 'frozen' ? link.detail : `Data ${formatAge(link.ageS)}`}
             </div>
           </div>
         </div>
@@ -187,7 +186,7 @@ function KioskCorner() {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const [open, setOpen] = useState(false);
-  const { cfg, alarms, stale, others, live, fromStore } = useLive();
+  const { cfg, alarms } = useLive();
   const pathname = usePathname();
   const kiosk = useKiosk();
   useDocumentTitle(documentTitle(navTitle(pathname), alarms));
@@ -216,32 +215,19 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         {cfg.demo && !kiosk ? (
           <p className="border-b border-line bg-panel-2 px-3 py-1.5 text-xs text-muted sm:px-4">
-            <span className="font-bold text-load">Mode demo.</span> Data dibangkitkan dari fixture kontrak karena {cfg.demoReason}. Satu siklus
-            berlangsung 4 menit: PLN padam setelah 150 detik, ATS pindah ke baterai, lalu PLN pulih.
+            <span className="font-bold text-load">Mode demo.</span> Data sintetis karena {cfg.demoReason}. Siklus 5 menit: suhu naik per ruang, kipas
+            menyala di 36 °C dan mati di 35 °C, MCB trip, alarm PZEM; tiap 20 menit gateway membeku sekitar 4 menit.
           </p>
         ) : null}
 
         <main id="konten" className={`flex flex-1 flex-col gap-3 p-3 sm:p-4 ${kiosk ? 'min-h-0 pb-14 lg:overflow-auto' : ''}`}>
-          <AlarmBanner alarms={alarms} stale={stale} />
-
-          {others.length > 0 ? (
-            <div role="alert" className="flex flex-wrap items-center gap-x-3 gap-y-1 border border-warn bg-panel">
-              <span className="self-stretch bg-cell-warn px-3 py-2 text-sm font-bold uppercase tracking-wider text-white">Perangkat lain</span>
-              <p className="px-1 py-2 text-sm">
-                Dashboard mengikuti <span className="num font-semibold">{live.deviceId}</span>. Pesan dari{' '}
-                <span className="num font-semibold">{others.join(', ')}</span> diabaikan. Isi NEXT_PUBLIC_DEVICE_ID agar dashboard hanya
-                mengikuti perangkat yang benar.
-              </p>
-            </div>
-          ) : null}
-
-          {fromStore && !kiosk ? <p className="text-sm text-muted">Menampilkan pembacaan terakhir yang tersimpan sambil menunggu data live.</p> : null}
+          <AlarmBanner alarms={alarms} />
 
           {children}
 
           {kiosk ? null : (
             <footer className="mt-auto pt-2 text-xs text-muted">
-              Dashboard hanya baca. Tidak ada perintah kontrol yang dikirim ke perangkat. Waktu ditampilkan dalam WIB.
+              Dashboard hanya baca. Tidak ada perintah kontrol yang dikirim ke panel. Waktu ditampilkan dalam WIB.
             </footer>
           )}
         </main>

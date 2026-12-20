@@ -1,8 +1,0 @@
-# Used by BuildKit for: docker build -f bridge/Dockerfile .  (paths relative to repo root)
-**/node_modules
-**/.env
-**/data
-**/*.log
-.git
-web
-firmware

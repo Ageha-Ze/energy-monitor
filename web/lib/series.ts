@@ -1,156 +1,256 @@
-// Pure chart-series logic: convert telemetry and range points, merge history with live buffer, mark gaps.
-import type { RangePoint, Telemetry } from './contract';
+// Pure chart-series logic for the history pages: normalize raw and bucketed rows into one shape,
+// break lines at data gaps, build status timelines (effective fan, MCB), and find frozen spans.
+import { DOWNSAMPLE_BUCKET_S, FROZEN_MIN_SPAN_S, STALE_AFTER_S } from 'energy-monitor-contract/core';
+import type { Bit, RangeData, Reading, Reading1m } from 'energy-monitor-contract';
 
-export const TELEMETRY_INTERVAL_S = 2;
+export type RoomNo = 1 | 2 | 3;
+export const ROOM_NUMBERS: readonly RoomNo[] = [1, 2, 3];
+const RAW_INTERVAL_S = 5;
 
-export interface ChartPoint {
+export interface ChartRow {
   ts: number;
-  utility_v: number | null;
-  utility_i: number | null;
-  utility_p: number | null;
-  battery_v: number | null;
-  battery_i: number | null;
-  battery_p: number | null;
-  load_p: number | null;
-  soc_pct: number | null;
+  t1: number | null;
+  t2: number | null;
+  t3: number | null;
+  /** [min, max] within the bucket; null for raw rows or when unavailable. */
+  t1Band: [number, number] | null;
+  t2Band: [number, number] | null;
+  t3Band: [number, number] | null;
+  h1: number | null;
+  h2: number | null;
+  h3: number | null;
+  v: number | null;
+  i: number | null;
+  p: number | null;
+  e_wh: number | null;
+  /** Effective fan state per room: 1 only if relay is on and MCB is connected. */
+  fan1: Bit | null;
+  fan2: Bit | null;
+  fan3: Bit | null;
+  /** 1 connected, 0 tripped (a trip at any time inside a bucket counts as 0). */
+  mcb: Bit | null;
+  pf: number | null;
 }
 
-export function fromTelemetry(t: Telemetry): ChartPoint {
+export interface SeriesData {
+  rows: ChartRow[];
+  /** Bucket size in seconds, 0 for raw. */
+  bucketS: number;
+  hasBand: boolean;
+}
+
+function band(lo: number | null, hi: number | null): [number, number] | null {
+  return lo !== null && hi !== null ? [lo, hi] : null;
+}
+
+function fromReading(r: Reading): ChartRow {
   return {
-    ts: t.ts,
-    utility_v: t.utility.v,
-    utility_i: t.utility.i,
-    utility_p: t.utility.p,
-    battery_v: t.battery.v,
-    battery_i: t.battery.i,
-    battery_p: t.battery.p,
-    load_p: t.load_p,
-    soc_pct: t.soc_pct,
+    ts: r.ts,
+    t1: r.t1, t2: r.t2, t3: r.t3,
+    t1Band: null, t2Band: null, t3Band: null,
+    h1: r.h1, h2: r.h2, h3: r.h3,
+    v: r.v, i: r.i, p: r.p, e_wh: r.e_wh, pf: r.pf,
+    fan1: r.fan1, fan2: r.fan2, fan3: r.fan3,
+    mcb: r.mcb,
   };
 }
 
-export function fromRangePoint(p: RangePoint): ChartPoint {
+function fromReading1m(r: Reading1m): ChartRow {
   return {
-    ts: p.ts,
-    utility_v: p.utility.v,
-    utility_i: p.utility.i,
-    utility_p: p.utility.p,
-    battery_v: p.battery.v,
-    battery_i: p.battery.i,
-    battery_p: p.battery.p,
-    load_p: p.load_p,
-    soc_pct: p.soc_pct,
+    ts: r.ts,
+    t1: r.t1_avg, t2: r.t2_avg, t3: r.t3_avg,
+    t1Band: band(r.t1_min, r.t1_max), t2Band: band(r.t2_min, r.t2_max), t3Band: band(r.t3_min, r.t3_max),
+    h1: r.h1_avg, h2: r.h2_avg, h3: r.h3_avg,
+    v: r.v_avg, i: r.i_avg, p: r.p_avg, e_wh: r.e_wh_last, pf: r.pf_avg,
+    fan1: r.fan1_last, fan2: r.fan2_last, fan3: r.fan3_last,
+    // mcb_min is 0 when the MCB tripped at any moment of the minute.
+    mcb: r.mcb_min === 0 ? 0 : r.mcb_last,
   };
 }
 
-function gapPoint(ts: number): ChartPoint {
+function emptyRow(ts: number): ChartRow {
   return {
     ts,
-    utility_v: null,
-    utility_i: null,
-    utility_p: null,
-    battery_v: null,
-    battery_i: null,
-    battery_p: null,
-    load_p: null,
-    soc_pct: null,
+    t1: null, t2: null, t3: null, t1Band: null, t2Band: null, t3Band: null,
+    h1: null, h2: null, h3: null, v: null, i: null, p: null, e_wh: null, pf: null,
+    fan1: null, fan2: null, fan3: null, mcb: null,
   };
 }
 
-export interface MergeInput {
-  history: readonly RangePoint[];
-  /** Bucket size of history (0 for raw). */
-  bucketS: number;
-  live: readonly Telemetry[];
-  /** Visible window [from, to), epoch seconds. */
-  from: number;
-  to: number;
+/** Largest ts difference still treated as continuous data. */
+export function gapLimitS(bucketS: number): number {
+  return bucketS > 0 ? bucketS * 1.5 : STALE_AFTER_S;
 }
 
-/**
- * History is authoritative up to the end of its last bucket; live samples fill in after that.
- * Live samples are bucket-averaged to the history resolution so the line stays consistent.
- */
-export function mergeSeries({ history, bucketS, live, from, to }: MergeInput): ChartPoint[] {
-  const hist = history.filter((p) => p.ts >= from && p.ts < to).map(fromRangePoint);
-  const lastHistTs = hist.length > 0 ? hist[hist.length - 1].ts : -Infinity;
-  // A bucket labelled ts covers [ts, ts + bucketS). Raw history covers up to its own ts.
-  const cutoff = bucketS > 0 ? lastHistTs + bucketS : lastHistTs + 1;
-  const liveInRange = live.filter((t) => t.ts >= from && t.ts < to && t.ts >= cutoff).map(fromTelemetry);
-  const tail = bucketS > 0 ? bucketize(liveInRange, bucketS) : liveInRange;
-
-  const merged = [...hist, ...tail].sort((a, b) => a.ts - b.ts);
-  // Drop duplicate timestamps, keep the first (history wins).
-  const out: ChartPoint[] = [];
-  for (const p of merged) {
-    if (out.length > 0 && out[out.length - 1].ts === p.ts) continue;
-    out.push(p);
-  }
-  return insertGaps(out, Math.max(bucketS, TELEMETRY_INTERVAL_S));
-}
-
-const NUMERIC_KEYS = [
-  'utility_v',
-  'utility_i',
-  'utility_p',
-  'battery_v',
-  'battery_i',
-  'battery_p',
-  'load_p',
-  'soc_pct',
-] as const;
-
-/** Averages points into buckets starting at floor(ts / bucketS) * bucketS. Input order does not matter. */
-export function bucketize(points: readonly ChartPoint[], bucketS: number): ChartPoint[] {
-  if (bucketS <= 0) return [...points].sort((a, b) => a.ts - b.ts);
-  const groups = new Map<number, ChartPoint[]>();
-  for (const p of points) {
-    const b = Math.floor(p.ts / bucketS) * bucketS;
-    const g = groups.get(b);
-    if (g) g.push(p);
-    else groups.set(b, [p]);
-  }
-  const out: ChartPoint[] = [];
-  for (const [ts, group] of groups) {
-    const point = gapPoint(ts);
-    for (const key of NUMERIC_KEYS) {
-      let sum = 0;
-      let n = 0;
-      for (const p of group) {
-        const v = p[key];
-        if (v !== null) {
-          sum += v;
-          n++;
-        }
-      }
-      point[key] = n > 0 ? sum / n : null;
-    }
-    out.push(point);
-  }
-  return out.sort((a, b) => a.ts - b.ts);
-}
-
-/**
- * Inserts a null point inside every gap longer than 3 intervals so the chart line breaks
- * instead of drawing a misleading straight segment over missing data.
- */
-export function insertGaps(points: readonly ChartPoint[], intervalS: number): ChartPoint[] {
-  const limit = intervalS * 3;
-  const out: ChartPoint[] = [];
-  for (let k = 0; k < points.length; k++) {
-    if (k > 0 && points[k].ts - points[k - 1].ts > limit) {
-      out.push(gapPoint(points[k - 1].ts + intervalS));
-    }
-    out.push(points[k]);
+/** Inserts an all-null row after every point followed by a gap so chart lines break instead of bridging. */
+export function insertGaps(rows: readonly ChartRow[], bucketS: number): ChartRow[] {
+  const limit = gapLimitS(bucketS);
+  const step = bucketS > 0 ? bucketS : RAW_INTERVAL_S;
+  const out: ChartRow[] = [];
+  for (let k = 0; k < rows.length; k++) {
+    if (k > 0 && rows[k].ts - rows[k - 1].ts > limit) out.push(emptyRow(rows[k - 1].ts + step));
+    out.push(rows[k]);
   }
   return out;
 }
 
+/** Turns an API range result (raw or bucketed) into chart rows, sorted and deduplicated by ts. */
+export function normalizeRange(data: RangeData): SeriesData {
+  const bucketS = DOWNSAMPLE_BUCKET_S[data.resolution] ?? 0;
+  const rows: ChartRow[] =
+    data.resolution === 'raw'
+      ? (data.rows as Reading[]).map(fromReading)
+      : (data.rows as Reading1m[]).map(fromReading1m);
+  rows.sort((a, b) => a.ts - b.ts);
+  const unique = rows.filter((r, k) => k === 0 || r.ts !== rows[k - 1].ts);
+  const hasBand = unique.some((r) => r.t1Band || r.t2Band || r.t3Band);
+  return { rows: unique, bucketS, hasBand };
+}
+
+// ---------- Status timelines ----------
+
+export type TimelineState = 'on' | 'off' | 'nodata';
+export interface TimelineSegment {
+  from: number;
+  to: number;
+  state: TimelineState;
+}
+
+export type TimelineKey = 'fan1' | 'fan2' | 'fan3' | 'mcb';
+
+const toState = (v: Bit | null): TimelineState => (v === 1 ? 'on' : v === 0 ? 'off' : 'nodata');
+
 /**
- * Note for data outside Apps Script retention (contract 1.0.1, optional range field available_from).
- * Returns null when the field is absent or the requested window starts inside retention.
+ * Segments covering [from, to): each row holds its state until the next row (or one interval when the
+ * next row is after a gap), no data in between, equal neighbours merged, clipped to the window.
  */
-export function archiveNote(availableFrom: number | undefined, from: number, fmt: (ts: number) => string): string | null {
-  if (availableFrom === undefined || !Number.isFinite(availableFrom) || from >= availableFrom) return null;
-  return `Data sebelum ${fmt(availableFrom)} tidak tersedia di sini karena sudah melewati masa simpan atau dipindah ke arsip.`;
+export function buildTimeline(
+  rows: readonly ChartRow[],
+  key: TimelineKey,
+  bucketS: number,
+  from: number,
+  to: number,
+): TimelineSegment[] {
+  const limit = gapLimitS(bucketS);
+  const step = bucketS > 0 ? bucketS : RAW_INTERVAL_S;
+  const raw: TimelineSegment[] = [];
+  const push = (a: number, b: number, state: TimelineState) => {
+    const s = Math.max(a, from);
+    const e = Math.min(b, to);
+    if (e <= s) return;
+    const last = raw[raw.length - 1];
+    if (last && last.state === state && last.to === s) last.to = e;
+    else raw.push({ from: s, to: e, state });
+  };
+
+  let cursor = from;
+  for (let k = 0; k < rows.length; k++) {
+    const r = rows[k];
+    const next = rows[k + 1];
+    if (r.ts >= to) break;
+    const holdUntil = next && next.ts - r.ts <= limit ? next.ts : r.ts + step;
+    if (holdUntil <= from) continue;
+    const start = Math.max(r.ts, from);
+    if (start > cursor) push(cursor, start, 'nodata');
+    push(start, holdUntil, toState(r[key]));
+    cursor = Math.max(cursor, holdUntil);
+  }
+  if (cursor < to) push(cursor, to, 'nodata');
+  return raw;
+}
+
+/** Total seconds spent in a state, handy for summaries and tests. */
+export function timelineSeconds(segments: readonly TimelineSegment[], state: TimelineState): number {
+  return segments.reduce((sum, s) => (s.state === state ? sum + (s.to - s.from) : sum), 0);
+}
+
+// ---------- Frozen data ----------
+
+export interface FrozenSpan {
+  from: number;
+  to: number;
+}
+
+const FROZEN_KEYS = ['v', 'i', 'p', 'e_wh', 'pf', 't1', 't2', 't3', 'h1', 'h2', 'h3'] as const;
+
+function sameMeasurements(a: ChartRow, b: ChartRow): boolean {
+  return FROZEN_KEYS.every((k) => a[k] === b[k]);
+}
+const hasMeasurement = (r: ChartRow) => FROZEN_KEYS.some((k) => r[k] !== null);
+
+/** Runs of continuous rows with identical measurements lasting at least minSpanS (same idea as contract isFrozen). */
+export function frozenSpans(rows: readonly ChartRow[], bucketS: number, minSpanS = FROZEN_MIN_SPAN_S): FrozenSpan[] {
+  const limit = gapLimitS(bucketS);
+  const step = bucketS > 0 ? bucketS : 0;
+  const out: FrozenSpan[] = [];
+  let start = 0;
+  const flush = (end: number) => {
+    const first = rows[start];
+    const last = rows[end];
+    if (hasMeasurement(first) && last.ts - first.ts >= minSpanS) out.push({ from: first.ts, to: last.ts + step });
+  };
+  for (let k = 1; k <= rows.length; k++) {
+    const breaks = k === rows.length || rows[k].ts - rows[k - 1].ts > limit || !sameMeasurements(rows[start], rows[k]);
+    if (breaks) {
+      if (rows.length > 0) flush(k - 1);
+      start = k;
+    }
+  }
+  return out;
+}
+
+// ---------- Summary ----------
+
+/**
+ * Energy used in the window in Wh: sum of positive steps of the cumulative counter.
+ * A drop means the meter was reset, so the new value counts as energy since the reset.
+ */
+export function energyUsedWh(rows: readonly ChartRow[]): number | null {
+  let prev: number | null = null;
+  let total = 0;
+  let seen = false;
+  for (const r of rows) {
+    if (r.e_wh === null) continue;
+    if (prev !== null) total += r.e_wh >= prev ? r.e_wh - prev : r.e_wh;
+    prev = r.e_wh;
+    seen = true;
+  }
+  return seen ? total : null;
+}
+
+export interface Stat {
+  min: number | null;
+  max: number | null;
+  avg: number | null;
+}
+
+export function statOf(rows: readonly ChartRow[], pick: (r: ChartRow) => number | null): Stat {
+  let min = Infinity;
+  let max = -Infinity;
+  let sum = 0;
+  let n = 0;
+  for (const r of rows) {
+    const v = pick(r);
+    if (v === null) continue;
+    min = Math.min(min, v);
+    max = Math.max(max, v);
+    sum += v;
+    n++;
+  }
+  return n === 0 ? { min: null, max: null, avg: null } : { min, max, avg: sum / n };
+}
+
+/** Temperature extremes of a room, using the bucket min/max band when present. */
+export function roomTempStat(rows: readonly ChartRow[], room: RoomNo): Stat {
+  const avg = statOf(rows, (r) => r[`t${room}`]);
+  const bandKey = `t${room}Band` as const;
+  let min = avg.min;
+  let max = avg.max;
+  for (const r of rows) {
+    const b = r[bandKey];
+    if (!b) continue;
+    min = min === null ? b[0] : Math.min(min, b[0]);
+    max = max === null ? b[1] : Math.max(max, b[1]);
+  }
+  return { min, max, avg: avg.avg };
 }

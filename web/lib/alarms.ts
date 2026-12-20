@@ -1,30 +1,97 @@
-// Alarm history derived from the event log: each alarm raise and clear, with duration when paired.
-import type { EventSeverity, EventType, StoredEvent } from './contract';
+// Active alarms (from the newest reading and link state) and alarm history (from live events).
+import { FAN_ON_C, type EventSeverity, type EventType, type Reading, type StoredEvent } from './contract';
+import { formatNumber } from './format';
+import type { LinkInfo } from './live';
 import { eventKey } from './live';
 
-export type AlarmKind = 'utility_down' | 'battery_low' | 'battery_critical';
+export type AlarmKey = 'mcb_trip' | 'fan_blocked' | 'room_hot' | 'pzem_alarm' | 'frozen' | 'offline' | 'broker_down';
+
+export interface ActiveAlarm {
+  key: AlarmKey;
+  severity: EventSeverity;
+  title: string;
+  message: string;
+  /** Rooms involved (1..3), empty for panel-level alarms. */
+  rooms: number[];
+}
+
+/** Rooms currently hot: hysteresis state when known, else temperature at or above FAN_ON_C. */
+export function hotRooms(r: Reading | null, hot?: readonly boolean[] | null): boolean[] {
+  if (r === null) return [false, false, false];
+  const temps = [r.t1, r.t2, r.t3];
+  return temps.map((t, i) => (hot ? hot[i] === true && t !== null : t !== null && t >= FAN_ON_C));
+}
+
+/** Rooms whose relay is commanded on while the MCB is tripped. */
+export function blockedFans(r: Reading | null): number[] {
+  if (r === null || r.mcb !== 0) return [];
+  return [r.k1, r.k2, r.k3].flatMap((k, i) => (k === 1 ? [i + 1] : []));
+}
+
+const list = (rooms: readonly number[]) => rooms.map((n) => `ruang ${n}`).join(', ');
+
+/** Alarms most severe first. `hot` is the hysteresis state of the live feed (optional). */
+export function activeAlarms(r: Reading | null, link: Pick<LinkInfo, 'state'>, hot?: readonly boolean[] | null): ActiveAlarm[] {
+  const out: ActiveAlarm[] = [];
+  if (link.state === 'offline') {
+    out.push({ key: 'offline', severity: 'critical', title: 'Gateway offline', message: 'Tidak ada pesan baru dari gateway. Nilai yang tampil adalah data terakhir.', rooms: [] });
+  }
+  if (link.state === 'broker-down') {
+    out.push({ key: 'broker_down', severity: 'warning', title: 'Broker terputus', message: 'Dashboard tidak terhubung ke broker MQTT dan mencoba lagi.', rooms: [] });
+  }
+  if (link.state === 'frozen') {
+    out.push({ key: 'frozen', severity: 'warning', title: 'Data tidak berubah', message: 'Pesan terus datang tetapi seluruh nilai sama selama 2 menit atau lebih. Gateway kemungkinan macet, nilai tidak bisa dipercaya.', rooms: [] });
+  }
+  if (r !== null) {
+    if (r.mcb === 0) {
+      out.push({ key: 'mcb_trip', severity: 'critical', title: 'MCB trip', message: 'Jalur kipas terputus. Kipas tidak berputar walau relay diperintah menyala.', rooms: [] });
+    }
+    const blocked = blockedFans(r);
+    if (blocked.length > 0) {
+      out.push({ key: 'fan_blocked', severity: 'critical', title: 'Kipas terhalang', message: `Diperintah menyala tetapi MCB trip: ${list(blocked)}.`, rooms: blocked });
+    }
+    const rooms = hotRooms(r, hot).flatMap((h, i) => (h ? [i + 1] : []));
+    if (rooms.length > 0) {
+      const temps = [r.t1, r.t2, r.t3];
+      const detail = rooms.map((n) => `ruang ${n} ${formatNumber(temps[n - 1], 1)} °C`).join(', ');
+      out.push({ key: 'room_hot', severity: 'warning', title: 'Ruang panas', message: `Suhu mencapai ${FAN_ON_C} °C atau lebih: ${detail}.`, rooms });
+    }
+    if (r.pzem_alarm === 1) {
+      out.push({ key: 'pzem_alarm', severity: 'warning', title: 'Alarm PZEM', message: 'Power meter melaporkan alarm.', rooms: [] });
+    }
+  }
+  const rank = (s: EventSeverity) => (s === 'critical' ? 2 : s === 'warning' ? 1 : 0);
+  return out.sort((a, b) => rank(b.severity) - rank(a.severity));
+}
+
+// ---------- history ----------
+
+export type AlarmKind = 'mcb_trip' | 'fan_blocked' | 'room_hot' | 'pzem_alarm';
 export type AlarmPhase = 'raised' | 'cleared';
 
 const ALARM_EVENTS: Partial<Record<EventType, { alarm: AlarmKind; phase: AlarmPhase }>> = {
-  utility_down: { alarm: 'utility_down', phase: 'raised' },
-  utility_restored: { alarm: 'utility_down', phase: 'cleared' },
-  battery_low: { alarm: 'battery_low', phase: 'raised' },
-  battery_low_cleared: { alarm: 'battery_low', phase: 'cleared' },
-  battery_critical: { alarm: 'battery_critical', phase: 'raised' },
-  battery_critical_cleared: { alarm: 'battery_critical', phase: 'cleared' },
+  mcb_trip: { alarm: 'mcb_trip', phase: 'raised' },
+  mcb_restored: { alarm: 'mcb_trip', phase: 'cleared' },
+  fan_blocked: { alarm: 'fan_blocked', phase: 'raised' },
+  fan_blocked_cleared: { alarm: 'fan_blocked', phase: 'cleared' },
+  room_hot: { alarm: 'room_hot', phase: 'raised' },
+  room_hot_cleared: { alarm: 'room_hot', phase: 'cleared' },
+  pzem_alarm: { alarm: 'pzem_alarm', phase: 'raised' },
+  pzem_alarm_cleared: { alarm: 'pzem_alarm', phase: 'cleared' },
 };
 
 export const ALARM_TITLE: Record<AlarmKind, string> = {
-  utility_down: 'PLN padam',
-  battery_low: 'Baterai lemah',
-  battery_critical: 'Baterai kritis',
+  mcb_trip: 'MCB trip',
+  fan_blocked: 'Kipas terhalang',
+  room_hot: 'Ruang panas',
+  pzem_alarm: 'Alarm PZEM',
 };
 
-/** Severity of the alarm itself (the clear event is info, the alarm keeps its level). */
 export const ALARM_SEVERITY: Record<AlarmKind, EventSeverity> = {
-  utility_down: 'warning',
-  battery_low: 'warning',
-  battery_critical: 'critical',
+  mcb_trip: 'critical',
+  fan_blocked: 'critical',
+  room_hot: 'warning',
+  pzem_alarm: 'warning',
 };
 
 export interface AlarmRecord {
@@ -33,7 +100,8 @@ export interface AlarmRecord {
   alarm: AlarmKind;
   phase: AlarmPhase;
   severity: EventSeverity;
-  /** Seconds between raise and clear of the same alarm; null when not paired in the list. */
+  room: number | null;
+  /** Seconds between raise and clear of the same alarm; null when not paired. */
   durationS: number | null;
   event: StoredEvent;
 }
@@ -42,16 +110,10 @@ export function isAlarmEvent(type: EventType): boolean {
   return ALARM_EVENTS[type] !== undefined;
 }
 
-/**
- * Filters alarm events and pairs each clear with the open raise of the same alarm on the same boot.
- * Input order does not matter; output is newest first.
- */
+/** Filters alarm events and pairs each clear with the open raise of the same alarm and room. Newest first. */
 export function alarmHistory(events: readonly StoredEvent[]): AlarmRecord[] {
-  const asc = events
-    .filter((e) => isAlarmEvent(e.type))
-    .slice()
-    .sort((a, b) => (a.ts !== b.ts ? a.ts - b.ts : a.seq - b.seq));
-
+  // Stable ascending sort; within one ts keep the order of the input reversed (input is newest first).
+  const asc = events.filter((e) => isAlarmEvent(e.type)).slice().reverse().sort((a, b) => a.ts - b.ts);
   const open = new Map<string, AlarmRecord>();
   const out: AlarmRecord[] = [];
   for (const e of asc) {
@@ -62,11 +124,11 @@ export function alarmHistory(events: readonly StoredEvent[]): AlarmRecord[] {
       alarm: m.alarm,
       phase: m.phase,
       severity: ALARM_SEVERITY[m.alarm],
+      room: e.room,
       durationS: null,
       event: e,
     };
-    // Counters and state restart on reboot, so pairs never cross boot_id.
-    const slot = `${e.device_id}|${e.boot_id}|${m.alarm}`;
+    const slot = `${m.alarm}|${e.room ?? ''}`;
     if (m.phase === 'raised') {
       open.set(slot, rec);
     } else {

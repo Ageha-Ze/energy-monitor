@@ -1,0 +1,99 @@
+import { describe, expect, it } from 'vitest';
+import { DEFAULT_TOPIC, DEFAULT_WS_URL, deriveEvents, FAN_OFF_C, FAN_ON_C } from '@/lib/contract';
+import { normalizeGatewayPayload } from 'energy-monitor-contract/core';
+import { resolvePublicConfig } from '@/lib/config';
+import { DEMO_CYCLE_S, DEMO_FREEZE_FROM_S, DEMO_FREEZE_PERIOD_S, demoEvents, demoPayloadAt, demoReadingAt } from '@/lib/demo';
+import { detectFrozen } from '@/lib/live';
+import { NAV_ITEMS, isActivePath, navTitle } from '@/lib/nav';
+import { documentTitle, worstAlarm } from '@/lib/title';
+import { activeAlarms } from '@/lib/alarms';
+import { nextFlashState, shouldFlash } from '@/lib/flash';
+import { kioskActive } from '@/lib/kiosk';
+
+const T0 = DEMO_FREEZE_PERIOD_S * 1_495_590; // aligned to freeze period and cycle
+
+describe('config', () => {
+  it('uses demo when env is empty or says demo', () => {
+    expect(resolvePublicConfig({}).demo).toBe(true);
+    expect(resolvePublicConfig({ NEXT_PUBLIC_MQTT_WS_URL: 'demo' }).demo).toBe(true);
+    expect(resolvePublicConfig({ NEXT_PUBLIC_DEMO: '1', NEXT_PUBLIC_MQTT_WS_URL: 'wss://x/mqtt' }).demo).toBe(true);
+  });
+  it('fills defaults when only one variable is set', () => {
+    const c = resolvePublicConfig({ NEXT_PUBLIC_TOPIC: 'a/b' });
+    expect(c).toMatchObject({ demo: false, mqttUrl: DEFAULT_WS_URL, topic: 'a/b' });
+    expect(resolvePublicConfig({ NEXT_PUBLIC_MQTT_WS_URL: 'wss://h:8084/mqtt' }).topic).toBe(DEFAULT_TOPIC);
+  });
+  it('rejects bad url and wildcard topics', () => {
+    expect(resolvePublicConfig({ NEXT_PUBLIC_MQTT_WS_URL: 'http://x' }).demo).toBe(true);
+    expect(resolvePublicConfig({ NEXT_PUBLIC_MQTT_WS_URL: 'wss://x/mqtt', NEXT_PUBLIC_TOPIC: 'a/#' }).demo).toBe(true);
+  });
+});
+
+describe('demo generator', () => {
+  it('produces contract-valid payloads over a full freeze period', () => {
+    for (let ts = T0; ts < T0 + DEMO_FREEZE_PERIOD_S; ts += 5) {
+      const r = normalizeGatewayPayload(demoPayloadAt(ts), { checkTs: false });
+      expect(r.ok, `ts ${ts}`).toBe(true);
+    }
+  });
+  it('is deterministic and follows hysteresis, MCB trip, and PZEM alarm', () => {
+    expect(demoReadingAt(T0 + 42)).toEqual(demoReadingAt(T0 + 42));
+    const evs = demoEvents(T0, T0 + DEMO_CYCLE_S);
+    const types = evs.map((e) => e.type);
+    expect(types).toContain('room_hot');
+    expect(types).toContain('mcb_trip');
+    expect(types).toContain('mcb_restored');
+    expect(types).toContain('pzem_alarm');
+    expect(types).toContain('fan_blocked');
+    // One room_hot per room per cycle despite noise (hysteresis).
+    expect(types.filter((t) => t === 'room_hot')).toHaveLength(3);
+    for (let ts = T0; ts < T0 + DEMO_CYCLE_S; ts += 5) {
+      const r = demoReadingAt(ts);
+      expect(r.fan1).toBe(r.k1 === 1 && r.mcb === 1 ? 1 : 0);
+    }
+    const peak = demoReadingAt(T0 + 100);
+    expect(peak.t1).toBeGreaterThanOrEqual(FAN_ON_C);
+    expect(peak.k1).toBe(1);
+    expect(demoReadingAt(T0 + 5).k1).toBe(0);
+    expect(FAN_OFF_C).toBeLessThan(FAN_ON_C);
+  });
+  it('freezes values with moving timestamps', () => {
+    const a = demoReadingAt(T0 + DEMO_FREEZE_FROM_S + 5);
+    const b = demoReadingAt(T0 + DEMO_FREEZE_FROM_S + 200);
+    expect({ ...a, ts: 0, ts_wib: '' }).toEqual({ ...b, ts: 0, ts_wib: '' });
+    const win = Array.from({ length: 40 }, (_, k) => demoReadingAt(T0 + DEMO_FREEZE_FROM_S + k * 5));
+    expect(detectFrozen(win)).toBe(true);
+    const ok = Array.from({ length: 40 }, (_, k) => demoReadingAt(T0 + k * 5));
+    expect(detectFrozen(ok)).toBe(false);
+  });
+  it('derives events consistently with the contract', () => {
+    const d = deriveEvents(null, demoReadingAt(T0 + 200), null);
+    expect(d.events.length).toBeGreaterThan(0);
+  });
+});
+
+describe('nav, title, flash, kiosk', () => {
+  it('has the six pages and matches paths', () => {
+    expect(NAV_ITEMS.map((i) => i.href)).toEqual(['/', '/tren', '/kejadian', '/alarm', '/diagnostik', '/ekspor']);
+    expect(isActivePath('/', '/tren')).toBe(false);
+    expect(isActivePath('/tren', '/tren/')).toBe(true);
+    expect(navTitle('/alarm')).toBe('Alarm');
+    expect(navTitle(null)).toBe('Panel');
+  });
+  it('puts the worst alarm in the title', () => {
+    const r = demoReadingAt(T0 + 200);
+    const alarms = activeAlarms({ ...r, mcb: 0, pzem_alarm: 1 }, { state: 'online' });
+    expect(worstAlarm(alarms)?.severity).toBe('critical');
+    expect(documentTitle('Panel', alarms)).toMatch(/^(MCB trip|Kipas terhalang)/);
+    expect(documentTitle('Panel', [])).toBe('Panel | Panel Datacenter');
+  });
+  it('flashes only on real changes', () => {
+    expect(shouldFlash('1', '2')).toBe(true);
+    expect(shouldFlash('-', '2')).toBe(false);
+    expect(nextFlashState({ value: '1', count: 0 }, '2').count).toBe(1);
+  });
+  it('kiosk only on the panel page', () => {
+    expect(kioskActive('#kiosk', '/')).toBe(true);
+    expect(kioskActive('#kiosk', '/alarm')).toBe(false);
+  });
+});

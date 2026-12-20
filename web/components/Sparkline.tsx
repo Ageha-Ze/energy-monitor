@@ -2,8 +2,6 @@ import { useId } from 'react';
 import { formatNumber } from '@/lib/format';
 import { buildSparkline, type SparkPoint } from '@/lib/sparkline';
 
-const W = 72;
-const H = 20;
 
 /**
  * Small inline trend. Colour comes from `className` (a theme text colour) via currentColor,
@@ -15,6 +13,8 @@ export function Sparkline({
   unit,
   decimals = 1,
   minSpan = 1,
+  width: W = 72,
+  height: H = 20,
   className = '',
 }: {
   points: readonly SparkPoint[];
@@ -23,6 +23,9 @@ export function Sparkline({
   unit: string;
   decimals?: number;
   minSpan?: number;
+  /** Drawing box (viewBox); the element scales with CSS. */
+  width?: number;
+  height?: number;
   className?: string;
 }) {
   const clip = useId();
@@ -34,8 +37,6 @@ export function Sparkline({
   return (
     <svg
       viewBox={`0 0 ${W} ${H}`}
-      width={W}
-      height={H}
       role="img"
       aria-label={aria}
       className={`block shrink-0 overflow-visible ${className}`}

@@ -1,156 +1,86 @@
-// Connects the engine to an MQTT broker. The MQTT `connect` function is injected
-// (mqtt.connect from the CLI, or from another package in integration tests), so this
-// module has no package imports.
-import { createEngine } from './engine.js';
-import { createOutbox } from './outbox.js';
-import { createRng, randomBootId } from './rng.js';
+// Menjalankan aliran pesan ke sink (MQTT, HTTP POST) dengan pacing waktu nyata dan faktor percepatan.
+import { setTimeout as sleep } from 'node:timers/promises';
 
-export function createSimulator({
-  connect,
-  url,
-  mqttOptions = {},
-  topicPrefix,
-  deviceId = 'em-sim-01',
-  fwVersion = '1.0.0-sim',
-  intervalMs = 2000,
-  timeFactor = null,
-  scenario,
-  loop = false,
-  initialSoc = 95,
-  seed,
-  nowMs = Date.now,
-  log = () => {},
-}) {
-  const random = createRng(seed ?? Date.now());
-  const bootId = randomBootId(random);
-  const topics = {
-    telemetry: `${topicPrefix}/telemetry`,
-    event: `${topicPrefix}/event`,
-    status: `${topicPrefix}/status`,
-  };
-  const offlinePayload = JSON.stringify({ schema_version: 1, state: 'offline', device_id: deviceId, boot_id: bootId });
-  const engine = createEngine({ deviceId, bootId, fwVersion, intervalMs, timeFactor, scenario, loop, initialSoc, random, log });
-  const outbox = createOutbox();
-  const stats = { telemetry: 0, events: [], corrupt: [], buffered: 0, flushed: 0, ticks: 0 };
+/**
+ * sinks: [{ send(msg), flush?() }]. timeFactor Infinity = tanpa jeda.
+ * Mengembalikan statistik { sent, byKind }.
+ */
+export async function runStream(messages, sinks, { timeFactor = 1, signal, onMessage } = {}) {
+  const stats = { sent: 0, byKind: {} };
+  for (const msg of messages) {
+    if (signal?.aborted) break;
+    const waitMs = Number.isFinite(timeFactor) ? (msg.delayS * 1000) / timeFactor : 0;
+    if (waitMs > 0) {
+      try {
+        await sleep(waitMs, undefined, { signal });
+      } catch {
+        break;
+      }
+    }
+    await Promise.all(sinks.map((s) => s.send(msg)));
+    stats.sent += 1;
+    stats.byKind[msg.kind] = (stats.byKind[msg.kind] ?? 0) + 1;
+    onMessage?.(msg);
+  }
+  await Promise.all(sinks.map((s) => s.flush?.()));
+  return stats;
+}
 
-  let client = null;
-  let wifiDown = false;
-  let booted = false;
+/** Sink MQTT: client.publishAsync(topic, text). */
+export function mqttSink(client, topic, { qos = 0 } = {}) {
+  return { send: (msg) => client.publishAsync(topic, msg.text, { qos }) };
+}
+
+/**
+ * Sink HTTP POST ke Apps Script (meniru node HTTP request Node-RED). batchSize 1 = satu POST per pesan.
+ * Batch: array payload valid; pesan yang bukan JSON dikirim sendiri apa adanya.
+ * onResult(info) dipanggil per POST dengan { status, body, count, error }.
+ */
+export function postSink(url, { batchSize = 1, maxWaitMs = 15000, onResult, fetchImpl = fetch } = {}) {
+  let buffer = [];
   let timer = null;
-  let finished = false;
-  let resolveDone;
-  const done = new Promise((r) => (resolveDone = r));
+  const results = [];
 
-  function publish(msg) {
-    const payload = msg.raw ?? JSON.stringify(msg.body);
-    // Contract 1.0.1: the device (PubSubClient) publishes everything QoS 0; only the LWT is QoS 1.
-    client.publish(topics[msg.kind], payload, { qos: 0, retain: false });
-  }
-
-  function onlineStatus() {
-    return JSON.stringify({
-      schema_version: 1,
-      state: 'online',
-      device_id: deviceId,
-      boot_id: bootId,
-      ts: Math.floor(nowMs() / 1000),
-      fw_version: fwVersion,
-    });
-  }
-
-  function openClient() {
-    const c = connect(url, {
-      clientId: `${deviceId}-${bootId}-${Math.floor(random() * 1e6)}`,
-      keepalive: 15,
-      clean: true,
-      reconnectPeriod: 2000,
-      will: { topic: topics.status, payload: offlinePayload, qos: 1, retain: true },
-      ...mqttOptions,
-    });
-    c.on('connect', () => {
-      // Boot order (contract): status online, boot event, then telemetry.
-      c.publish(topics.status, onlineStatus(), { qos: 0, retain: true });
-      log('info', `mqtt connected, status online (boot_id ${bootId})`);
-      if (!booted) {
-        booted = true;
-        for (const m of engine.boot(nowMs())) send(m);
-        timer = setInterval(tick, intervalMs);
-      }
-      const pending = outbox.drain(Math.floor(nowMs() / 1000));
-      if (pending.length) {
-        log('info', `sending ${pending.length} buffered messages (events first)`);
-        stats.flushed += pending.length;
-        for (const m of pending) publish(m);
-      }
-    });
-    c.on('error', (e) => log('error', `mqtt error: ${e.message}`));
-    c.on('offline', () => !wifiDown && log('warn', 'mqtt offline, buffering'));
-    return c;
-  }
-
-  function send(m) {
-    if (m.kind === 'event' && !m.raw) stats.events.push(m.body.type);
-    if (m.kind === 'telemetry' && !m.raw) stats.telemetry += 1;
-    if (m.corrupt) stats.corrupt.push({ name: m.corrupt, expect: m.expect });
-    if (!wifiDown && client?.connected) {
-      publish(m);
-    } else {
-      // Corrupted payloads are a transport-level test; do not buffer them.
-      if (m.raw) return;
-      outbox.push(m);
-      stats.buffered += 1;
+  async function post(bodyText, count) {
+    let info;
+    try {
+      const res = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: bodyText });
+      const text = await res.text();
+      let body = null;
+      try { body = JSON.parse(text); } catch { /* bukan JSON */ }
+      info = { status: res.status, body, count };
+    } catch (err) {
+      info = { status: 0, body: null, count, error: String(err.message ?? err) };
     }
+    results.push(info);
+    onResult?.(info);
   }
 
-  function tick() {
-    if (finished) return;
-    stats.ticks += 1;
-    const r = engine.tick(nowMs());
-    for (const n of r.notes) log('info', n);
-    if (r.wifi === 'down' && !wifiDown) {
-      wifiDown = true;
-      // Abrupt close without DISCONNECT so the broker publishes the LWT, like a lost WiFi link.
-      client.end(true);
-      log('warn', 'wifi down (connection dropped, broker sends LWT)');
-    }
-    for (const m of r.messages) {
-      if (m.kind === 'event' && !m.raw) log('info', `event ${m.body.type} seq=${m.body.seq} ${m.body.detail}`);
-      send(m);
-    }
-    if (r.wifi === 'up' && wifiDown) {
-      wifiDown = false;
-      log('info', 'wifi up, reconnecting');
-      client = openClient();
-    }
-    if (r.done) finish();
-  }
-
-  async function finish() {
-    if (finished) return;
-    finished = true;
-    if (timer) clearInterval(timer);
+  async function flush() {
+    clearTimeout(timer);
     timer = null;
-    if (client && client.connected) {
-      // Deliberate disconnect: publish the offline payload manually (allowed by the contract).
-      await new Promise((r) => client.publish(topics.status, offlinePayload, { qos: 0, retain: true }, () => r()));
-      await new Promise((r) => client.end(false, {}, () => r()));
-    } else if (client) {
-      client.end(true);
-    }
-    log('info', `done: ${stats.telemetry} telemetry, ${stats.events.length} events, ${stats.corrupt.length} corrupt`);
-    resolveDone(stats);
+    if (!buffer.length) return;
+    const items = buffer;
+    buffer = [];
+    await post(items.length === 1 && batchSize === 1 ? JSON.stringify(items[0]) : JSON.stringify(items), items.length);
   }
 
   return {
-    bootId,
-    topics,
-    stats,
-    done,
-    engine,
-    start() {
-      client = openClient();
-      return this;
+    results,
+    async send(msg) {
+      let obj = null;
+      try { obj = JSON.parse(msg.text); } catch { /* rusak */ }
+      if (obj === null || typeof obj !== 'object' || Array.isArray(obj)) {
+        await post(msg.text, 1);
+        return;
+      }
+      buffer.push(obj);
+      if (buffer.length >= batchSize) await flush();
+      else if (!timer) {
+        timer = setTimeout(() => { flush().catch(() => {}); }, maxWaitMs);
+        timer.unref?.();
+      }
     },
-    stop: finish,
+    flush,
   };
 }

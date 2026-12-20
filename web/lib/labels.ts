@@ -1,14 +1,16 @@
-import type { ActiveSource, EventSeverity, EventType } from './contract';
+import type { EventSeverity, EventType } from './contract';
 
 export const EVENT_LABEL: Record<EventType, string> = {
-  boot: 'Perangkat menyala',
-  ats_transfer: 'ATS pindah sumber',
-  utility_down: 'PLN padam',
-  utility_restored: 'PLN pulih',
-  battery_low: 'Baterai lemah',
-  battery_low_cleared: 'Baterai lemah selesai',
-  battery_critical: 'Baterai kritis',
-  battery_critical_cleared: 'Baterai kritis selesai',
+  mcb_trip: 'MCB trip',
+  mcb_restored: 'MCB terhubung kembali',
+  fan_on: 'Kipas diperintah menyala',
+  fan_off: 'Kipas diperintah mati',
+  fan_blocked: 'Kipas terhalang',
+  fan_blocked_cleared: 'Kipas terhalang selesai',
+  room_hot: 'Ruang panas',
+  room_hot_cleared: 'Ruang panas selesai',
+  pzem_alarm: 'Alarm PZEM',
+  pzem_alarm_cleared: 'Alarm PZEM selesai',
 };
 
 export const SEVERITY_LABEL: Record<EventSeverity, string> = {
@@ -17,7 +19,6 @@ export const SEVERITY_LABEL: Record<EventSeverity, string> = {
   critical: 'Kritis',
 };
 
-export const SOURCE_LABEL: Record<ActiveSource, string> = {
-  utility: 'PLN (adaptor)',
-  battery: 'Baterai',
-};
+export function roomLabel(room: number | null): string {
+  return room === null ? 'Panel' : `Ruang ${room}`;
+}

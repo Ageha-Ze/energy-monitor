@@ -1,88 +1,57 @@
 'use client';
 // Live data: mqtt.js over WebSocket (subscribe only, never publish), or the demo generator.
+// Every message goes through the same reducer, which normalizes it with the contract core.
 import { useEffect, useReducer } from 'react';
 import type { PublicConfig } from '@/lib/config';
-import { kindFromTopic, topicsFor } from '@/lib/contract';
-import { DEMO_CYCLE_S, demoCycleEvents, demoStatus, demoTelemetryAt } from '@/lib/demo';
-import { initialLiveState, liveReducer, type LiveAction, type LiveState } from '@/lib/live';
+import { DEMO_STEP_S, demoPayloadAt } from '@/lib/demo';
+import { initialLiveState, liveReducer, type LiveState } from '@/lib/live';
 
 const RECONNECT_MIN_MS = 2_000;
 const RECONNECT_MAX_MS = 30_000;
+const DEMO_BACKFILL_S = 300;
 
-type Validator = Awaited<ReturnType<typeof loadValidator>>;
+type Dispatch = (a: Parameters<typeof liveReducer>[1]) => void;
 
-async function loadValidator() {
-  const { createValidator } = await import('energy-monitor-contract');
-  return createValidator();
-}
-
-/**
- * Validates one raw payload against the contract and turns it into a reducer action.
- * The contract ts window is not applied here: late samples from the device buffer are still
- * useful for the chart. Only samples far in the future are dropped, in liveReducer.
- */
-function toAction(validator: Validator, kind: 'telemetry' | 'event' | 'status', raw: string | Uint8Array): LiveAction {
-  const nowMs = Date.now();
-  if (kind === 'telemetry') {
-    const r = validator.validateRaw('telemetry', raw, { checkTs: false });
-    return r.ok ? { type: 'telemetry', msg: r.value, nowMs } : { type: 'rejected' };
-  }
-  if (kind === 'event') {
-    const r = validator.validateRaw('event', raw, { checkTs: false });
-    return r.ok ? { type: 'event', msg: r.value, nowMs } : { type: 'rejected' };
-  }
-  const r = validator.validateRaw('status', raw, { checkTs: false });
-  return r.ok ? { type: 'status', msg: r.value, nowMs } : { type: 'rejected' };
-}
-
-function runDemo(dispatch: (a: LiveAction) => void, validator: Validator): () => void {
+function runDemo(dispatch: Dispatch): () => void {
   dispatch({ type: 'broker', state: 'connected' });
-  dispatch(toAction(validator, 'status', JSON.stringify(demoStatus())));
-  let lastTs = Math.floor(Date.now() / 2000) * 2 - 2;
-
-  const tick = () => {
-    const ts = Math.floor(Date.now() / 2000) * 2;
+  const nowS = Math.floor(Date.now() / 1000);
+  let lastTs = Math.floor(nowS / DEMO_STEP_S) * DEMO_STEP_S;
+  // Backfill so sparklines and events have content right away.
+  for (let ts = lastTs - DEMO_BACKFILL_S; ts <= lastTs; ts += DEMO_STEP_S) {
+    dispatch({ type: 'message', raw: JSON.stringify(demoPayloadAt(ts)), nowMs: Date.now(), silent: true });
+  }
+  let n = 0;
+  const id = setInterval(() => {
+    const ts = Math.floor(Date.now() / 1000 / DEMO_STEP_S) * DEMO_STEP_S;
     if (ts <= lastTs) return;
-    // Events between the previous and current tick, in order.
-    const firstCycle = Math.floor((lastTs + 1) / DEMO_CYCLE_S);
-    const lastCycle = Math.floor(ts / DEMO_CYCLE_S);
-    for (let c = firstCycle; c <= lastCycle; c++) {
-      for (const e of demoCycleEvents(c)) {
-        if (e.ts > lastTs && e.ts <= ts) dispatch(toAction(validator, 'event', JSON.stringify(e)));
-      }
-    }
-    dispatch(toAction(validator, 'telemetry', JSON.stringify(demoTelemetryAt(ts))));
     lastTs = ts;
-  };
-  tick();
-  const id = setInterval(tick, 500);
+    n++;
+    const raw = JSON.stringify(demoPayloadAt(ts));
+    dispatch({ type: 'message', raw, nowMs: Date.now() });
+    // The real gateway sometimes sends the same message twice.
+    if (n % 7 === 0) dispatch({ type: 'message', raw, nowMs: Date.now() });
+  }, 500);
   return () => clearInterval(id);
 }
 
 export function useLiveFeed(config: PublicConfig): LiveState {
-  const [state, dispatch] = useReducer(liveReducer, config.deviceId, initialLiveState);
+  const [state, dispatch] = useReducer(liveReducer, undefined, initialLiveState);
 
   useEffect(() => {
     let cancelled = false;
     let cleanup: (() => void) | null = null;
 
     (async () => {
-      const validator = await loadValidator();
-      if (cancelled) return;
-
-      if (config.demo || config.topicPrefix === null) {
-        cleanup = runDemo(dispatch, validator);
+      if (config.demo) {
+        cleanup = runDemo(dispatch);
         return;
       }
-
-      const prefix = config.topicPrefix;
-      const topics = topicsFor(prefix);
       const { default: mqtt } = await import('mqtt');
       if (cancelled) return;
 
       dispatch({ type: 'broker', state: 'connecting' });
       const client = mqtt.connect(config.mqttUrl, {
-        clientId: `emon-web-${Math.random().toString(16).slice(2, 10)}`,
+        clientId: `dcpanel-web-${Math.random().toString(16).slice(2, 10)}`,
         clean: true,
         keepalive: 30,
         protocolVersion: 4,
@@ -90,19 +59,16 @@ export function useLiveFeed(config: PublicConfig): LiveState {
         reconnectPeriod: RECONNECT_MIN_MS,
         resubscribe: true,
       });
+      const decoder = new TextDecoder();
 
       client.on('connect', () => {
         client.options.reconnectPeriod = RECONNECT_MIN_MS;
         dispatch({ type: 'broker', state: 'connected' });
-        client.subscribe(
-          { [topics.telemetry]: { qos: 0 }, [topics.event]: { qos: 1 }, [topics.status]: { qos: 1 } },
-          (err) => {
-            if (err) dispatch({ type: 'broker', state: 'error' });
-          },
-        );
+        client.subscribe(config.topic, { qos: 0 }, (err) => {
+          if (err) dispatch({ type: 'broker', state: 'error' });
+        });
       });
       client.on('reconnect', () => {
-        // Exponential backoff between attempts, capped.
         const prev = client.options.reconnectPeriod ?? RECONNECT_MIN_MS;
         client.options.reconnectPeriod = Math.min(RECONNECT_MAX_MS, prev * 2);
         dispatch({ type: 'broker', state: 'reconnecting' });
@@ -110,10 +76,10 @@ export function useLiveFeed(config: PublicConfig): LiveState {
       client.on('offline', () => dispatch({ type: 'broker', state: 'offline' }));
       client.on('close', () => dispatch({ type: 'broker', state: 'offline' }));
       client.on('error', () => dispatch({ type: 'broker', state: 'error' }));
-      client.on('message', (topic, payload) => {
-        const kind = kindFromTopic(prefix, topic);
-        if (kind === null) return;
-        dispatch(toAction(validator, kind, payload));
+      client.on('message', (_topic, payload) => {
+        // Oversized payloads are cut before decoding; the contract rejects them anyway.
+        const bytes = payload.length > 8192 ? payload.subarray(0, 8192) : payload;
+        dispatch({ type: 'message', raw: decoder.decode(bytes), nowMs: Date.now() });
       });
 
       cleanup = () => {
@@ -128,7 +94,7 @@ export function useLiveFeed(config: PublicConfig): LiveState {
       cancelled = true;
       cleanup?.();
     };
-  }, [config.demo, config.topicPrefix, config.mqttUrl]);
+  }, [config.demo, config.mqttUrl, config.topic]);
 
   return state;
 }

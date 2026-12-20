@@ -1,7 +1,7 @@
 'use client';
 import { useState } from 'react';
+import type { Downsample } from 'energy-monitor-contract';
 import { describeError, isApiEnvelope } from '@/lib/api';
-import type { Downsample } from '@/lib/contract';
 
 type Kind = 'readings' | 'events';
 
@@ -10,18 +10,20 @@ function filenameFrom(header: string | null, fallback: string): string {
   return m ? m[1] : fallback;
 }
 
-/** Downloads CSV through our route handler. Errors arrive as JSON and are shown inline. */
+/** Downloads CSV through /api/export. Errors arrive as JSON and are shown inline. */
 export function ExportButtons({
   from,
   to,
-  downsample,
+  resolution,
   size = 'sm',
+  kinds = ['readings', 'events'],
 }: {
   from: number;
   to: number;
   /** Readings only; omitted or auto lets Apps Script choose. */
-  downsample?: Downsample;
+  resolution?: Downsample;
   size?: 'sm' | 'lg';
+  kinds?: readonly Kind[];
 }) {
   const [busy, setBusy] = useState<Kind | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -31,7 +33,7 @@ export function ExportButtons({
     setError(null);
     try {
       const qs = new URLSearchParams({ kind, from: String(from), to: String(to) });
-      if (kind === 'readings' && downsample && downsample !== 'auto') qs.set('downsample', downsample);
+      if (kind === 'readings' && resolution && resolution !== 'auto') qs.set('resolution', resolution);
       const res = await fetch(`/api/export?${qs.toString()}`);
       const type = res.headers.get('content-type') ?? '';
       if (!res.ok || !type.startsWith('text/csv')) {
@@ -43,7 +45,7 @@ export function ExportButtons({
       const href = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = href;
-      a.download = filenameFrom(res.headers.get('content-disposition'), `energy-${kind}-all.csv`);
+      a.download = filenameFrom(res.headers.get('content-disposition'), `${kind}.csv`);
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -63,17 +65,16 @@ export function ExportButtons({
       <path d="M12 3v12m0 0 5-5m-5 5-5-5M4 19h16" />
     </svg>
   );
+  const label: Record<Kind, string> = { readings: 'CSV pembacaan', events: 'CSV kejadian' };
 
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <button type="button" className={btn} disabled={busy !== null} onClick={() => download('readings')}>
-        {icon}
-        {busy === 'readings' ? 'Menyiapkan...' : 'CSV pembacaan'}
-      </button>
-      <button type="button" className={btn} disabled={busy !== null} onClick={() => download('events')}>
-        {icon}
-        {busy === 'events' ? 'Menyiapkan...' : 'CSV kejadian'}
-      </button>
+      {kinds.map((k) => (
+        <button key={k} type="button" className={btn} disabled={busy !== null} onClick={() => download(k)}>
+          {icon}
+          {busy === k ? 'Menyiapkan...' : label[k]}
+        </button>
+      ))}
       {error ? (
         <span role="alert" className="text-sm text-crit">
           {error}

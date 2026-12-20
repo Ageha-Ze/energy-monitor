@@ -1,36 +1,38 @@
 # Dashboard web
 
-Next.js (App Router, TypeScript, Tailwind, Recharts). Hanya baca: tidak ada perintah kontrol ke perangkat.
+Dashboard monitoring panel simulasi datacenter (Next.js App Router, TypeScript, Tailwind, Recharts, mqtt.js). Hanya baca: tidak ada perintah kontrol ke panel.
 
 ## Menjalankan
 
 ```
-npm install
+npm install          # paket kontrak ../schema dipasang lewat install-links; hapus node_modules/energy-monitor-contract bila versinya lama
 cp .env.example .env.local   # lalu isi
 npm run dev
 npm test && npm run lint && npm run typecheck
 ```
 
-Bila `NEXT_PUBLIC_TOPIC_PREFIX` kosong, live memakai generator demo. Bila `APPS_SCRIPT_URL` atau `APPS_SCRIPT_TOKEN` kosong, riwayat dan CSV memakai data demo.
+Bila `NEXT_PUBLIC_MQTT_WS_URL` dan `NEXT_PUBLIC_TOPIC` kosong (atau URL diisi `demo`, atau `NEXT_PUBLIC_DEMO=1`), live memakai generator demo. Bila hanya satu yang diisi, yang lain memakai default kontrak. Bila `APPS_SCRIPT_URL` atau `APPS_SCRIPT_TOKEN` kosong, riwayat dan CSV memakai data demo.
 
 ## Halaman
 
-Menu sidebar (bisa diciutkan, menjadi laci di layar kecil):
-
 | Rute | Menu | Isi |
 |---|---|---|
-| `/` | Sistem Daya | diagram satu garis, status sistem, pengukuran dengan garis tren 5 menit dari buffer live, kejadian terakhir |
-| `/tren` | Tren | grafik dengan pilihan rentang dan tombol CSV |
-| `/kejadian` | Log Kejadian | tabel kejadian dengan saringan |
-| `/alarm` | Alarm | alarm aktif dan riwayat alarm dari log kejadian |
-| `/ekspor` | Ekspor CSV | rentang preset atau atur sendiri (WIB) dan resolusi |
-| `/diagnostik` | Diagnostik | statistik koneksi dan status sistem |
+| `/` | Panel | panel 4 ruang dari kiri (suhu, kelembaban, kipas efektif, indikator panas; relay K1 sampai K3 dan MCB di ruang 4), kartu PZEM dengan sparkline 5 menit |
+| `/tren` | Tren | grafik riwayat |
+| `/kejadian` | Kejadian | log kejadian dengan saringan |
+| `/alarm` | Alarm | alarm aktif dan riwayat alarm live sesi ini |
+| `/diagnostik` | Diagnostik | status broker, jumlah pesan, duplikat, invalid, interval, payload mentah terakhir, status beku |
+| `/ekspor` | Ekspor | CSV |
 
-Di layar di bawah 640 px diagram satu garis tampil versi potret (`components/PortraitDiagram.tsx`): rantai PLN di atas, bus beban di tengah, rantai baterai di bawah, memakai state yang sama dari `lib/diagram.ts`.
+Kipas ditampilkan menyala hanya bila relay `kN = 1` dan MCB terhubung (`fanN` dari kontrak). Bila MCB trip, kipas tampil mati dengan keterangan "Diperintah menyala, MCB trip". Indikator panas memakai histeresis kontrak (aktif di 36 °C, padam di bawah 35 °C).
+
+### Pipeline live
+
+`hooks/useLiveFeed.ts` subscribe satu topik (tanpa wildcard, tidak pernah publish). Tiap pesan masuk ke `liveReducer` (`lib/live.ts`): `normalizeGatewayRaw` dari `energy-monitor-contract/core` (tanpa ajv), pesan invalid dibuang dan dihitung dengan alasannya, dedup per `ts_wib`, urut menurut ts, timestamp lebih dari 60 detik ke depan ditolak. Buffer memori 30 menit untuk sparkline, event live dari `deriveEvents` dengan state histeresis di memori. Offline bila tidak ada pesan baru lebih dari `STALE_AFTER_S` (30 detik). Data beku (`isFrozen`, nilai sama 2 menit atau lebih) ditandai di panel dan banner.
 
 ### Mode layar penuh (kiosk)
 
-Tombol "Layar penuh" di header halaman Sistem Daya, atau buka langsung `/#kiosk` (misalnya di TV). Sidebar dan header disembunyikan; diagram dan tabel Status sistem mengisi layar, jam WIB dan status koneksi tampil kecil di pojok kanan bawah, banner alarm tetap tampil. Fullscreen API dipakai bila browser mengizinkan; bila ditolak, mode tetap berjalan sebagai tata letak biasa. Keluar lewat tombol yang sama, Esc, tombol back, atau saat browser keluar dari fullscreen.
+Tombol "Layar penuh" di header halaman Panel, atau buka langsung `/#kiosk` (misalnya di TV). Sidebar dan header disembunyikan, jam WIB dan status koneksi tampil kecil di pojok kanan bawah, banner alarm tetap tampil.
 
 Koneksi MQTT dibuka sekali di `components/LiveProvider.tsx` (root layout) sehingga tetap tersambung saat pindah halaman.
 
@@ -38,22 +40,15 @@ Koneksi MQTT dibuka sekali di `components/LiveProvider.tsx` (root layout) sehing
 
 | Nama | Sisi | Keterangan |
 |---|---|---|
-| `NEXT_PUBLIC_MQTT_WS_URL` | browser | default `wss://broker.hivemq.com:8884/mqtt` |
-| `NEXT_PUBLIC_TOPIC_PREFIX` | browser | sama dengan firmware, simulator, dan bridge |
-| `NEXT_PUBLIC_DEVICE_ID` | browser | **wajib di produksi**, lihat di bawah |
+| `NEXT_PUBLIC_MQTT_WS_URL` | browser | default `wss://broker.emqx.io:8084/mqtt`; `demo` untuk mode demo |
+| `NEXT_PUBLIC_TOPIC` | browser | default `datacenter/panel/smart_edge_module/telemetry` |
 | `NEXT_PUBLIC_DEMO` | browser | `1` untuk memaksa mode demo |
-| `NEXT_PUBLIC_SITE_URL` | browser | URL publik untuk pratinjau tautan (Open Graph, Twitter card); default `https://energy-monitor-delta.vercel.app`. Gambar pratinjau dari `app/opengraph-image.png` |
+| `NEXT_PUBLIC_SITE_URL` | browser | URL publik untuk pratinjau tautan; gambar dari `app/opengraph-image.png` |
 | `APPS_SCRIPT_URL`, `APPS_SCRIPT_TOKEN` | server | hanya dipakai route handler, tidak pernah ke browser |
 
 ## Broker publik dan pesan iseng
 
-Broker `broker.hivemq.com` tidak punya autentikasi dan prefix topik ikut ke bundle browser, jadi siapa pun bisa publish ke topik yang sama. Mitigasi di dashboard:
-
-- `NEXT_PUBLIC_DEVICE_ID` wajib diisi di produksi. Pesan dari `device_id` lain diabaikan. Bila kosong, dashboard mengikuti perangkat pertama yang terlihat dan menampilkan peringatan bila ada `device_id` lain.
-- Telemetry, event, dan status dengan `ts` lebih dari 60 detik di depan jam browser dibuang (tidak mengubah kartu maupun buffer grafik) dan dihitung di panel Diagnostik pada baris "Dibuang, ts masa depan". Data terlambat tetap diterima. Status offline (LWT) tidak punya `ts` sehingga tidak terkena filter ini.
-- Semua payload divalidasi terhadap schema kontrak sebelum dipakai.
-
-Batas ini mengandalkan jam browser. Bila jam komputer penonton lebih lambat dari 60 detik, data asli bisa ikut terbuang; periksa sinkronisasi jam bila angka di Diagnostik terus naik.
+Broker `broker.emqx.io` tidak punya autentikasi dan topiknya mudah ditebak, jadi siapa pun bisa publish. Dashboard hanya membaca, memvalidasi setiap payload terhadap kontrak, dan membuang yang invalid atau timestamp lebih dari 60 detik ke depan (dihitung di Diagnostik). Batas ini memakai jam browser; bila jam komputer penonton melenceng lebih dari 60 detik, data asli bisa ikut terbuang.
 
 ## Riwayat dan galat
 

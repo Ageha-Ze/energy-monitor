@@ -1,5 +1,7 @@
 import type { ReactNode } from 'react';
-import type { Tone } from '@/lib/diagram';
+import type { EventSeverity } from '@/lib/contract';
+import { SEVERITY_LABEL } from '@/lib/labels';
+import type { Tone } from '@/lib/tone';
 
 /** Square-cornered HMI panel with a thin title strip. */
 export function Panel({
@@ -67,6 +69,12 @@ export function Led({ tone, pulse = false, label }: { tone: string; pulse?: bool
 
 export function Cell({ tone, children, className = '' }: { tone: Tone; children: ReactNode; className?: string }) {
   return <span className={`inline-flex min-w-24 items-center justify-center px-2 py-1 text-xs font-bold uppercase tracking-wide ${TONE_CELL[tone]} ${className}`}>{children}</span>;
+}
+
+export const SEVERITY_TONE: Record<EventSeverity, Tone> = { info: 'idle', warning: 'warn', critical: 'crit' };
+
+export function SeverityCell({ severity }: { severity: EventSeverity }) {
+  return <Cell tone={SEVERITY_TONE[severity]}>{SEVERITY_LABEL[severity]}</Cell>;
 }
 
 /** Segmented control used for range presets and filters. */

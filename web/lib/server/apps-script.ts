@@ -45,7 +45,7 @@ function cacheKey(action: string, params: Record<string, string>): string {
 
 /**
  * Calls doGet. Successful replies are cached for ttlS seconds; errors are never cached.
- * Contract 1.0.1: unreachable, timeout, HTTP 5xx or 429 give UPSTREAM_UNAVAILABLE; other non-200
+ * Contract v2: unreachable, timeout, HTTP 5xx or 429 give UPSTREAM_UNAVAILABLE; other non-200
  * statuses and replies that are not a contract envelope give INTERNAL. Apps Script codes pass through.
  */
 export async function callAppsScript<T>(

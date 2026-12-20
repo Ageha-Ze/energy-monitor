@@ -1,122 +1,118 @@
 #!/usr/bin/env node
-// CLI: node src/cli.js --scenario outage --broker local
+// CLI simulator gateway panel datacenter. Contoh: node src/cli.js --scenario demo --broker local
 import { parseArgs } from 'node:util';
-import mqtt from 'mqtt';
-import { createSimulator } from './runner.js';
-import { SCENARIOS, getScenario } from './scenarios.js';
-import { BROKERS, resolveBroker, checkTopicPrefix } from './config.js';
+import { parseWibTimestamp } from 'energy-monitor-contract/core';
+import { generateMessages } from './generator.js';
+import { SCENARIOS, SCENARIO_NAMES } from './scenarios.js';
+import { BROKERS, DEFAULT_SIM_TOPIC, resolveBroker, assertSafeTopic } from './config.js';
+import { runStream, mqttSink, postSink } from './runner.js';
 
-const HELP = `Simulator energy monitor
+const HELP = `Simulator gateway panel datacenter (kontrak v2)
 
 Pemakaian: node src/cli.js [opsi]
 
-  --scenario <nama>     ${[...Object.keys(SCENARIOS), 'demo'].join(' | ')} (default normal, env SIM_SCENARIO)
-  --broker <url|nama>   ${Object.keys(BROKERS).join(' | ')} | mqtt(s)://host:port (default env MQTT_URL atau local)
-                        hivemq = mqtts://broker.hivemq.com:8883 (TLS), hivemq-tcp = port 1883 tanpa TLS
-  --prefix <prefix>     TOPIC_PREFIX (default env TOPIC_PREFIX, wajib)
-  --device <id>         device_id (default env DEVICE_ID atau em-sim-01)
-  --interval <ms>       interval telemetry (default 2000, env SIM_INTERVAL_MS)
-  --time-factor <n>     percepat waktu fisika (default dari skenario, env SIM_TIME_FACTOR)
-  --soc <persen>        SOC awal (default 95)
-  --loop                ulangi skenario terus (demo selalu berulang)
-  --seed <n>            seed acak (reproducible)
-  --list                tampilkan daftar skenario
+  --scenario <nama>     ${SCENARIO_NAMES.join(' | ')} (default normal, env SIM_SCENARIO)
+  --broker <url|nama>   ${Object.keys(BROKERS).join(' | ')} | mqtt(s)/ws(s)://host:port (default local, env MQTT_URL)
+  --topic <topik>       topik uji (default ${DEFAULT_SIM_TOPIC}, env SIM_TOPIC)
+                        Topik asli datacenter/panel/... ditolak di broker non-lokal.
+  --no-mqtt             jangan publish MQTT (hanya --post atau --print)
+  --post <url>          juga POST tiap payload ke Apps Script/mock (mis. http://127.0.0.1:8787/exec)
+  --post-token <token>  ditambahkan sebagai ?token= bila URL belum memuatnya (env POST_TOKEN)
+  --post-batch <n>      kirim POST berupa array n payload (default 1, maks 200)
+  --seed <n>            seed RNG (default 1)
+  --time-factor <n>     percepatan waktu, angka atau max (default 1)
+  --start <wib|now>     waktu simulasi awal "YYYY-MM-DD HH:mm:ss" (default now; dengan percepatan: 2 hari lalu)
+  --duration <detik>    batas total waktu simulasi
+  --loop                ulangi skenario (demo selalu berulang)
+  --print               cetak tiap pesan ke layar
+  --list                daftar skenario
   --help
 `;
 
-const { values: opt } = parseArgs({
+const { values: o } = parseArgs({
   options: {
-    scenario: { type: 'string' },
-    broker: { type: 'string' },
-    prefix: { type: 'string' },
-    device: { type: 'string' },
-    interval: { type: 'string' },
-    'time-factor': { type: 'string' },
-    soc: { type: 'string' },
-    loop: { type: 'boolean', default: false },
-    seed: { type: 'string' },
-    list: { type: 'boolean', default: false },
-    help: { type: 'boolean', default: false },
+    scenario: { type: 'string' }, broker: { type: 'string' }, topic: { type: 'string' },
+    'no-mqtt': { type: 'boolean', default: false }, post: { type: 'string' }, 'post-token': { type: 'string' },
+    'post-batch': { type: 'string' }, seed: { type: 'string' }, 'time-factor': { type: 'string' }, start: { type: 'string' },
+    duration: { type: 'string' }, loop: { type: 'boolean', default: false }, print: { type: 'boolean', default: false },
+    list: { type: 'boolean', default: false }, help: { type: 'boolean', default: false },
   },
 });
 
-if (opt.help) {
-  console.log(HELP);
-  process.exit(0);
-}
-if (opt.list) {
-  for (const [name, def] of Object.entries(SCENARIOS)) console.log(`${name.padEnd(9)} ${def.description} (faktor waktu ${def.timeFactor})`);
-  console.log(`${'demo'.padEnd(9)} semua skenario berurutan, berulang`);
+if (o.help) { console.log(HELP); process.exit(0); }
+if (o.list) {
+  for (const [n, s] of Object.entries(SCENARIOS)) console.log(`${n.padEnd(10)} ${s.description}`);
+  console.log(`${'demo'.padEnd(10)} gabungan semua skenario, berulang`);
   process.exit(0);
 }
 
 const env = process.env;
-const scenarioName = opt.scenario ?? env.SIM_SCENARIO ?? 'normal';
-const brokerArg = opt.broker ?? env.MQTT_URL ?? 'local';
-const topicPrefix = opt.prefix ?? env.TOPIC_PREFIX;
-const deviceId = opt.device ?? env.DEVICE_ID ?? 'em-sim-01';
-const intervalMs = Number(opt.interval ?? env.SIM_INTERVAL_MS ?? 2000);
-const tf = opt['time-factor'] ?? env.SIM_TIME_FACTOR;
-const timeFactor = tf === undefined || tf === '' ? null : Number(tf);
+const fail = (msg) => { console.error(`[sim] ${msg}`); process.exit(1); };
 
-function fail(msg) {
-  console.error(msg);
-  process.exit(2);
-}
-let url;
+const scenario = o.scenario ?? env.SIM_SCENARIO ?? 'normal';
+const tfRaw = o['time-factor'] ?? env.SIM_TIME_FACTOR ?? '1';
+const timeFactor = tfRaw === 'max' ? Infinity : Number(tfRaw);
+if (!(timeFactor > 0)) fail(`time-factor tidak valid: ${tfRaw}`);
+const seed = Number(o.seed ?? env.SIM_SEED ?? 1);
+const batch = Number(o['post-batch'] ?? env.SIM_POST_BATCH ?? 1);
+if (!Number.isInteger(batch) || batch < 1 || batch > 200) fail('post-batch harus 1 sampai 200');
+
+let startTs = Math.floor(Date.now() / 1000);
+if (o.start && o.start !== 'now') {
+  const t = parseWibTimestamp(o.start);
+  if (t === null) fail('start harus "YYYY-MM-DD HH:mm:ss" (WIB) atau now');
+  startTs = t;
+} else if (!(o.start === 'now') && timeFactor > 1) startTs -= 2 * 86400;
+const durationS = o.duration ? Number(o.duration) : Infinity;
+
+let brokerUrl = null;
+let topic = null;
 try {
-  url = resolveBroker(brokerArg);
-} catch (e) {
-  fail(e.message);
-}
-const prefixError = checkTopicPrefix(topicPrefix);
-if (prefixError) fail(prefixError);
-if (!/^[a-z][a-z0-9-]{2,31}$/.test(deviceId)) fail('device_id tidak valid (pola ^[a-z][a-z0-9-]{2,31}$)');
-if (!Number.isFinite(intervalMs) || intervalMs < 50) fail('--interval minimal 50 ms');
-if (timeFactor !== null && !(timeFactor > 0)) fail('--time-factor harus > 0');
+  if (!o['no-mqtt']) {
+    brokerUrl = resolveBroker(o.broker ?? env.MQTT_URL);
+    topic = assertSafeTopic(brokerUrl, o.topic ?? env.SIM_TOPIC ?? DEFAULT_SIM_TOPIC);
+  }
+} catch (e) { fail(e.message); }
 
-let scenario;
-try {
-  scenario = getScenario(scenarioName);
-} catch (e) {
-  fail(e.message);
+let postUrl = o.post ?? env.SIM_POST_URL ?? null;
+if (postUrl) {
+  const u = new URL(postUrl);
+  const token = o['post-token'] ?? env.POST_TOKEN;
+  if (token && !u.searchParams.has('token')) u.searchParams.set('token', token);
+  postUrl = u.toString();
 }
 
-const log = (level, msg) => {
-  const line = `${new Date().toISOString()} ${level.toUpperCase().padEnd(5)} [sim] ${msg}`;
-  if (level === 'error' || level === 'warn') console.error(line);
-  else console.log(line);
-};
+const sinks = [];
+let client = null;
+if (brokerUrl) {
+  const { default: mqtt } = await import('mqtt');
+  client = await mqtt.connectAsync(brokerUrl, { clientId: `datacenter-sim-${Math.random().toString(16).slice(2, 10)}` });
+  sinks.push(mqttSink(client, topic));
+  console.log(`[sim] publish ke ${brokerUrl} topik ${topic}`);
+}
+if (postUrl) {
+  const shown = postUrl.replace(/token=[^&]+/, 'token=***');
+  sinks.push(postSink(postUrl, {
+    batchSize: batch,
+    onResult: (r) => { if (r.error || r.status !== 200 || !r.body?.ok) console.warn(`[sim] POST gagal: ${r.error ?? JSON.stringify(r.body ?? r.status)}`); },
+  }));
+  console.log(`[sim] POST ke ${shown} (batch ${batch})`);
+}
+if (!sinks.length && !o.print) fail('Tidak ada tujuan: pakai broker MQTT, --post, atau --print');
 
-const sim = createSimulator({
-  connect: mqtt.connect,
-  url,
-  mqttOptions: { username: env.MQTT_USERNAME || undefined, password: env.MQTT_PASSWORD || undefined },
-  topicPrefix,
-  deviceId,
-  intervalMs,
+const ac = new AbortController();
+process.on('SIGINT', () => ac.abort());
+process.on('SIGTERM', () => ac.abort());
+
+const messages = generateMessages({ scenario, seed, startTs, durationS, loop: o.loop || scenario === 'demo' });
+console.log(`[sim] skenario ${scenario}, seed ${seed}, faktor waktu ${tfRaw}`);
+const stats = await runStream(messages, sinks, {
   timeFactor,
-  scenario,
-  loop: opt.loop || scenarioName === 'demo',
-  initialSoc: Number(opt.soc ?? 95),
-  seed: opt.seed !== undefined ? Number(opt.seed) : undefined,
-  log,
+  signal: ac.signal,
+  onMessage: (m) => {
+    if (o.print) console.log(`${m.kind.padEnd(9)} ${m.text}`);
+    else if (m.kind !== 'normal') console.log(`[sim] ${m.kind}${m.note ? ` (${m.note})` : ''}`);
+  },
 });
-
-let safeUrl = url;
-try {
-  const u = new URL(url);
-  safeUrl = `${u.protocol}//${u.host}`;
-} catch {}
-log('info', `scenario ${scenarioName}: ${scenario.description}`);
-log('info', `broker ${safeUrl}, device ${deviceId}, interval ${intervalMs} ms, boot_id ${sim.bootId}`);
-sim.start();
-
-const stop = async () => {
-  await sim.stop();
-  process.exit(0);
-};
-process.on('SIGINT', stop);
-process.on('SIGTERM', stop);
-await sim.done;
-process.exit(0);
+console.log(`[sim] selesai: ${stats.sent} pesan ${JSON.stringify(stats.byKind)}`);
+await client?.endAsync();

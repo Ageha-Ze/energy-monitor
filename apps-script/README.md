@@ -1,199 +1,127 @@
-# Apps Script energy monitor
+# Apps Script riwayat panel datacenter
 
-Web App Google Apps Script yang menerima batch telemetry dan event dari bridge (`doPost`) dan melayani riwayat untuk route handler Next.js (`doGet`). Google Spreadsheet dipakai sebagai database. Kontrak (format body, respons, kode error, kolom sheet) ada di `docs/data-contract.md` dan `schema/`; kode ini mengikuti kontrak v1.
+Web app Google Apps Script yang menerima payload gateway dari Node-RED Mas Danu (`doPost`) dan melayani riwayat untuk route handler server Next.js (`doGet`). Google Spreadsheet menjadi database. Format body, amplop respons, kode error, dan kolom sheet mengikuti kontrak v2 di `docs/data-contract.md` dan `schema/`.
 
 ## Isi folder
 
 | File | Isi |
 |---|---|
-| `Code.gs` | Entry point `doPost`, `doGet`, trigger `aggregateTrigger` dan `retentionTrigger`, `setup`, `clearConfigCache`. Semua panggilan `SpreadsheetApp`, `CacheService`, `PropertiesService`, `LockService`, `ContentService`, `ScriptApp` ada di sini. |
-| `Lib.gs` | Logika murni: validasi item (setara schema), sanitasi formula, dedup, konversi baris, agregasi/downsample, parsing parameter, CSV, format waktu. Tidak memakai layanan Apps Script. |
-| `appsscript.json` | Manifest: zona waktu Asia/Jakarta, runtime V8, web app Execute as Me, akses Anyone. |
-| `test/` | Uji Node (`node:test`) untuk `Lib.gs` dan uji alur `doPost`/`doGet`/trigger dengan tiruan layanan Apps Script. |
+| `Code.gs` | Semua panggilan layanan Google: `doPost`, `doGet`, trigger `aggregateTrigger` dan `retentionTrigger`, `setup`, `generateToken`. |
+| `Lib.gs` | Logika murni: salinan `schema/contract-core.js` (normalisasi, `deriveEvents`, `sanitizeCell`, dan lain-lain), rencana batch POST, agregasi 1 menit, downsample, parameter, CSV. Tanpa layanan Apps Script. |
+| `appsscript.json` | Zona waktu Asia/Jakarta, runtime V8, web app Execute as Me, akses Anyone. |
+| `test/` | Uji Node: paritas dengan `schema/contract-core.js`, logika murni, dan alur penuh dengan tiruan layanan Apps Script. |
 
-Kenapa dua file `.gs`: Apps Script memuat semua file `.gs` ke satu ruang global, jadi `Code.gs` langsung memanggil fungsi di `Lib.gs`. Di Node, `test/helpers/load.js` memuat kedua file dengan `vm.runInThisContext` sehingga fungsi yang sama persis bisa diuji tanpa langkah build atau penyalinan kode.
+Apps Script memuat semua `.gs` ke satu ruang global, jadi `Code.gs` langsung memanggil fungsi `Lib.gs`. Di Node, `test/helpers/load.js` memuat keduanya dengan `vm`, tanpa langkah build.
 
 ## Menjalankan uji
 
 ```
 cd apps-script
+npm install
 npm test
 ```
 
-Butuh Node 22, tanpa dependensi. Uji diferensial terhadap validator ajv (`schema/index.js`) berjalan bila `schema/node_modules` sudah dipasang (`cd schema && npm install`), selain itu dilewati.
+Tanpa dependensi, butuh Node 22. `test/parity.test.js` menjalankan `Lib.gs` dan `schema/contract-core.js` pada semua fixture (`schema/fixtures/manifest.json`, `schema/fixtures/derive/*.json`) dan konstanta kolom, lalu membandingkan hasilnya. Bila `contract-core.js` berubah, tes ini gagal sampai bagian "Salinan contract-core" di `Lib.gs` disamakan.
 
-## Membuat Spreadsheet
+## Membuat Spreadsheet dan memasang script
 
-1. Buat Google Spreadsheet baru, misalnya bernama `energy-monitor`. Cara cepat: unggah `apps-script/template/energy-monitor.xlsx` ke Google Drive, buka, lalu File, Save as Google Sheets. Template ini sudah berisi sheet `readings`, `readings_1m`, `events` dengan header yang benar. Langkah `setup` di bawah tetap wajib dijalankan (format kolom, zona waktu, trigger). Kerjakan langkah berikutnya di file Google Sheets hasil konversi, bukan di file .xlsx.
-2. Menu Extensions, Apps Script. Proyek script yang terbuka terikat (bound) ke spreadsheet ini.
-3. Di editor Apps Script, Project Settings, centang "Show appsscript.json manifest file in editor".
-4. Tempel kode (lihat bagian berikut), simpan.
-5. Pilih fungsi `setup` di toolbar, Run. Setujui izin (akses spreadsheet dan pengelolaan trigger). `setup` aman dijalankan ulang; ia:
-   - mengatur zona waktu spreadsheet ke Asia/Jakarta,
-   - membuat sheet `readings`, `readings_1m`, `events` dengan header baris 1 dan baris 1 dibekukan,
-   - memangkas kolom kosong (setiap sel grid ikut dihitung ke batas 10 juta sel),
-   - memberi format plain text pada kolom teks (`device_id`, `boot_id`, `active_source`, `type`, `severity`, `detail`) dan format tanggal pada kolom `time`,
-   - menghapus sheet bawaan yang kosong,
-   - memasang trigger `aggregateTrigger` (tiap 15 menit) dan `retentionTrigger` (harian, sekitar pukul 03.00 WIB).
+1. Buat Google Spreadsheet kosong, misalnya `datacenter-panel`.
+2. Extensions, Apps Script. Project ini terikat ke spreadsheet tersebut. (Alternatif: script mandiri, lalu isi Script Property `SPREADSHEET_ID`.)
+3. Project Settings, centang "Show appsscript.json manifest file in editor". Isi `appsscript.json` dengan file di folder ini.
+4. Buat file `Code.gs` dan `Lib.gs` lalu tempel isinya. Atau pakai `clasp push` (`.claspignore` sudah membatasi file yang diunggah).
+5. Pilih fungsi `setup`, Run, setujui izin. `setup` aman diulang. Ia mengatur zona waktu spreadsheet ke Asia/Jakarta, membuat sheet `readings`, `readings_1m`, `events` dengan header dan baris 1 dibekukan, memangkas kolom dan baris kosong (setiap sel grid dihitung ke batas 10 juta), memberi format teks pada kolom `ts_wib`, `extra`, `type`, `severity`, `detail` (agar `2026-12-20 15:54:00` tidak diubah Sheets menjadi tanggal), menghapus sheet bawaan yang kosong, dan memasang trigger:
 
-Struktur kolom (persis seperti kontrak):
-
-| Sheet | Kolom |
-|---|---|
-| `readings` (A sampai X) | `ts, time, device_id, boot_id, seq, utility_v, utility_i, utility_p, battery_v, battery_i, battery_p, load_p, active_source, load_level, soc_pct, energy_wh_remaining, runtime_min_est, alarm_utility_down, alarm_battery_low, alarm_battery_critical, rssi, uptime_s, received_at, schema_version` |
-| `readings_1m` (A sampai T) | `bucket_ts, time, device_id, n, utility_v, utility_i, utility_p, battery_v, battery_i, battery_p, load_p, active_source, load_level, soc_pct, energy_wh_remaining, runtime_min_est, alarm_utility_down, alarm_battery_low, alarm_battery_critical, rssi` |
-| `events` (A sampai P) | `ts, time, device_id, boot_id, seq, type, severity, detail, snap_utility_v, snap_battery_v, snap_battery_i, snap_load_p, snap_soc_pct, snap_active_source, received_at, schema_version` |
-
-Jangan mengubah urutan kolom, menyisipkan kolom, atau mengurutkan sheet secara manual. Kode membaca kolom berdasarkan posisi dan mengandalkan `readings_1m` terurut menurut `bucket_ts`.
-
-## Menempel kode
-
-Cara manual: di editor, isi `Code.gs` dengan isi `apps-script/Code.gs`, tambah file script `Lib` (menjadi `Lib.gs`) berisi `apps-script/Lib.gs`, dan ganti isi `appsscript.json` dengan `apps-script/appsscript.json`.
-
-Cara clasp (opsional):
-
-```
-npm install -g @google/clasp
-clasp login
-cd apps-script
-clasp clone <SCRIPT_ID>      # Script ID dari Project Settings; membuat .clasp.json (diabaikan git)
-clasp push                   # .claspignore membatasi ke Code.gs, Lib.gs, appsscript.json
-```
-
-`clasp clone` menimpa file lokal dengan versi di Google; jalankan di folder sementara lalu salin `.clasp.json` ke `apps-script/` bila sudah ada kode lokal.
-
-## Token di Script Properties
-
-Token tidak pernah ditulis di kode atau repo.
-
-1. Buat token acak (32 sampai 128 karakter `[A-Za-z0-9_-]`):
-   ```
-   node -e "console.log(require('crypto').randomBytes(32).toString('base64url'))"
-   ```
-2. Editor Apps Script, Project Settings, Script Properties, Add script property:
-   - Property: `API_TOKENS`
-   - Value: token tadi. Boleh dua token dipisah koma saat rotasi.
-3. Isi token yang sama di env bridge dan env server Next.js (lihat `.env.example` masing-masing). Jangan pernah di kode browser.
-
-Properti lain (opsional):
-
-| Properti | Default | Arti |
+| Fungsi | Jadwal | Tugas |
 |---|---|---|
-| `SPREADSHEET_ID` | | Hanya bila script dibuat standalone (tidak bound). |
-| `RAW_RETENTION_DAYS` | 3 | Umur maksimum data mentah di `readings`. |
-| `AGG_RETENTION_DAYS` | 120 | Umur maksimum `readings_1m` di spreadsheet utama; lebih tua dipindah ke arsip bulanan. |
+| `aggregateTrigger` | tiap 5 menit | mengisi `readings_1m` untuk menit yang sudah tertutup (idempoten) |
+| `retentionTrigger` | harian sekitar pukul 03.00 WIB | menghapus baris yang melewati retensi |
 
-Properti yang dikelola script sendiri, jangan diubah: `AGG_WATERMARK`, `ARCHIVE_1M_YYYY_MM`, dan kunci berawalan `dd|` (status dedup).
+Kolom sheet persis `READING_COLUMNS`, `READING_1M_COLUMNS`, `EVENT_COLUMNS` di kontrak.
 
-Token disimpan di CacheService selama 60 detik untuk menghemat kuota Properties. Setelah mengubah `API_TOKENS`, jalankan `clearConfigCache` dari editor agar langsung berlaku.
+## Token
 
-## Deploy Web App
+Token ada di Script Property `API_TOKENS`, daftar dipisah koma (boleh lebih dari satu agar rotasi tanpa putus). Perbandingan memakai waktu konstan.
+
+1. Jalankan fungsi `generateToken` di editor, buka Execution log, salin token 64 karakter heksadesimal. Buat satu token untuk Node-RED dan satu untuk Next.js.
+2. Project Settings, Script Properties, tambah `API_TOKENS` bernilai `tokenNodeRed,tokenNextjs`.
+3. Rotasi: tambahkan token baru di belakang daftar, ganti di klien, lalu hapus token lama.
+
+Token tidak boleh masuk repo. Token hanya dipakai server (Node-RED dan Next.js), tidak pernah di browser.
+
+## Deploy web app
 
 1. Deploy, New deployment, tipe Web app.
-2. Execute as: **Me** (script menulis ke spreadsheet milik Anda).
-3. Who has access: **Anyone** (bridge dan server Next.js memanggil tanpa login Google; keamanan dari token).
-4. Deploy, salin URL yang berakhiran `/exec`. URL ini dipakai bridge (`APPS_SCRIPT_URL` atau nama env yang dipakai bridge) dan route handler web.
-5. Setiap mengubah kode: Deploy, Manage deployments, edit deployment yang sama, Version: New version. URL tetap sama. Membuat "New deployment" menghasilkan URL baru.
+2. Execute as: Me. Who has access: Anyone.
+3. Salin Web app URL. Setiap perubahan kode butuh Manage deployments, Edit, New version, supaya URL `/exec` yang sama memakai kode terbaru.
 
-Apps Script selalu menjawab HTTP 200; sukses atau gagal ditentukan field `ok`. Respons pertama berupa redirect 302 ke `script.googleusercontent.com`, klien harus mengikutinya.
-
-## Uji dengan curl
-
-Simpan token di variabel shell agar tidak tersimpan di riwayat perintah lewat teks literal, dan jangan bagikan URL lengkap berisi token.
+URL untuk Mas Danu (token Node-RED):
 
 ```
-export URL="https://script.google.com/macros/s/XXXX/exec"
-export TOKEN="..."
-
-# doPost dengan batch contoh (ganti token di fixture lewat jq)
-jq --arg t "$TOKEN" '.token = $t' ../schema/fixtures/valid/post-body.batch.json > /tmp/body.json
-curl -sL -H "Content-Type: application/json" --data @/tmp/body.json "$URL"
-# ulangi perintah yang sama: semua item dihitung duplicate
-
-# doGet
-curl -sL "$URL?action=latest&token=$TOKEN"
-curl -sL "$URL?action=range&downsample=1m&from=$(( $(date +%s) - 7200 ))&token=$TOKEN"
-curl -sL "$URL?action=events&limit=20&token=$TOKEN"
-curl -sL "$URL?action=export_csv&kind=readings&token=$TOKEN" | jq -r .data.csv | head
-curl -sL "$URL?action=latest&token=salah"        # UNAUTHORIZED
+https://script.google.com/macros/s/<ID>/exec?token=<TOKEN>
 ```
 
-`curl -L` dengan `--data` mengikuti 302 memakai GET; itu memang cara Apps Script mengirim respons POST. Fixture memakai `ts` tetap (November 2026), jadi untuk data "hari ini" ganti `ts` atau pakai simulator dan bridge.
+Pengecekan cepat: buka `https://script.google.com/macros/s/<ID>/exec?action=latest&token=<TOKEN>` di browser. Hasilnya JSON amplop `{"ok":true,...}`. Token salah memberi `UNAUTHORIZED` (tetap HTTP 200, lihat kontrak).
 
-## Rotasi token
+## Konfigurasi node HTTP request di Node-RED
 
-1. Buat token baru (perintah di atas).
-2. Script Properties: ubah `API_TOKENS` menjadi `lama,baru`. Jalankan `clearConfigCache`.
-3. Ganti env token di bridge dan di server Next.js, restart keduanya. Antrian bridge yang gagal karena `UNAUTHORIZED` tetap tersimpan dan akan dikirim ulang.
-4. Pastikan keduanya berjalan (log bridge tanpa `UNAUTHORIZED`, dashboard memuat riwayat).
-5. Ubah `API_TOKENS` menjadi `baru` saja, jalankan `clearConfigCache`.
+Hanya memakai pengaturan yang ada di node `http request` bawaan.
 
-Bila token bocor: langsung set `API_TOKENS` ke token baru saja (langkah 5), lalu perbarui env. Data selama jeda tidak hilang karena bridge mengantri.
+1. Letakkan node `http request` setelah node yang menambahkan `timestamp` WIB, pada alur yang payload-nya sama dengan yang dikirim ke MQTT.
+2. Method: POST.
+3. URL: `https://script.google.com/macros/s/<ID>/exec?token=<TOKEN>`.
+4. Body: kirim `msg.payload` sebagai JSON. Pastikan header `Content-Type: application/json`, misalnya dengan node `change` atau `function` sebelumnya yang mengisi `msg.headers = {"Content-Type": "application/json"}`. `msg.payload` boleh satu objek atau array 1 sampai 200 objek.
+5. Return: parsed JSON object (agar balasan `{"ok":true,"data":{"accepted":1,...}}` mudah diperiksa), atau UTF-8 string.
+6. Redirect: Apps Script membalas POST dengan 302 ke alamat `script.googleusercontent.com`; balasan JSON diambil dari alamat itu. Klien harus mengikuti redirect. Periksa pada instance Mas Danu: bila `msg.statusCode` akhir 200 dan payload berisi `ok`, redirect sudah diikuti. Bila `msg.statusCode` 302, redirect tidak diikuti; tambahkan node `http request` kedua dengan method GET dan URL dari `msg.headers.location` (tanpa body). Data tetap tersimpan karena `doPost` berjalan pada permintaan pertama, redirect hanya untuk mengambil balasan.
+7. Periksa `msg.payload.ok`. `LOCK_TIMEOUT` dan `INTERNAL` bertanda `retryable: true`; pesan bisa dikirim ulang dengan aman karena dedup per `timestamp`.
 
-## Perilaku penting
+Catatan: perilaku redirect di atas belum diuji pada Node-RED Mas Danu (versi tidak diketahui), jadi langkah 6 harus diverifikasi saat uji sambung pertama.
 
-- **Validasi** `doPost`: setiap item diperiksa dengan validator manual di `Lib.gs` yang setara dengan `schema/telemetry.schema.json` dan `schema/event.schema.json` (diuji terhadap fixture dan dibandingkan dengan ajv). Apps Script hanya menolak `ts` lebih dari 60 detik di masa depan; data lama dari antrian bridge diterima. Body yang bentuknya salah (bukan objek, `readings`/`events` bukan array, properti tingkat atas selain `token`, `readings`, `events`) ditolak `BAD_REQUEST`.
-- **Urutan cek** (kontrak 1.0.1) `doPost`: body kosong (`BAD_REQUEST`), ukuran (`PAYLOAD_TOO_LARGE`), JSON (`BAD_REQUEST`), token (`UNAUTHORIZED`), bentuk termasuk properti top-level ekstra (`BAD_REQUEST`), jumlah item (`PAYLOAD_TOO_LARGE`), lalu lock (`LOCK_TIMEOUT` setelah 10 detik). `doGet`: token, `action`, `device_id`, parameter action, lalu batas titik (`RANGE_TOO_LARGE`).
-- **Default `device_id`**: `latest`, `range`, `export_csv kind=readings` memakai perangkat reading terbaru; `events` dan `export_csv kind=events` mencakup semua perangkat. Nama file CSV `energy-{kind}-{device|all}-{from}-{to}.csv` (UTC `YYYYMMDDTHHMMZ`, rentang efektif).
-- **Penyejajaran bucket**: resolusi dipilih dari rentang yang diminta, lalu untuk resolusi ber-bucket `from`/`to` dilebarkan ke grid UTC (`alignRange`) dan rentang efektif dikembalikan di respons. `raw` tetap `[from, to)`. Bila `from` efektif lebih tua dari retensi resolusi itu, respons `range` memuat `available_from` (raw: `RAW_RETENTION_DAYS`, bucket: `AGG_RETENTION_DAYS`, dibulatkan ke menit); nilai retensi di-cache 300 detik.
-- **Data terlambat**: reading dengan `ts` di bawah `AGG_WATERMARK` tetap disimpan di `readings` (terlihat di `raw`) tetapi tidak mengubah `readings_1m`.
-- **Penulisan**: di dalam `LockService` script lock, satu `setValues` per sheet per request. Grid ditambah 2.000 baris sekaligus bila perlu, dan baris baru langsung diformat plain text sebelum diisi (agar `boot_id` seperti `12345678` tidak menjadi angka).
-- **Sanitasi**: setiap sel teks yang diawali `=`, `+`, `-`, `@`, tab, atau CR diberi awalan `'` (sama dengan `sanitizeCell` di `schema/index.js`), juga di CSV. Saat dibaca kembali untuk JSON, apostrof pelindung dibuang (`unsanitizeCell`) sehingga `detail` kembali seperti aslinya; CSV menyanitasi ulang nilai asli itu, jadi tidak pernah ada apostrof ganda.
-- **Cache** (CacheService, script cache): `latest` 5 detik, `events` 10 detik, `range` 30 detik (`raw`, `1m`) atau 300 detik (lebih kasar). `latest` dan `events` diinvalidasi saat ada reading atau event baru (penghitung generasi di cache yang naik 1 per doPost di dalam lock, jadi dua doPost dalam milidetik yang sama tetap mengganti generasi; bila penghitung hilang dari cache, mulai lagi dari jam dalam milidetik). `range` hanya mengandalkan TTL, sesuai batas basi kontrak; kunci cache memakai parameter mentah, jadi permintaan tanpa `to` dalam 30 detik yang sama memakai hasil yang sama. Respons di atas 90 KB dipecah ke beberapa entri; di atas sekitar 1,8 MB tidak di-cache. `export_csv` tidak di-cache. Kunci cache tidak pernah memuat token.
+## Perilaku doPost
 
-### Dedup 24 jam
+Urutan, semuanya di dalam `LockService` (tunggu maksimal 20 detik, lalu `LOCK_TIMEOUT`):
 
-Kunci kontrak `{kind}|{device_id}|{boot_id}|{seq}`. Karena `seq` naik 1 per pesan dalam satu boot, script menyimpan per aliran (`kind`, `device_id`, `boot_id`) daftar rentang `seq` yang sudah tersimpan, misalnya `[[0,9120]]`, di Script Properties (kunci `dd|telemetry|em-proto-01|3fa92c10`). Dibaca dan ditulis di dalam lock, satu `getProperties` dan satu `setProperties` per request. CacheService tidak dipakai untuk dedup karena TTL maksimumnya 6 jam.
+1. Token, ukuran body (1 MiB), JSON, bentuk (objek atau array 1 sampai 200).
+2. Tiap item divalidasi dengan `normalizeGatewayPayload` (nowS = waktu terima). Item ditolak per item: `SCHEMA_INVALID`, `TS_IN_FUTURE`, `TS_TOO_OLD`, atau `PAYLOAD_TOO_LARGE` (item di atas 4 KB).
+3. Dedup per `ts_wib`: daftar 2000 kunci terbaru (sekitar 2,8 jam) disimpan di `CacheService` (6 jam). Bila cache kosong, daftar dibangun dari 2000 baris terakhir sheet; lima baris terakhir sheet selalu diperiksa juga. Duplikat di luar jendela itu tidak terdeteksi.
+4. Item baru diurutkan menurut `ts`, ditambahkan sekaligus dengan satu `setValues`.
+5. Event: `deriveEvents(reading terakhir, reading ini, state)` per item; reading terakhir (`LAST_READING`) dan state histeresis (`EVENT_STATE`) ada di Script Properties. Item yang lebih tua dari reading terakhir (backfill) tidak menurunkan event. Event dedup per `ts_wib|type|room`.
+6. Bila data masuk di belakang watermark agregasi, `AGG_DIRTY_FROM` diisi agar menit itu dihitung ulang oleh trigger.
 
-Keterbatasan:
-- Satu aliran menyimpan paling banyak 200 rentang. Bila data sangat sering hilang (celah `seq`), rentang paling lama dibuang, dan duplikat untuk `seq` yang sangat lama itu bisa lolos.
-- Aliran yang tidak menerima data selama 2 hari dihapus oleh trigger harian (jadi jaminan minimal 24 jam terpenuhi), dan paling banyak 1.000 aliran disimpan.
-- Agar kuota total Properties tidak habis di antara dua run trigger harian, `doPost` juga memangkas: bila jumlah aliran (termasuk yang baru) lebih dari 950, aliran dengan pembaruan tertua dihapus sampai tersisa 900 (maksimal 100 hapus per request, aliran yang sedang ditulis tidak pernah dihapus).
-- Status dedup disimpan setelah baris ditulis. Bila `setProperties` gagal (kuota, error sementara), kegagalan hanya dicatat `console.error` dan respons tetap `ok: true` karena baris sudah tersimpan; bridge menghapus batch sehingga tidak ada siklus retry yang menulis ulang. Akibatnya status dedup untuk batch itu hilang: bila batch yang sama tetap terkirim lagi (misalnya respons hilang di jaringan), bisa muncul satu baris ganda. Data tidak pernah hilang.
-- Bila Script Properties dihapus manual, dedup mulai dari kosong.
+Sel teks melewati `sanitizeCell` (awalan `= + - @ tab CR` diberi apostrof) dan dibalik `unsanitizeCell` saat dibaca. Bila proses gagal di tengah (sangat jarang), kiriman ulang dideduplikasi oleh readings, tetapi event dari batch itu bisa hilang.
 
-### Retensi dan perhitungan sel
+## Perilaku doGet
 
-Batas Google Sheets: 10 juta sel per spreadsheet, dihitung dari ukuran grid (termasuk sel kosong).
+Semua respons HTTP 200 dengan amplop kontrak. `meta` selalu berisi `schema_version`, `server_ts`, `cached`. Tambahan untuk `range`, `events`, `export_csv`:
 
-| Sheet | Perhitungan | Sel |
-|---|---|---|
-| `readings` | 24 kolom x 43.200 baris/hari x maksimal sekitar 4 hari (3 hari retensi + 1 hari sampai trigger berikut) + 2.000 baris cadangan | sekitar 4,2 juta |
-| `readings_1m` | 20 kolom x 1.440 baris/hari x 120 hari | sekitar 3,5 juta |
-| `events` | 16 kolom x misalnya 50 event/hari x 365 hari | sekitar 0,3 juta per tahun |
-| Total | satu perangkat | sekitar 8 juta, sisa sekitar 2 juta |
+| Field meta | Arti |
+|---|---|
+| `retention_days` | retensi sumber data yang dipakai (raw 7, 1m 45, events 180) |
+| `available_from` | epoch detik batas terlama yang masih disimpan |
+| `truncated` | true bila `from` lebih lama dari `available_from`: respons hanya memuat data yang tersedia, bukan error |
 
-Alur:
-1. `aggregateTrigger` tiap 15 menit: menit yang sudah berakhir lebih dari 20 menit lalu (melewati jendela ts bridge) dirata-rata dari `readings` ke `readings_1m` per `device_id`, mengikuti tabel agregasi kontrak. `AGG_WATERMARK` mencatat batas menit yang sudah diagregasi. Satu jendela maksimal 6 jam data; saat mengejar ketertinggalan, beberapa jendela diproses sampai anggaran 60 detik habis, sisanya pada run berikut.
-2. `retentionTrigger` harian: menjalankan agregasi dulu, lalu menghapus baris `readings` dengan `ts` lebih tua dari `RAW_RETENTION_DAYS` dan di bawah watermark (data yang belum diagregasi tidak pernah dihapus). Penghapusan berupa satu blok baris teratas (`deleteRows`) di dalam write lock.
-3. Baris `readings_1m` lebih tua dari `AGG_RETENTION_DAYS` dipindah ke spreadsheet arsip per bulan (`energy-monitor-archive-readings_1m-YYYY-MM`, dibuat otomatis di Drive Anda, ID di properti `ARCHIVE_1M_YYYY_MM`). Satu arsip bulanan sekitar 0,9 juta sel per perangkat.
-4. Status dedup yang tidak aktif dipangkas, lalu jumlah sel dicatat di log; peringatan bila lebih dari 9 juta.
+- `range`: `raw` dari `readings`; `1m` dan di atasnya dari `readings_1m`, `5m`, `15m`, `1h` dihitung ulang (rata-rata berbobot `count`, min/max, nilai terakhir). Menit yang belum diagregasi trigger (beberapa menit terakhir) dihitung langsung dari data mentah, jadi ujung kanan tetap lengkap. Rentang bucket diperlebar ke bucket utuh (`alignRange`). Rentang tengah-terbuka `[from, to)`.
+- `latest`: reading terbaru, `age_s` dari `received_at`, maksimal 20 event; di-cache `CacheService` 5 detik (`meta.cached`).
+- `events`: default 24 jam terakhir, terbaru dulu, `limit` default 200, nilai di atas 500 dipotong ke 500.
+- `export_csv`: `kind=readings` memakai resolusi yang sama dengan `range`; `kind=events` urut naik menurut waktu. Sel CSV melewati `sanitizeCell`.
+- Lebih dari 90 hari atau lebih dari 20000 baris: `RANGE_TOO_LARGE`.
 
-Konsekuensi:
-- `range` dan `export_csv` hanya membaca spreadsheet utama: `raw` maksimal 3 hari ke belakang, bucket maksimal 120 hari. Data lebih tua hanya ada di arsip (buka manual).
-- Reading yang datang setelah menitnya diagregasi tetap tersimpan di `readings` tetapi tidak mengubah agregat (keterbatasan yang diterima kontrak).
-- Untuk dua perangkat atau lebih, turunkan `RAW_RETENTION_DAYS` dan `AGG_RETENTION_DAYS` (misalnya 2 dan 60) agar total tetap di bawah 10 juta.
+## Retensi dan batas 10 juta sel
 
-## Kuota dan batas Apps Script yang relevan
+Google Sheets menghitung seluruh grid (baris x kolom yang dialokasikan), bukan hanya sel terisi. Karena itu `setup` memangkas kolom, baris ditambah per 2000, dan `retentionTrigger` menghapus baris (grid ikut mengecil).
 
-Angka akun Google biasa (consumer); Google Workspace lebih longgar. Periksa halaman resmi "Quotas for Google Services" karena bisa berubah.
+| Sheet | Kolom | Retensi | Baris maksimal | Sel |
+|---|---|---|---|---|
+| `readings` | 24 | 7 hari (dihapus harian, jadi paling lama 8 hari) | 17.280 x 8 = 138.240 | 3.317.760 |
+| `readings_1m` | 30 | 45 hari (paling lama 46) | 1.440 x 46 = 66.240 | 1.987.200 |
+| `events` | 7 | 180 hari | asumsi 500 per hari = 90.000 | 630.000 |
+| Total | | | | sekitar 5,94 juta |
 
-| Batas | Nilai | Dampak di sini |
-|---|---|---|
-| Waktu eksekusi per panggilan | 6 menit | `doPost` sekitar 8 sampai 500 item, jauh di bawah. Trigger dibatasi anggaran 60 detik (agregasi) dan sekitar 4 menit (retensi). |
-| Total runtime trigger per hari | 90 menit | 96 run agregasi x beberapa detik + 1 run retensi, perkiraan di bawah 15 menit. |
-| Eksekusi serentak | 30 per pengguna | Bridge mengirim berurutan; dashboard lewat cache route handler. Permintaan yang menunggu lock lebih dari 10 detik dijawab `LOCK_TIMEOUT` dan diulang bridge. |
-| Properties read/write | 50.000 per hari | Per `doPost` 1 baca + 1 tulis (token dari cache), ditambah hapus aliran lama hanya saat lebih dari 950 aliran. Batch tiap 15 detik = sekitar 11.500 per hari. `doGet` biasanya 0 (token dan watermark dari cache). |
-| Ukuran nilai Properties | 9 KB per nilai, 500 KB total | Satu aliran dedup maksimal sekitar 5 KB (200 rentang). |
-| CacheService | nilai maksimal 100 KB, kunci 250 karakter, TTL maksimal 6 jam | Respons besar dipecah; kunci panjang di-hash MD5. |
-| Trigger | 20 per pengguna per script | Dipakai 2. |
-| Ukuran body POST | kontrak 512 KB | Dicek sebelum parse. |
-| Sel spreadsheet | 10 juta | Lihat Retensi. |
+Bahkan bila `events` menghasilkan 2000 baris per hari (360.000 baris, 2,52 juta sel), total sekitar 7,83 juta, masih di bawah 10 juta. Jumlah sel aktual disimpan di Script Property `CELL_COUNT` tiap `setup` dan `retentionTrigger`; peringatan ditulis ke log bila lewat 8,5 juta. Retensi bisa diubah lewat Script Properties `RETENTION_RAW_DAYS`, `RETENTION_1M_DAYS`, `RETENTION_EVENTS_DAYS`.
 
-## Hal yang hanya bisa diverifikasi di Google
+Retensi hanya menghapus awalan baris yang berurutan lebih tua dari batas (baca kolom `ts`, hapus per potongan 20000 baris dengan lock per potongan). Data backfill yang tersisip tidak berurutan baru terhapus setelah menjadi awalan. Data lebih tua dari 7 hari tidak bisa di-backfill karena POST menolaknya.
 
-- Perilaku apostrof di sel berformat plain text (disimpan literal atau dianggap escape). Kode menangani keduanya saat membaca.
-- Waktu nyata `getValues` kolom `ts` sekitar 170 ribu baris dan `deleteRows` sekitar 43 ribu baris.
-- `LockService.getDocumentLock()` tersedia pada script bound saat berjalan sebagai trigger dan web app.
-- Pewarisan format plain text pada baris yang ditambah `insertRowsAfter`.
-- Izin `SpreadsheetApp.create` untuk arsip dari trigger, dan redirect 302 Web App dengan klien bridge.
+## Kuota dan batas eksekusi
+
+- Satu `doPost` diperkirakan di bawah 1 detik (satu tulis ke sheet, beberapa pembacaan ringan); angka ini belum diukur di Apps Script asli. Dengan satu payload tiap 5 detik eksekusi tidak tumpang tindih; lock melindungi bila Node-RED mengirim paralel.
+- `aggregateTrigger` memproses paling banyak 360 menit per eksekusi dan mengejar ketinggalan di eksekusi berikutnya. `retentionTrigger` berhenti setelah 4,5 menit (batas satu eksekusi 6 menit) dan melanjutkan keesokan harinya.
+- Kuota harian akun (waktu trigger total, jumlah eksekusi web app) berbeda untuk akun Gmail biasa dan Workspace dan dapat berubah; periksa dokumentasi kuota Google dan dashboard Executions setelah beberapa hari berjalan (sekitar 17 ribu `doPost` per hari).
