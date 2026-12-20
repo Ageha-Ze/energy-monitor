@@ -307,6 +307,181 @@ def icon_lcd():
             cyl(0.04, 0.065, (x, y, 0.03), mat("hole", C["gold"], metallic=1, rough=0.3))
 
 
+def _front_terminals(x0, y, z, n, step=0.17, m_body=None, h=0.2, w_each=None):
+    """Row of screw terminals on a -y facing surface, centred on x0."""
+    m_body = m_body or mat("term", C["terminal_green"], rough=0.5)
+    w = step * n
+    box((w, 0.16, h), (x0, y - 0.06, z), m_body, bevel=0.01)
+    for i in range(n):
+        cx = x0 - w / 2 + step / 2 + i * step
+        cyl(0.045, 0.02, (cx, y - 0.15, z), mat("screw", C["metal"], metallic=1, rough=0.3), rot=(math.radians(90), 0, 0), verts=16)
+        box((0.07, 0.01, 0.012), (cx, y - 0.162, z), mat("slot", C["ink"]))
+
+
+def _led(loc, kind="green", r=0.03):
+    cols = {
+        "green": (C["terminal_green"], (0.1, 1, 0.3, 1)),
+        "red": (C["red"], (1, 0.15, 0.1, 1)),
+        "amber": ((0.9, 0.6, 0.1, 1), (1, 0.6, 0.1, 1)),
+    }
+    base, em = cols[kind]
+    sphere(r, loc, mat("led_" + kind, base, emit=em, emit_strength=6))
+
+
+def icon_ups():
+    m = mat("upsbody", C["black"], rough=0.5)
+    box((0.85, 1.35, 1.7), (0, 0, 0.85), m, bevel=0.05)
+    box((0.87, 0.05, 0.3), (0, -0.665, 0.25), mat("upsbase", C["graphite"], rough=0.6), bevel=0.01)
+    # Front panel strip with LCD and buttons.
+    box((0.6, 0.02, 0.5), (0, -0.675, 1.2), mat("upspanel", C["graphite"], rough=0.4))
+    box((0.34, 0.012, 0.14), (-0.06, -0.69, 1.3), mat("upslcd", (0.05, 0.25, 0.1, 1), emit=(0.25, 1, 0.4, 1), emit_strength=2.0))
+    _led((0.2, -0.69, 1.32), "green", 0.04)
+    _led((0.2, -0.69, 1.2), "green", 0.025)
+    for i in range(3):
+        cyl(0.04, 0.02, (-0.2 + i * 0.14, -0.69, 1.1), mat("btn", C["grey"], rough=0.4), rot=(math.radians(90), 0, 0), verts=16)
+    # Ventilation slots.
+    for i in range(6):
+        box((0.5, 0.012, 0.025), (0, -0.676, 0.6 - i * 0.07), mat("vent", C["ink"]))
+    for x in (-0.3, 0.3):
+        box((0.12, 0.12, 0.05), (x, -0.4, 0.025), mat("foot", C["ink"]))
+
+
+def icon_pzem():
+    box((0.95, 0.65, 1.3), (0, 0, 0.65), mat("din_white", C["white"], rough=0.45), bevel=0.04)
+    box((0.99, 0.5, 0.06), (0, -0.02, 1.31), mat("din_cap", C["light"], rough=0.5), bevel=0.01)
+    # Bezel + blue LCD.
+    box((0.8, 0.02, 0.5), (0, -0.335, 0.85), mat("bezel", C["graphite"], rough=0.4))
+    box((0.7, 0.012, 0.4), (0, -0.348, 0.85), mat("lcdblue", (0.05, 0.2, 0.7, 1), emit=(0.15, 0.4, 1.0, 1), emit_strength=2.2))
+    for i, w in enumerate((0.5, 0.4, 0.45)):
+        box((w, 0.006, 0.05), (0, -0.356, 0.97 - i * 0.12), mat("lcdline", C["white"], emit=(0.9, 0.95, 1, 1), emit_strength=1.5))
+    # Terminal screws top and bottom.
+    for x in (-0.28, 0, 0.28):
+        cyl(0.07, 0.04, (x, -0.1, 1.34), mat("screw", C["metal"], metallic=1, rough=0.3))
+        box((0.1, 0.014, 0.014), (x, -0.1, 1.362), mat("slot", C["ink"]))
+        cyl(0.07, 0.04, (x, -0.1, -0.0), mat("screw", C["metal"], metallic=1, rough=0.3))
+    box((0.7, 0.012, 0.12), (0, -0.335, 0.3), mat("din_label", C["light"]))
+    _led((0.32, -0.34, 0.5), "green")
+
+
+def icon_psu24():
+    m_metal = mat("psumetal", C["metal"], metallic=0.8, rough=0.35)
+    box((1.5, 0.95, 0.85), (0, 0, 0.45), m_metal, bevel=0.02)
+    m_hole = mat("psuvent", C["ink"])
+    for i in range(9):
+        box((0.06, 0.55, 0.012), (-0.54 + i * 0.135, 0.0, 0.879), m_hole)
+    for i in range(6):
+        box((0.012, 0.5, 0.05), (0.752, 0, 0.7 - i * 0.1), m_hole)
+    # Front terminal strip with blocks.
+    box((1.4, 0.04, 0.3), (0, -0.49, 0.3), mat("psufront", C["graphite"], rough=0.5))
+    _front_terminals(-0.4, -0.5, 0.3, 3)
+    _front_terminals(0.4, -0.5, 0.3, 3)
+    box((0.2, 0.012, 0.12), (0, -0.505, 0.62), mat("psulabel", C["light"]))
+    _led((-0.5, -0.49, 0.65), "green")
+    cyl(0.04, 0.02, (0.5, -0.49, 0.65), mat("trim", C["gold"], metallic=1, rough=0.3), rot=(math.radians(90), 0, 0), verts=16)
+
+
+def icon_gateway():
+    box((1.4, 0.8, 0.9), (0, 0, 0.45), mat("gwbody", C["graphite"], rough=0.45), bevel=0.04)
+    box((1.3, 0.02, 0.38), (0, -0.405, 0.45), mat("gwpanel", C["black"], rough=0.4))
+    # Green terminal rows on top front and bottom front edges.
+    m_t = mat("term", C["terminal_green"], rough=0.5)
+    for z in (0.78, 0.12):
+        w = 1.2
+        box((w, 0.2, 0.16), (0, -0.33, z), m_t, bevel=0.01)
+        for i in range(7):
+            cx = -w / 2 + 0.1 + i * 0.167
+            cyl(0.04, 0.02, (cx, -0.33, z + 0.085), mat("screw", C["metal"], metallic=1, rough=0.3), verts=16)
+    # LEDs and a small label.
+    for i, k in enumerate(("green", "amber", "green", "red")):
+        _led((-0.4 + i * 0.14, -0.425, 0.5), k, 0.028)
+    box((0.35, 0.01, 0.1), (0.3, -0.42, 0.48), mat("gwlabel", C["grey"]))
+    box((0.2, 0.012, 0.07), (0.3, -0.425, 0.36), mat("gwport", C["metal"], metallic=1, rough=0.3))
+
+
+def icon_mcb(on):
+    box((0.5, 0.8, 1.6), (0, 0, 0.8), mat("mcbbody", C["white"], rough=0.4), bevel=0.03)
+    # Darker front window and ridge.
+    box((0.42, 0.02, 0.5), (0, -0.405, 0.8), mat("mcbwin", C["light"], rough=0.4))
+    box((0.34, 0.1, 0.16), (0, -0.4, 0.8), mat("mcbslot", C["ink"]))
+    z = 1.0 if on else 0.6
+    box((0.2, 0.18, 0.28), (0, -0.4, z), mat("lever", C["black"], rough=0.35), bevel=0.02)
+    # Top and bottom screw terminals.
+    for zz in (1.62, -0.02):
+        cyl(0.1, 0.04, (0, -0.1, zz), mat("screw", C["metal"], metallic=1, rough=0.3))
+    box((0.3, 0.012, 0.12), (0, -0.405, 1.3), mat("mcblabel", C["light"]))
+    if not on:
+        box((0.18, 0.012, 0.1), (0, -0.405, 0.3), mat("mcbred", C["red"], emit=(1, 0.1, 0.05, 1), emit_strength=1.0))
+    else:
+        box((0.18, 0.012, 0.1), (0, -0.405, 0.3), mat("mcbgrey", C["grey"]))
+
+
+def icon_mcb_on():
+    icon_mcb(True)
+
+
+def icon_mcb_off():
+    icon_mcb(False)
+
+
+def _blades(y, n=7, r_in=0.14, r_out=0.64, m=None):
+    from mathutils import Matrix
+    m = m or mat("blade", (0.3, 0.32, 0.36, 1), rough=0.4)
+    rc = (r_in + r_out) / 2 + 0.04
+    half = (r_out - r_in) / 2
+    for k in range(n):
+        a = 2 * math.pi * k / n
+        o = sphere(1.0, (rc * math.cos(a), y, rc * math.sin(a)), m, scale=(half, 0.025, 0.2))
+        rot = Matrix.Rotation(-a, 3, "Y") @ Matrix.Rotation(math.radians(28), 3, "X")
+        o.rotation_euler = rot.to_euler()
+    cyl(r_in + 0.03, 0.12, (0, y, 0), mat("hub", C["black"], rough=0.35), rot=(math.radians(90), 0, 0))
+    cyl(0.06, 0.02, (0, y - 0.07, 0), mat("hubcap", C["grey"], metallic=0.5, rough=0.4), rot=(math.radians(90), 0, 0))
+
+
+def icon_fan():
+    m_f = mat("fanframe", (0.17, 0.18, 0.2, 1), rough=0.5)
+    s, t = 1.5, 0.34
+    r_hole = 0.68
+    # Square frame = block with a round hole cut out.
+    frame_o = box((s, t, s), (0, 0, 0.75), m_f)
+    cutter = cyl(r_hole, t + 0.2, (0, 0, 0.75), m_f, rot=(math.radians(90), 0, 0), verts=48)
+    mod = frame_o.modifiers.new("hole", "BOOLEAN")
+    mod.operation = "DIFFERENCE"
+    mod.object = cutter
+    mod.solver = "EXACT"
+    bpy.context.view_layer.objects.active = frame_o
+    bpy.ops.object.modifier_apply(modifier="hole")
+    bpy.data.objects.remove(cutter, do_unlink=True)
+    # Corner screw holes.
+    for x in (-0.6, 0.6):
+        for z in (0.15, 1.35):
+            cyl(0.05, 0.02, (x, -0.17, z), mat("fanhole", C["ink"]), rot=(math.radians(90), 0, 0), verts=16)
+    # Blades, lifted to the centre of the frame.
+    ob = bpy.context.scene.objects
+    before = set(ob)
+    _blades(-0.02)
+    for o in set(bpy.context.scene.objects) - before:
+        o.location.z += 0.75
+
+
+def icon_fan_blade():
+    _blades(0.0, r_in=0.12, r_out=0.66)
+
+
+def icon_md02():
+    box((1.0, 0.55, 1.25), (0, 0, 0.7), mat("md02body", (0.9, 0.87, 0.78, 1), rough=0.5), bevel=0.04)
+    # Vent grille on the upper front.
+    for i in range(8):
+        box((0.7, 0.012, 0.035), (0, -0.28, 1.17 - i * 0.075), mat("md02vent", C["ink"]))
+    box((0.8, 0.012, 0.06), (0, -0.282, 0.52), mat("md02label", C["white"]))
+    # Terminal block at the bottom.
+    box((0.96, 0.4, 0.2), (0, -0.02, 0.0), mat("term", C["terminal_green"], rough=0.5), bevel=0.01)
+    for i in range(4):
+        cx = -0.36 + i * 0.24
+        cyl(0.07, 0.02, (cx, -0.23, 0.0), mat("screw", C["metal"], metallic=1, rough=0.3), rot=(math.radians(90), 0, 0), verts=16)
+        box((0.1, 0.01, 0.014), (cx, -0.242, 0.0), mat("slot", C["ink"]))
+    _led((0.38, -0.282, 0.4), "green", 0.025)
+
+
 ICONS = {
     "pln": icon_pln,
     "adaptor": icon_adaptor,
@@ -318,7 +493,19 @@ ICONS = {
     "beban-off": icon_beban_off,
     "esp32": icon_esp32,
     "lcd": icon_lcd,
+    "ups": icon_ups,
+    "pzem": icon_pzem,
+    "psu24": icon_psu24,
+    "gateway": icon_gateway,
+    "mcb-on": icon_mcb_on,
+    "mcb-off": icon_mcb_off,
+    "fan": icon_fan,
+    "fan-blade": icon_fan_blade,
+    "md02": icon_md02,
 }
+
+# Icons rendered with a straight-on (non-isometric) camera, looking along +y.
+FLAT = {"fan-blade"}
 
 # ---------------------------------------------------------------- scene
 
@@ -379,7 +566,7 @@ def add_lights_and_camera():
     return co
 
 
-def frame(cam_obj, margin=1.12):
+def frame(cam_obj, margin=1.12, flat=False):
     # Measure real geometry: curve bounding boxes include Bezier handles and are far too large.
     bpy.context.view_layer.update()
     dg = bpy.context.evaluated_depsgraph_get()
@@ -394,7 +581,10 @@ def frame(cam_obj, margin=1.12):
     hi = Vector((max(p.x for p in pts), max(p.y for p in pts), max(p.z for p in pts)))
     center = (lo + hi) / 2
     # Classic isometric view: 45 degree turn, camera tilted about 54.7 degrees from vertical.
-    cam_obj.rotation_euler = (math.radians(54.736), 0, math.radians(45))
+    if flat:
+        cam_obj.rotation_euler = (math.radians(90), 0, 0)  # front view, looks along +y
+    else:
+        cam_obj.rotation_euler = (math.radians(54.736), 0, math.radians(45))
     bpy.context.view_layer.update()
     direction = cam_obj.matrix_world.to_quaternion() @ Vector((0, 0, 1))
     cam_obj.location = center + direction * 30
@@ -424,7 +614,7 @@ def main():
         setup_scene()
         cam = add_lights_and_camera()
         build()
-        frame(cam)
+        frame(cam, flat=name in FLAT)
         bpy.context.scene.render.filepath = os.path.join(OUT_DIR, name + EXT)
         bpy.ops.render.render(write_still=True)
         print("ICON_DONE", name)

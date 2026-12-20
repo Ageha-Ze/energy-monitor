@@ -242,3 +242,15 @@ body {
 .frozen-mark {
   background-image: repeating-linear-gradient(135deg, transparent 0 9px, color-mix(in srgb, var(--warn) 14%, transparent) 9px 11px);
 }
+
+/* Single-line diagram: equipment pictures greyed out when not energized, RS485 data line colour. */
+:root {
+  --wire-data: #7c3aed;
+}
+.dark {
+  --wire-data: #c4b5fd;
+}
+.equip-off {
+  filter: grayscale(1);
+  opacity: 0.45;
+}
