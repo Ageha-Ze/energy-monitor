@@ -10,48 +10,45 @@ const ok = { stale: false, frozen: false };
 const mk = (o: Partial<Reading>): Reading => ({ ...base, ...o });
 
 describe('singleLineState', () => {
-  it('normal: energized up to the MCB, fan segments off, no fan spinning', () => {
+  it('normal: energized through CB01 and to the racks, no fan spinning', () => {
     const s = singleLineState(base, ok);
     expect(s.pln).toBe('on');
-    expect(s.wires.pzemMcb).toBe('on');
-    expect(s.wires.mcbBus).toBe('on');
-    expect(s.wires.mcbFan1).toBe('off');
+    expect(s.wires.pzemCb).toBe('on');
+    expect(s.wires.cbBus).toBe('on');
+    expect(s.wires.rack1).toBe('on');
     expect(s.rooms.every((x) => !x.fanSpinning && !x.cmd)).toBe(true);
     expect(s.dim).toBe(false);
-    expect(s.wires.data2).toBe('on');
   });
 
-  it('fans on: fan segment energized and fan spins', () => {
+  it('fans on: fan spins, rack branches stay energized', () => {
     const s = singleLineState(mk({ k1: 1, fan1: 1, k2: 1, fan2: 1, t1: 36.5 }), ok);
-    expect(s.wires.mcbFan1).toBe('on');
+    expect(s.wires.rack1).toBe('on');
     expect(s.rooms[0].fanSpinning).toBe(true);
     expect(s.rooms[0].fanText).toBe('Menyala');
     expect(s.rooms[0].hot).toBe(true);
     expect(s.rooms[2].fanSpinning).toBe(false);
-    expect(s.wires.mcbFan3).toBe('off');
+    expect(s.wires.rack3).toBe('on');
   });
 
-  it('MCB trip with fan on: fan commanded, nothing after the MCB energized', () => {
+  it('CB01 open with fan on: fan commanded, nothing after CB01 energized', () => {
     const s = singleLineState(mk({ mcb: 0, k1: 1, k3: 1 }), ok);
     expect(s.mcbClosed).toBe(false);
-    expect(s.mcbText).toBe('Trip');
+    expect(s.mcbText).toBe('Opened');
     expect(s.mcbTone).toBe('crit');
-    expect(s.wires.pzemMcb).toBe('on');
-    expect(s.wires.mcbBus).toBe('off');
+    expect(s.wires.pzemCb).toBe('on');
+    expect(s.wires.cbBus).toBe('off');
     expect(s.rooms[0].cmd).toBe(true);
     expect(s.rooms[0].blocked).toBe(true);
     expect(s.rooms[0].fanText).toBe('MCB trip');
-    expect(s.wires.mcbFan1).toBe('off');
+    expect(s.wires.rack1).toBe('off');
     expect(s.rooms[1].blocked).toBe(false);
     expect(s.rooms[0].fanSpinning).toBe(false);
   });
 
   it('only some fans on', () => {
     const s = singleLineState(mk({ k2: 1, fan2: 1 }), ok);
-    expect(s.wires.mcbFan1).toBe('off');
-    expect(s.wires.mcbFan2).toBe('on');
-    expect(s.wires.mcbFan3).toBe('off');
     expect(s.rooms.map((x) => x.cmd)).toEqual([false, true, false]);
+    expect(s.rooms.map((x) => x.fanSpinning)).toEqual([false, true, false]);
   });
 
   it('no data: everything unknown and faded', () => {
@@ -67,7 +64,7 @@ describe('singleLineState', () => {
   it('offline or stale data: unknown, not energized', () => {
     const s = singleLineState(base, { stale: true, frozen: false });
     expect(s.pln).toBe('unknown');
-    expect(s.wires.mcbBus).toBe('unknown');
+    expect(s.wires.cbBus).toBe('unknown');
     expect(s.dim).toBe(true);
   });
 
@@ -79,19 +76,19 @@ describe('singleLineState', () => {
     expect(s.note).toContain('tidak update');
   });
 
-  it('v = 0: PLN off, every segment before and after dead', () => {
+  it('v = 0: PLN off, every segment dead', () => {
     const s = singleLineState(mk({ v: 0, k1: 1 }), ok);
     expect(s.pln).toBe('off');
     expect(s.plnTone).toBe('crit');
     expect(s.wires.plnUps).toBe('off');
-    expect(s.wires.pzemPsu).toBe('off');
-    expect(s.wires.mcbBus).toBe('off');
-    expect(s.wires.mcbFan1).toBe('off');
+    expect(s.wires.pzemCb).toBe('off');
+    expect(s.wires.cbBus).toBe('off');
+    expect(s.wires.rack1).toBe('off');
   });
 
-  it('unreadable sensor: data line off, hot false', () => {
+  it('unreadable sensor: hot false', () => {
     const s = singleLineState(mk({ t3: null }), ok);
-    expect(s.wires.data3).toBe('off');
+    expect(s.rooms[2].temp).toBeNull();
     expect(s.rooms[2].hot).toBe(false);
   });
 });

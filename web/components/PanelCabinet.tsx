@@ -32,7 +32,7 @@ function RoomCard({ n, r, hot, stale }: { n: 1 | 2 | 3; r: Reading | null; hot: 
     <section aria-labelledby={`room-${n}`} className={`flex min-w-0 flex-col gap-3 bg-panel p-3 sm:p-4 ${tone}`}>
       <header className="flex items-center justify-between gap-2">
         <h3 id={`room-${n}`} className="text-sm font-bold uppercase tracking-[0.14em] text-muted sm:text-base">
-          Rack {n}
+          Rack {String(n).padStart(2, '0')}
         </h3>
         {hot ? (
           <span className="inline-flex items-center gap-1 bg-cell-warn px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-white sm:text-sm">
@@ -91,9 +91,9 @@ function Room4Card({ r, stale }: { r: Reading | null; stale: boolean }) {
     <section aria-labelledby="room-4" className={`flex min-w-0 flex-col gap-3 bg-panel p-3 sm:p-4 ${mcbOk === false ? 'room-crit' : ''}`}>
       <header className="flex items-center justify-between gap-2">
         <h3 id="room-4" className="text-sm font-bold uppercase tracking-[0.14em] text-muted sm:text-base">
-          Rack 4
+          Rack 04
         </h3>
-        <span className="text-xs text-muted">Kipas, MCB</span>
+        <span className="text-xs text-muted">Kipas, CB01</span>
       </header>
       <div className={stale ? 'opacity-60' : ''}>
         <div className="text-xs font-semibold uppercase tracking-wider text-muted">Kipas</div>
@@ -106,9 +106,9 @@ function Room4Card({ r, stale }: { r: Reading | null; stale: boolean }) {
       <div className="mt-auto flex items-center gap-3 border-t border-line pt-3">
         <McbGlyph className={`h-16 w-14 shrink-0 sm:h-20 sm:w-16 ${mcbOk === null ? 'text-idle' : mcbOk ? 'text-ok' : 'text-crit'}`} closed={mcbOk !== false} />
         <div className="min-w-0 leading-tight">
-          <div className="text-xs font-semibold uppercase tracking-wider text-muted">MCB kipas</div>
+          <div className="text-xs font-semibold uppercase tracking-wider text-muted">CB01</div>
           <div className={`text-xl font-bold sm:text-2xl ${mcbOk === null ? 'text-muted' : mcbOk ? 'text-ok' : 'text-crit'}`}>
-            {mcbOk === null ? '-' : mcbOk ? 'Terhubung' : 'Trip'}
+            {mcbOk === null ? '-' : mcbOk ? 'Closed' : 'Opened'}
           </div>
         </div>
       </div>

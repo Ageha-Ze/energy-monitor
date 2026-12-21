@@ -1,5 +1,5 @@
 // Pure state for the single-line diagram on the Panel page. No React, no DOM.
-// Topology is an interpretation of the system picture; the fan MCB feeds the three fans directly.
+// Topology: PLN, UPS, PZEM on one line, then breaker CB01, then a bus feeding three racks (each with MD02 and fan).
 import { FAN_ON_C, type Reading } from './contract';
 import type { Tone } from './tone';
 
@@ -7,19 +7,7 @@ import type { Tone } from './tone';
 export type Energy = 'on' | 'off' | 'unknown';
 export type Room = 1 | 2 | 3;
 
-export type WireKey =
-  | 'plnUps'
-  | 'upsPzem'
-  | 'pzemPsu'
-  | 'psuGateway'
-  | 'pzemMcb'
-  | 'mcbBus'
-  | 'mcbFan1'
-  | 'mcbFan2'
-  | 'mcbFan3'
-  | 'data1'
-  | 'data2'
-  | 'data3';
+export type WireKey = 'plnUps' | 'upsPzem' | 'pzemCb' | 'cbBus' | 'rack1' | 'rack2' | 'rack3';
 
 export interface RoomLine {
   n: Room;
@@ -33,8 +21,6 @@ export interface RoomLine {
   blocked: boolean;
   fanText: string;
   fanTone: Tone;
-  /** RS485 line from this room's MD02 carries data. */
-  dataOk: boolean;
 }
 
 export interface SingleLineState {
@@ -47,8 +33,6 @@ export interface SingleLineState {
   pln: Energy;
   plnText: string;
   plnTone: Tone;
-  psu: Energy;
-  gateway: Energy;
   mcbClosed: boolean;
   mcbEnergy: Energy;
   mcbText: string;
@@ -107,39 +91,30 @@ export function singleLineState(r: Reading | null, opts: { stale: boolean; froze
       blocked,
       fanText,
       fanTone: !known ? 'idle' : fanStatus(cmd, spinning, mcbClosed).tone,
-      dataOk: known && isNum(t) && isNum(h),
     };
   };
   const rooms: [RoomLine, RoomLine, RoomLine] = [roomLine(1), roomLine(2), roomLine(3)];
 
-  // The fan segment is energized only with a closed MCB and the fan commanded on.
-  const fanWire = (i: number): Energy => (!known ? unk : mcbEnergy === 'on' && rooms[i].cmd ? 'on' : mcbEnergy === 'unknown' ? unk : 'off');
-  const data = (i: number): Energy => (!known ? unk : rooms[i].dataOk ? 'on' : 'off');
-
+  // Rack branches are energized whenever CB01 passes power; the fan relay does not change the wiring.
   const wires: Record<WireKey, Energy> = {
     plnUps: pln,
     upsPzem: pln,
-    pzemPsu: pln,
-    psuGateway: pln,
-    pzemMcb: pln,
-    mcbBus: mcbEnergy,
-    mcbFan1: fanWire(0),
-    mcbFan2: fanWire(1),
-    mcbFan3: fanWire(2),
-    data1: data(0),
-    data2: data(1),
-    data3: data(2),
+    pzemCb: pln,
+    cbBus: mcbEnergy,
+    rack1: mcbEnergy,
+    rack2: mcbEnergy,
+    rack3: mcbEnergy,
   };
 
   const plnText = pln === 'on' ? 'Tersedia' : pln === 'off' ? 'Padam' : 'Tidak diketahui';
   const plnTone: Tone = pln === 'on' ? 'ok' : pln === 'off' ? 'crit' : 'idle';
-  const mcbText = !known ? 'Tidak diketahui' : mcbClosed ? 'Terhubung' : 'Trip';
+  const mcbText = !known ? 'Tidak diketahui' : mcbClosed ? 'Closed' : 'Opened';
   const mcbTone: Tone = !known ? 'idle' : mcbClosed ? 'ok' : 'crit';
 
   const fans = rooms.filter((x) => x.fanSpinning).length;
   const summary = !known
     ? 'Diagram satu garis: status tidak diketahui.'
-    : `Diagram satu garis: PLN ${plnText.toLowerCase()}, MCB ${mcbText.toLowerCase()}, ${fans} dari 3 kipas menyala.`;
+    : `Diagram satu garis: PLN ${plnText.toLowerCase()}, CB01 ${mcbText.toLowerCase()}, ${fans} dari 3 kipas menyala.`;
 
-  return { known, dim, note, pln, plnText, plnTone, psu: pln, gateway: pln, mcbClosed, mcbEnergy, mcbText, mcbTone, wires, rooms, summary };
+  return { known, dim, note, pln, plnText, plnTone, mcbClosed, mcbEnergy, mcbText, mcbTone, wires, rooms, summary };
 }

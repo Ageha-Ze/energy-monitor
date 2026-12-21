@@ -323,6 +323,7 @@ def _led(loc, kind="green", r=0.03):
         "green": (C["terminal_green"], (0.1, 1, 0.3, 1)),
         "red": (C["red"], (1, 0.15, 0.1, 1)),
         "amber": ((0.9, 0.6, 0.1, 1), (1, 0.6, 0.1, 1)),
+        "blue": ((0.1, 0.35, 0.9, 1), (0.2, 0.55, 1, 1)),
     }
     base, em = cols[kind]
     sphere(r, loc, mat("led_" + kind, base, emit=em, emit_strength=6))
@@ -482,6 +483,49 @@ def icon_md02():
     _led((0.38, -0.282, 0.4), "green", 0.025)
 
 
+def icon_rack():
+    W, D, H = 1.2, 0.9, 2.0
+    m_frame = mat("rackframe", C["black"], rough=0.45)
+    m_inner = mat("rackinner", C["ink"], rough=0.6)
+    # Cabinet shell: back/sides/top/bottom plus posts, front left open for the units.
+    box((W, D, 0.08), (0, 0, 0.04), m_frame, bevel=0.01)
+    box((W, D, 0.08), (0, 0, H - 0.04), m_frame, bevel=0.01)
+    for x in (-W / 2 + 0.03, W / 2 - 0.03):
+        box((0.06, D, H), (x, 0, H / 2), m_frame, bevel=0.01)
+    box((W, 0.04, H), (0, D / 2 - 0.02, H / 2), m_inner)
+    for x in (-W / 2 + 0.08, W / 2 - 0.08):
+        box((0.05, 0.05, H - 0.1), (x, -D / 2 + 0.03, H / 2), mat("rackpost", C["graphite"], rough=0.4))
+    # Plinth feet.
+    for x in (-0.38, 0.38):
+        box((0.1, 0.1, 0.05), (x, -0.4, 0.0), mat("foot", C["ink"]))
+    m_unit = mat("rackunit", C["graphite"], rough=0.4)
+    m_bezel = mat("rackbezel", C["black"], rough=0.4)
+    m_vent = mat("vent", C["ink"])
+    y = -D / 2 + 0.02
+    uw = W - 0.2
+    z = 0.2
+    layout = [("1u", "green"), ("2u", "blue"), ("1u", "green"), ("1u", "green"), ("2u", "blue"),
+              ("1u", "green"), ("blank", None), ("2u", "green"), ("1u", "blue")]
+    for kind, led in layout:
+        h = {"1u": 0.17, "2u": 0.34, "blank": 0.17}[kind]
+        gap = 0.03
+        zc = z + h / 2
+        if kind == "blank":
+            box((uw, 0.03, h), (0, y, zc), m_bezel)
+            for i in range(3):
+                box((uw * 0.8, 0.012, 0.018), (0, y - 0.02, zc - 0.045 + i * 0.045), m_vent)
+        else:
+            box((uw, 0.04, h), (0, y, zc), m_unit, bevel=0.008)
+            # Vent slots on the left.
+            n = 3 if kind == "1u" else 6
+            for i in range(n):
+                box((0.26, 0.012, 0.014), (-0.28, y - 0.026, zc + (i - (n - 1) / 2) * (h - 0.05) / max(n - 1, 1)), m_vent)
+            box((0.3, 0.012, h * 0.45), (0.0, y - 0.026, zc), m_bezel)
+            _led((0.32, y - 0.03, zc + h * 0.18), led, 0.018)
+            _led((0.38, y - 0.03, zc + h * 0.18), "green" if led == "blue" else "amber", 0.018)
+        z += h + gap
+
+
 ICONS = {
     "pln": icon_pln,
     "adaptor": icon_adaptor,
@@ -502,6 +546,7 @@ ICONS = {
     "fan": icon_fan,
     "fan-blade": icon_fan_blade,
     "md02": icon_md02,
+    "rack": icon_rack,
 }
 
 # Icons rendered with a straight-on (non-isometric) camera, looking along +y.

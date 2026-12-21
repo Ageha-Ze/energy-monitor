@@ -1,7 +1,6 @@
 'use client';
 // Single-line diagram of the datacenter panel (style of the earlier single-line view, new topology).
-// Topology is an interpretation of the system picture: PLN, UPS, PZEM, then branch A (PS 24 VDC, Smart Edge Module
-// with RS485 lines from the three MD02) and branch B (fan MCB feeding fans 1..3 directly).
+// Topology: PLN, UPS, PZEM, breaker CB01 inline, then a bus feeding three rack cards (rack icon, MD02, fan).
 // Wide drawing from 640 px, tall portrait drawing below that. Icons are /icons/*.webp; missing files just leave a gap.
 import type { ReactNode } from 'react';
 import type { Reading } from '@/lib/contract';
@@ -13,10 +12,7 @@ import { Panel } from './ui';
 const FILL: Record<Tone, string> = { ok: 'fill-ok', warn: 'fill-warn', crit: 'fill-crit', idle: 'fill-muted' };
 const ENERGY_COLOR: Record<Energy, string> = { on: 'var(--energy)', off: 'var(--idle)', unknown: 'var(--idle)' };
 
-function Wire({ d, e, data = false }: { d: string; e: Energy; data?: boolean }) {
-  if (data) {
-    return <path d={d} fill="none" style={{ stroke: e === 'on' ? 'var(--wire-data)' : 'var(--idle)' }} strokeWidth={2.5} strokeDasharray="3 5" opacity={e === 'unknown' ? 0.5 : 1} />;
-  }
+function Wire({ d, e }: { d: string; e: Energy }) {
   if (e === 'on') return <path d={d} fill="none" style={{ stroke: ENERGY_COLOR.on }} strokeWidth={3.5} strokeLinejoin="round" />;
   return <path d={d} fill="none" style={{ stroke: ENERGY_COLOR[e] }} strokeWidth={3} strokeDasharray="7 6" opacity={e === 'unknown' ? 0.5 : 1} strokeLinejoin="round" />;
 }
@@ -117,99 +113,104 @@ function PzemReadings({ r, x, y, dim, w = 120 }: { r: Reading | null; x: number;
   );
 }
 
-/** Temperature and humidity of a room, centered at x. */
-function RoomClimate({ room, x, y, anchor = 'middle' }: { room: RoomLine; x: number; y: number; anchor?: 'start' | 'middle' }) {
+const rackLabel = (n: number) => `RACK ${String(n).padStart(2, '0')}`;
+
+/** One bordered rack card: header, rack icon, MD02 climate, fan. (x, y) is the top-left corner. */
+function RackCard({ room, x, y, w, h, s, compact }: { room: RoomLine; x: number; y: number; w: number; h: number; s: SingleLineState; compact: boolean }) {
+  const pad = compact ? 12 : 16;
+  const ic = compact ? 60 : 90;
+  const rowY = y + (compact ? 48 : 56);
+  const md = x + (compact ? 188 : 218);
+  const fan = x + (compact ? 318 : 360);
+  const mdSize = compact ? 40 : 52;
+  const fanSize = compact ? 52 : 64;
   return (
     <g>
-      <text x={x} y={y} textAnchor={anchor} className={`num font-bold ${room.hot ? 'fill-warn' : 'fill-ink'}`} style={{ fontSize: 20 }}>
+      <rect
+        x={x}
+        y={y}
+        width={w}
+        height={h}
+        rx={4}
+        fill={room.hot ? 'var(--warn)' : 'none'}
+        fillOpacity={room.hot ? 0.14 : 0}
+        style={{ stroke: 'var(--ink)' }}
+        strokeWidth={2.5}
+        strokeDasharray="9 6"
+      />
+      <text x={x + pad} y={y + 28} className="fill-ink font-bold" style={{ fontSize: 16, letterSpacing: '0.08em' }}>
+        {rackLabel(room.n)}
+      </text>
+      {room.hot ? (
+        <text x={x + w - pad} y={y + 28} textAnchor="end" className="fill-warn font-bold uppercase" style={{ fontSize: 14 }}>
+          Panas
+        </text>
+      ) : null}
+
+      <Equip name="rack" x={x + pad} y={rowY + (compact ? 6 : 12)} size={ic} />
+
+      <Equip name="md02" x={md - mdSize / 2} y={rowY - 4} size={mdSize} on={s.known} />
+      <text x={md} y={rowY + mdSize + (compact ? 18 : 22)} textAnchor="middle" className={`num font-bold ${room.hot ? 'fill-warn' : 'fill-ink'}`} style={{ fontSize: compact ? 19 : 23 }}>
         {tempText(room.temp)} °C
       </text>
-      <text x={anchor === 'start' ? x + 112 : x} y={anchor === 'start' ? y : y + 20} textAnchor={anchor} className="num fill-muted" style={{ fontSize: 15 }}>
+      <text x={md} y={rowY + mdSize + (compact ? 38 : 44)} textAnchor="middle" className="num fill-muted" style={{ fontSize: compact ? 14 : 16 }}>
         {tempText(room.hum)} % RH
       </text>
+
+      <Fan cx={fan} y={rowY - 4} size={fanSize} room={room} />
+      <Txt x={fan} y={rowY + fanSize + (compact ? 18 : 22)} size={compact ? 12 : 14}>Kipas {room.n}</Txt>
+      <State x={fan} y={rowY + fanSize + (compact ? 36 : 42)} tone={room.fanTone} size={compact ? 13 : 15}>{room.fanText}</State>
     </g>
   );
 }
 
-const COLS = [560, 720, 880];
+function Breaker({ s, x, y, vertical = false }: { s: SingleLineState; x: number; y: number; vertical?: boolean }) {
+  return <Switch x={x} y={y} closed={s.mcbClosed} color={mcbColor(s)} rotate={vertical ? 90 : 0} />;
+}
 
 function WideDiagram({ r, s }: { r: Reading | null; s: SingleLineState }) {
   const w = s.wires;
-  const BUS = 340;
-  const DATA_Y = 668;
-  const paths: Partial<Record<WireKey, string>> = {
-    plnUps: 'M100 80 H170',
-    upsPzem: 'M250 80 H330',
-    pzemPsu: 'M410 80 H560',
-    psuGateway: 'M640 80 H740',
-    pzemMcb: 'M470 80 V230',
-    mcbBus: `M470 290 V${BUS} H${COLS[2]}`,
+  const Y = 115;
+  const RX = 660;
+  const RW = 430;
+  const RH = 190;
+  const TOPS = [20, 230, 440];
+  const BUS_X = 620;
+  const lastY = TOPS[2] + RH / 2;
+  const paths: Record<WireKey, string> = {
+    plnUps: `M100 ${Y} H180`,
+    upsPzem: `M260 ${Y} H340`,
+    pzemCb: `M420 ${Y} H465`,
+    cbBus: `M535 ${Y} H${BUS_X} V${lastY}`,
+    rack1: `M${BUS_X} ${TOPS[0] + RH / 2} H${RX}`,
+    rack2: `M${BUS_X} ${TOPS[1] + RH / 2} H${RX}`,
+    rack3: `M${BUS_X} ${TOPS[2] + RH / 2} H${RX}`,
   };
-  const colorOn = (e: Energy) => (e === 'on' ? 'var(--energy)' : 'var(--idle)');
-  const dx = COLS.map((c) => c + 85);
-  const dataPaths = [`M${dx[0]} 470 V${DATA_Y} H${dx[1]}`, `M${dx[1]} 470 V${DATA_Y} H${dx[2]}`, `M${dx[2]} 470 V${DATA_Y} H1010 V80 H822`];
   return (
-    <svg viewBox="0 0 1040 700" className="h-auto w-full min-w-[640px] lg:absolute lg:inset-0 lg:h-full lg:min-w-0" preserveAspectRatio="xMidYMid meet" role="img" aria-label={s.summary}>
+    <svg viewBox="0 0 1100 650" className="h-auto w-full min-w-[640px] lg:absolute lg:inset-0 lg:h-full lg:min-w-0" preserveAspectRatio="xMidYMid meet" role="img" aria-label={s.summary}>
       <title>{s.summary}</title>
 
       {(Object.keys(paths) as WireKey[]).map((k) => (
-        <Wire key={k} d={paths[k]!} e={w[k]} />
+        <Wire key={k} d={paths[k]} e={w[k]} />
       ))}
-      <circle cx={470} cy={80} r={5} style={{ fill: colorOn(w.pzemMcb) }} />
 
-      <Equip name="pln" x={20} y={40} size={80} on={s.pln === 'on'} />
-      <Txt x={60} y={146}>PLN</Txt>
-      <State x={60} y={166} tone={s.plnTone}>{s.plnText}</State>
-      <Equip name="ups" x={170} y={40} size={80} on={s.pln === 'on'} />
-      <Txt x={210} y={146}>UPS</Txt>
-      <Equip name="pzem" x={330} y={40} size={80} on={s.pln === 'on'} />
-      <Txt x={370} y={146}>PZEM</Txt>
-      <PzemReadings r={r} x={262} y={178} dim={s.dim} />
+      <Equip name="pln" x={20} y={Y - 40} size={80} on={s.pln === 'on'} />
+      <Txt x={60} y={176}>PLN</Txt>
+      <State x={60} y={196} tone={s.plnTone}>{s.plnText}</State>
+      <Equip name="ups" x={180} y={Y - 40} size={80} on={s.pln === 'on'} />
+      <Txt x={220} y={176}>UPS</Txt>
+      <Equip name="pzem" x={340} y={Y - 40} size={80} on={s.pln === 'on'} />
+      <Txt x={380} y={176}>PZEM</Txt>
+      <PzemReadings r={r} x={306} y={208} dim={s.dim} />
 
-      <Equip name="psu24" x={560} y={40} size={80} on={s.psu === 'on'} />
-      <Txt x={600} y={146}>PS 24 VDC</Txt>
-      <Equip name="gateway" x={740} y={40} size={80} on={s.gateway === 'on'} />
-      <Txt x={780} y={146}>Smart Edge Module</Txt>
-      <State x={780} y={166} tone={s.gateway === 'on' ? 'ok' : 'idle'}>{s.gateway === 'on' ? 'Aktif' : s.gateway === 'off' ? 'Mati' : '-'}</State>
-
-      <Switch x={470} y={230} closed={s.mcbClosed} color={mcbColor(s)} rotate={90} />
-      <Equip name={s.mcbClosed || !s.known ? 'mcb-on' : 'mcb-off'} x={490} y={224} size={56} on={s.known} />
-      <Txt x={558} y={246} anchor="start">MCB kipas</Txt>
-      <State x={558} y={268} tone={s.mcbTone} anchor="start" size={15}>{s.mcbText}</State>
+      <Breaker s={s} x={465} y={Y} />
+      <Equip name={s.mcbClosed || !s.known ? 'mcb-on' : 'mcb-off'} x={476} y={20} size={48} on={s.known} />
+      <Txt x={500} y={150}>CB01</Txt>
+      <State x={500} y={171} tone={s.mcbTone} size={15}>{s.mcbText}</State>
 
       {s.rooms.map((room, i) => (
-        <Wire key={`d${room.n}`} d={dataPaths[i]} e={w[`data${room.n}` as 'data1']} data />
+        <RackCard key={room.n} room={room} x={RX} y={TOPS[i]} w={RW} h={RH} s={s} compact={false} />
       ))}
-      <text x={(dx[0] + dx[1]) / 2} y={DATA_Y - 8} textAnchor="middle" style={{ fontSize: 12, fill: 'var(--wire-data)' }}>
-        RS485
-      </text>
-
-      {s.rooms.map((room, i) => {
-        const cx = COLS[i];
-        const m = dx[i];
-        const key = `mcbFan${room.n}` as 'mcbFan1';
-        return (
-          <g key={room.n}>
-            {room.hot ? <rect x={cx - 76} y={356} width={166} height={290} style={{ fill: 'var(--warn)' }} opacity={0.1} /> : null}
-            <Wire d={`M${cx} ${BUS} V400`} e={w[key]} />
-
-            <Fan cx={cx} y={400} size={80} room={room} />
-            <Txt x={cx} y={502}>Kipas {room.n}</Txt>
-            <State x={cx} y={524} tone={room.fanTone}>{room.fanText}</State>
-            <RoomClimate room={room} x={cx} y={582} />
-            {room.hot ? (
-              <text x={cx} y={626} textAnchor="middle" className="fill-warn font-bold uppercase" style={{ fontSize: 13 }}>
-                Panas
-              </text>
-            ) : null}
-
-            <text x={m} y={406} textAnchor="middle" className="fill-muted" style={{ fontSize: 12 }}>
-              MD02 rack {room.n}
-            </text>
-            <Equip name="md02" x={m - 26} y={412} size={52} on={s.known} />
-          </g>
-        );
-      })}
     </svg>
   );
 }
@@ -218,23 +219,28 @@ function PortraitDiagram({ r, s }: { r: Reading | null; s: SingleLineState }) {
   const w = s.wires;
   const X = 60;
   const LX = 116;
-  const RAIL = 24;
-  const MX = 300;
-  const TOPS = [660, 810, 960];
-  const BLOCK_H = 144;
-  const colorOn = (e: Energy) => (e === 'on' ? 'var(--energy)' : 'var(--idle)');
-  const dataPath = (i: number) => (i === 0 ? `M398 ${TOPS[0] + 124} H432 V612 H${X} V598` : `M398 ${TOPS[i] + 80} H432 V${TOPS[i - 1] + 80}`);
+  const RAIL = 20;
+  const BX = 40;
+  const BW = 402;
+  const BH = 150;
+  const TOPS = [640, 806, 972];
+  const mid = (i: number) => TOPS[i] + BH / 2;
+  const paths: Record<WireKey, string> = {
+    plnUps: `M${X} 80 V112`,
+    upsPzem: `M${X} 184 V216`,
+    pzemCb: `M${X} 400 V440`,
+    cbBus: `M${X} 500 V570 H${RAIL} V${mid(2)}`,
+    rack1: `M${RAIL} ${mid(0)} H${BX}`,
+    rack2: `M${RAIL} ${mid(1)} H${BX}`,
+    rack3: `M${RAIL} ${mid(2)} H${BX}`,
+  };
   return (
-    <svg viewBox="0 0 450 1130" className="mx-auto h-auto w-full max-w-[450px]" role="img" aria-label={s.summary}>
+    <svg viewBox="0 0 450 1140" className="mx-auto h-auto w-full max-w-[450px]" role="img" aria-label={s.summary}>
       <title>{s.summary}</title>
 
-      <Wire d={`M${X} 80 V112`} e={w.plnUps} />
-      <Wire d={`M${X} 184 V216`} e={w.upsPzem} />
-      <Wire d={`M${X} 288 V420`} e={w.pzemPsu} />
-      <Wire d={`M${X} 380 H${MX} V420`} e={w.pzemMcb} />
-      <Wire d={`M${X} 492 V524`} e={w.psuGateway} />
-      <Wire d={`M${MX} 480 V640 H${RAIL} V${TOPS[2] + 34}`} e={w.mcbBus} />
-      <circle cx={X} cy={380} r={5} style={{ fill: colorOn(w.pzemMcb) }} />
+      {(Object.keys(paths) as WireKey[]).map((k) => (
+        <Wire key={k} d={paths[k]} e={w[k]} />
+      ))}
 
       <Equip name="pln" x={24} y={8} size={72} on={s.pln === 'on'} />
       <Txt x={LX} y={36} anchor="start">PLN</Txt>
@@ -245,52 +251,14 @@ function PortraitDiagram({ r, s }: { r: Reading | null; s: SingleLineState }) {
       <Txt x={LX} y={238} anchor="start">PZEM</Txt>
       <PzemReadings r={r} x={LX} y={262} dim={s.dim} w={130} />
 
-      <Equip name="psu24" x={24} y={420} size={72} on={s.psu === 'on'} />
-      <Txt x={LX} y={460} anchor="start">PS 24 VDC</Txt>
-      <Equip name="gateway" x={24} y={524} size={72} on={s.gateway === 'on'} />
-      <Txt x={LX} y={554} anchor="start">Smart Edge Module</Txt>
-      <State x={LX} y={576} tone={s.gateway === 'on' ? 'ok' : 'idle'} anchor="start">{s.gateway === 'on' ? 'Aktif' : s.gateway === 'off' ? 'Mati' : '-'}</State>
-
-      <Switch x={MX} y={420} closed={s.mcbClosed} color={mcbColor(s)} rotate={90} />
-      <Equip name={s.mcbClosed || !s.known ? 'mcb-on' : 'mcb-off'} x={MX + 16} y={414} size={44} on={s.known} />
-      <Txt x={MX + 66} y={436} anchor="start">MCB kipas</Txt>
-      <State x={MX + 66} y={458} tone={s.mcbTone} anchor="start" size={15}>{s.mcbText}</State>
+      <Breaker s={s} x={X} y={440} vertical />
+      <Equip name={s.mcbClosed || !s.known ? 'mcb-on' : 'mcb-off'} x={X + 56} y={424} size={44} on={s.known} />
+      <Txt x={X + 112} y={466} anchor="start">CB01</Txt>
+      <State x={X + 112} y={488} tone={s.mcbTone} anchor="start" size={15}>{s.mcbText}</State>
 
       {s.rooms.map((room, i) => (
-        <Wire key={`d${room.n}`} d={dataPath(i)} e={w[`data${room.n}` as 'data1']} data />
+        <RackCard key={room.n} room={room} x={BX} y={TOPS[i]} w={BW} h={BH} s={s} compact />
       ))}
-      <text x={X + 10} y={606} style={{ fontSize: 12, fill: 'var(--wire-data)' }}>
-        RS485
-      </text>
-
-      {s.rooms.map((room, i) => {
-        const T = TOPS[i];
-        const ry = T + 34;
-        const key = `mcbFan${room.n}` as 'mcbFan1';
-        return (
-          <g key={room.n}>
-            <rect x={8} y={T} width={434} height={BLOCK_H} style={{ stroke: 'var(--line)', fill: room.hot ? 'var(--warn)' : 'none', fillOpacity: 0.1 }} strokeWidth={1} />
-            <text x={420} y={T + 18} textAnchor="end" className="fill-muted font-bold uppercase" style={{ fontSize: 12 }}>
-              Rack {room.n}
-            </text>
-            {room.hot ? (
-              <text x={420} y={T + 36} textAnchor="end" className="fill-warn font-bold uppercase" style={{ fontSize: 12 }}>
-                Panas
-              </text>
-            ) : null}
-            <Wire d={`M${RAIL} ${ry} H84 V${T + 56}`} e={w[key]} />
-            <Fan cx={84} y={T + 56} size={64} room={room} />
-            <Txt x={130} y={T + 84} anchor="start">Kipas {room.n}</Txt>
-            <State x={130} y={T + 106} tone={room.fanTone} anchor="start">{room.fanText}</State>
-
-            <Equip name="md02" x={350} y={T + 56} size={48} on={s.known} />
-            <text x={374} y={T + 50} textAnchor="middle" className="fill-muted" style={{ fontSize: 11 }}>
-              MD02 rack {room.n}
-            </text>
-            <RoomClimate room={room} x={374} y={T + 124} />
-          </g>
-        );
-      })}
     </svg>
   );
 }
@@ -310,12 +278,6 @@ function Legend() {
           <line x1="0" y1="4" x2="28" y2="4" style={{ stroke: 'var(--idle)' }} strokeWidth="3" strokeDasharray="7 6" />
         </svg>
         Tidak berenergi
-      </li>
-      <li className={item}>
-        <svg width="28" height="8" aria-hidden="true">
-          <line x1="0" y1="4" x2="28" y2="4" style={{ stroke: 'var(--wire-data)' }} strokeWidth="2.5" strokeDasharray="3 5" />
-        </svg>
-        Data RS485
       </li>
     </ul>
   );
