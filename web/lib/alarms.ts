@@ -40,7 +40,7 @@ export function activeAlarms(r: Reading | null, link: Pick<LinkInfo, 'state'>, h
     out.push({ key: 'broker_down', severity: 'warning', title: 'Broker terputus', message: 'Dashboard tidak terhubung ke broker MQTT dan mencoba lagi.', rooms: [] });
   }
   if (link.state === 'frozen') {
-    out.push({ key: 'frozen', severity: 'warning', title: 'Data tidak berubah', message: 'Pesan terus datang tetapi seluruh nilai sama selama 2 menit atau lebih. Gateway kemungkinan macet, nilai tidak bisa dipercaya.', rooms: [] });
+    out.push({ key: 'frozen', severity: 'warning', title: 'Sensor tidak update', message: 'Angka sensor sama selama 2 menit. Periksa gateway.', rooms: [] });
   }
   if (r !== null) {
     if (r.mcb === 0) {

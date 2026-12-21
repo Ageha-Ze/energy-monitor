@@ -73,7 +73,7 @@ export function singleLineState(r: Reading | null, opts: { stale: boolean; froze
   const known = r !== null && (!opts.stale || opts.frozen);
   const dim = r === null || opts.stale || opts.frozen;
   const note = opts.frozen
-    ? 'Data beku: gateway mengirim nilai yang sama berulang. Gambar tidak mencerminkan keadaan terkini.'
+    ? 'Nilai tidak berubah sejak 2 menit. Tampilan ini mungkin bukan kondisi terbaru.'
     : opts.stale && r !== null
       ? 'Data tidak segar: status ditampilkan sebagai tidak diketahui.'
       : r === null

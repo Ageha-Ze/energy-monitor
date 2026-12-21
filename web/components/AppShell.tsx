@@ -78,10 +78,10 @@ function Sidebar({ open, onNavigate }: { open: boolean; onNavigate: () => void }
                   aria-current={active ? 'page' : undefined}
                   title={item.label}
                   className={`relative flex h-11 items-center gap-3 px-4 text-sm font-medium lg:navc:justify-center lg:navc:px-0 ${focusRing} focus-visible:-outline-offset-2 ${
-                    active ? 'bg-side-active font-semibold text-side-ink' : 'text-side-muted hover:bg-side-active/60 hover:text-side-ink'
+                    active ? 'bg-brand font-semibold text-brand-ink' : 'text-side-muted hover:bg-side-active/60 hover:text-side-ink'
                   }`}
                 >
-                  {active ? <span className="absolute inset-y-0 left-0 w-1 bg-side-ink" aria-hidden="true" /> : null}
+                  {active ? <span className="absolute inset-y-0 left-0 w-1 bg-white" aria-hidden="true" /> : null}
                   <NavGlyph icon={item.icon} className="h-5 w-5 shrink-0" />
                   <span className="truncate lg:navc:sr-only">{item.label}</span>
                   {badge !== null ? (
@@ -107,10 +107,10 @@ function TopBar({ onMenu, menuOpen }: { onMenu: () => void; menuOpen: boolean })
   const { link, nowMs, cfg } = useLive();
   const collapsed = useSyncExternalStore(subscribeNav, isCollapsed, () => false);
   const tone = linkTone(link);
-  const iconBtn = `h-9 w-9 items-center justify-center rounded-sm text-muted hover:bg-panel-2 hover:text-ink ${focusRing}`;
+  const iconBtn = `h-9 w-9 items-center justify-center rounded-sm text-top-ink hover:bg-white/15 ${focusRing}`;
 
   return (
-    <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-2 border-b border-line bg-panel px-2 sm:gap-3 sm:px-3">
+    <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-2 border-b border-top-line bg-top text-top-ink px-2 sm:gap-3 sm:px-3">
       <button type="button" className={`${iconBtn} inline-flex lg:hidden`} onClick={onMenu} aria-expanded={menuOpen} aria-controls="sidebar" aria-label="Buka menu">
         <MenuGlyph />
       </button>
@@ -127,19 +127,19 @@ function TopBar({ onMenu, menuOpen }: { onMenu: () => void; menuOpen: boolean })
 
       <div className="flex min-w-0 items-baseline gap-3">
         <h1 className="truncate text-base font-bold tracking-tight sm:text-lg">{navTitle(pathname)}</h1>
-        <span className="hidden truncate text-sm text-muted md:inline">
-          Gateway <span className="font-medium text-ink">Smart Edge Module</span>
+        <span className="hidden truncate text-sm text-top-small md:inline">
+          Gateway <span className="font-semibold text-top-small">Smart Edge Module</span>
         </span>
       </div>
 
       <div className="ml-auto flex items-center gap-2 sm:gap-3">
         {cfg.demo ? (
-          <span className="hidden rounded-sm border border-load px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-load sm:inline" title={cfg.demoReason ?? undefined}>
+          <span className="hidden rounded-sm border border-load bg-panel px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-load sm:inline" title={cfg.demoReason ?? undefined}>
             Mode demo
           </span>
         ) : null}
 
-        <div role="status" aria-live="polite" className="flex items-center gap-2 border-l border-line pl-2 sm:pl-3">
+        <div role="status" aria-live="polite" className="flex items-center gap-2 rounded-sm bg-panel px-2 py-0.5 text-ink">
           <Led tone={TONE_DOT[tone]} pulse={link.state === 'online'} />
           <div className="leading-tight">
             <div className="text-xs font-bold uppercase tracking-wider sm:text-sm">{link.label}</div>
@@ -149,12 +149,12 @@ function TopBar({ onMenu, menuOpen }: { onMenu: () => void; menuOpen: boolean })
           </div>
         </div>
 
-        <div className="hidden border-l border-line pl-3 text-right leading-tight sm:block">
+        <div className="hidden rounded-sm bg-panel px-2 py-0.5 text-right leading-tight text-ink sm:block">
           <div className="num text-base font-semibold">{nowMs === null ? '--:--:--' : formatClock(Math.floor(nowMs / 1000))}</div>
           <div className="text-[11px] text-muted">WIB</div>
         </div>
 
-        {isActivePath('/', pathname) ? <KioskToggle active={false} /> : null}
+        {isActivePath('/', pathname) ? <div className="rounded-sm bg-panel"><KioskToggle active={false} /></div> : null}
         <ThemeToggle />
       </div>
     </header>

@@ -12,7 +12,7 @@ import type { Tone } from '@/lib/tone';
 import { Panel } from './ui';
 
 const FILL: Record<Tone, string> = { ok: 'fill-ok', warn: 'fill-warn', crit: 'fill-crit', idle: 'fill-muted' };
-const ENERGY_COLOR: Record<Energy, string> = { on: 'var(--accent)', off: 'var(--idle)', unknown: 'var(--idle)' };
+const ENERGY_COLOR: Record<Energy, string> = { on: 'var(--energy)', off: 'var(--idle)', unknown: 'var(--idle)' };
 
 function Wire({ d, e, data = false }: { d: string; e: Energy; data?: boolean }) {
   if (data) {
@@ -51,7 +51,7 @@ function Metric({ x, y, name, value, unit, w = 120, dim }: { x: number; y: numbe
       <text x={x + w} y={y} textAnchor="end" className="num fill-ink font-bold" style={{ fontSize: 17 }}>
         {value}
       </text>
-      <text x={x + w + 5} y={y} style={{ fill: 'var(--accent)', fontSize: 13 }} className="font-semibold">
+      <text x={x + w + 5} y={y} style={{ fill: 'var(--energy)', fontSize: 13 }} className="font-semibold">
         {unit}
       </text>
     </g>
@@ -75,10 +75,10 @@ function Switch({ x, y, closed, color, rotate = 0 }: { x: number; y: number; clo
 }
 
 function relayColor(closed: boolean, e: Energy): string {
-  return closed && e === 'on' ? 'var(--accent)' : closed ? 'var(--idle)' : 'var(--muted)';
+  return closed && e === 'on' ? 'var(--energy)' : closed ? 'var(--idle)' : 'var(--muted)';
 }
 function mcbColor(s: SingleLineState): string {
-  return !s.known ? 'var(--idle)' : s.mcbClosed ? 'var(--accent)' : 'var(--crit)';
+  return !s.known ? 'var(--idle)' : s.mcbClosed ? 'var(--energy)' : 'var(--crit)';
 }
 
 function Fan({ cx, y, size, room }: { cx: number; y: number; size: number; room: RoomLine }) {
@@ -149,7 +149,7 @@ function WideDiagram({ r, s }: { r: Reading | null; s: SingleLineState }) {
     pzemMcb: 'M470 80 V230',
     mcbBus: `M470 290 V${BUS} H${COLS[2]}`,
   };
-  const colorOn = (e: Energy) => (e === 'on' ? 'var(--accent)' : 'var(--idle)');
+  const colorOn = (e: Energy) => (e === 'on' ? 'var(--energy)' : 'var(--idle)');
   const dx = COLS.map((c) => c + 85);
   const dataPaths = [`M${dx[0]} 534 V${DATA_Y} H${dx[1]}`, `M${dx[1]} 534 V${DATA_Y} H${dx[2]}`, `M${dx[2]} 534 V${DATA_Y} H1010 V80 H822`];
   return (
@@ -244,7 +244,7 @@ function PortraitDiagram({ r, s }: { r: Reading | null; s: SingleLineState }) {
   const MX = 300;
   const TOPS = [660, 870, 1080];
   const BLOCK_H = 200;
-  const colorOn = (e: Energy) => (e === 'on' ? 'var(--accent)' : 'var(--idle)');
+  const colorOn = (e: Energy) => (e === 'on' ? 'var(--energy)' : 'var(--idle)');
   const dataPath = (i: number) => (i === 0 ? `M398 ${TOPS[0] + 124} H432 V612 H${X} V598` : `M398 ${TOPS[i] + 124} H432 V${TOPS[i - 1] + 124}`);
   return (
     <svg viewBox="0 0 450 1300" className="mx-auto h-auto w-full max-w-[450px]" role="img" aria-label={s.summary}>
@@ -342,7 +342,7 @@ function Legend() {
     <ul className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-muted">
       <li className={item}>
         <svg width="28" height="8" aria-hidden="true">
-          <line x1="0" y1="4" x2="28" y2="4" style={{ stroke: 'var(--accent)' }} strokeWidth="3.5" />
+          <line x1="0" y1="4" x2="28" y2="4" style={{ stroke: 'var(--energy)' }} strokeWidth="3.5" />
         </svg>
         Berenergi
       </li>

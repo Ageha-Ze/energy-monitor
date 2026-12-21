@@ -7,79 +7,98 @@
 @custom-variant navx (&:where(html:not([data-nav="collapsed"]) *));
 
 :root {
-  --bg: #e3e7ec;
+  --bg: #f6faf7;
   --panel: #ffffff;
-  --panel-2: #f2f4f7;
-  --canvas: #eef1f4;
-  --line: #c6ced7;
-  --ink: #101923;
-  --muted: #4a5867;
-  --grid: #dbe1e7;
+  --panel-2: #edf6f0;
+  --canvas: #f7f9f7;
+  --line: #cfe0d5;
+  --ink: #0f1a14;
+  --muted: #475a50;
+  --grid: #dde5e0;
 
-  --side: #1572ae;
-  --side-ink: #ffffff;
-  --side-muted: #cfe4f3;
-  --side-active: #0d5687;
-  --side-line: #2a86c2;
-  --head-cell: #1572ae;
-  /* Logo tile: inverted on the blue sidebar in light mode, same as the favicon in dark mode. */
-  --brand-tile: #ffffff;
-  --brand-bolt: #1572ae;
+  --side: #e7f5ed;
+  --side-ink: #12261a;
+  --side-muted: #2f4a3a;
+  --side-active: #d2ecdc;
+  --side-line: #bfe0cc;
+  --head-cell: #109a4d;
+  /* Top bar: solid brand green #109a4d, white bold title, dark ink for small text. */
+  --top: #109a4d;
+  --top-ink: #ffffff;
+  --top-small: #03190c;
+  --top-line: #0d8541;
+  --sel: #e7f5ed;
+  --brand-tile: #109a4d;
+  --brand-bolt: #ffffff;
 
-  --accent: #1479c9;
+  /* Brand fill for small-text surfaces (>=4.5:1 with white). The #109a4d accent is for focus, bars and large text. */
+  --brand: #109a4d;
+  --brand-ink: #ffffff;
+  /* Main brand green: focus ring, flashes, top bar. */
+  --accent: #109a4d;
 
+  /* Energized line, sparkline and "on" text: blue-teal, distinct from brand green, status and RS485. */
+  --energy: #0b6fa8;
   --util: #0270b8;
   --batt: #b35c00;
   --load: #7a3fc4;
-  --ok: #13803d;
+  --ok: #0d7d68;
   --warn: #b45309;
   --crit: #c81e1e;
   --idle: #7c8895;
 
-  --cell-ok: #1b8a40;
+  --cell-ok: #0d7d68;
   --cell-warn: #b45309;
   --cell-crit: #c81e1e;
   --cell-idle: #687583;
-    --flash: color-mix(in srgb, var(--accent) 22%, transparent);
-  --skel: #d5dbe2;
+  --flash: color-mix(in srgb, var(--accent) 22%, transparent);
+  --skel: #d9e1dc;
   color-scheme: light;
 }
 
 .dark {
-  --bg: #0a0f14;
-  --panel: #111921;
-  --panel-2: #0d141b;
-  --canvas: #0c131a;
-  --line: #233140;
-  --ink: #e2e9f0;
-  --muted: #8d9fb1;
-  --grid: #1a2633;
+  --top: #111a15;
+  --top-ink: #e4eee8;
+  --top-small: #8fa89a;
+  --top-line: #243529;
+  --sel: #12301f;
+  --bg: #0a100d;
+  --panel: #111a15;
+  --panel-2: #0d1511;
+  --canvas: #0c1410;
+  --line: #243529;
+  --ink: #e4eee8;
+  --muted: #8fa89a;
+  --grid: #1a2a21;
 
-  --side: #0c1b29;
-  --side-ink: #dbe8f4;
-  --side-muted: #86a8c6;
-  --side-active: #133652;
-  --side-line: #1a3046;
-  --head-cell: #14496f;
-  --brand-tile: #1572ae;
-  --brand-bolt: #ffffff;
+  --side: #0a2616;
+  --side-ink: #e0efe8;
+  --side-muted: #8fb8a4;
+  --side-active: #114d3a;
+  --side-line: #17392c;
+  --head-cell: #145c33;
+  --brand-tile: #3dcd58;
+  --brand-bolt: #04200f;
 
-  --accent: #38bdf8;
+  --brand: #3dcd58;
+  --brand-ink: #04200f;
+  --accent: #3dcd58;
 
+  --energy: #38bdf8;
   --util: #38bdf8;
   --batt: #fbbf24;
   --load: #c4a1ff;
-  --ok: #4ade80;
+  --ok: #34d399;
   --warn: #fbbf24;
   --crit: #f87171;
   --idle: #5d6b7a;
 
-  --cell-ok: #15803d;
+  --cell-ok: #0f7a4d;
   --cell-warn: #a15c07;
   --cell-crit: #b91c1c;
   --cell-idle: #3d4a58;
-    --flash: color-mix(in srgb, var(--accent) 26%, transparent);
-  --skel: #24323f;
+  --flash: color-mix(in srgb, var(--accent) 26%, transparent);
+  --skel: #24352b;
   color-scheme: dark;
 }
 
@@ -99,6 +118,14 @@
   --color-side-line: var(--side-line);
   --color-head-cell: var(--head-cell);
   --color-accent: var(--accent);
+  --color-brand: var(--brand);
+  --color-top: var(--top);
+  --color-top-ink: var(--top-ink);
+  --color-top-small: var(--top-small);
+  --color-top-line: var(--top-line);
+  --color-sel: var(--sel);
+  --color-brand-ink: var(--brand-ink);
+  --color-energy: var(--energy);
   --color-util: var(--util);
   --color-batt: var(--batt);
   --color-load: var(--load);

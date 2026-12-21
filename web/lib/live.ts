@@ -263,7 +263,7 @@ export function classifyLink(input: ClassifyInput): LinkInfo {
     return { state: 'offline', label: 'Gateway offline', detail: `Tidak ada pesan baru lebih dari ${staleAfter} detik`, ageS };
   }
   if (input.frozen) {
-    return { state: 'frozen', label: 'Data beku', detail: 'Pesan masih datang tetapi nilainya tidak berubah, gateway kemungkinan macet', ageS };
+    return { state: 'frozen', label: 'Tidak update', detail: 'Angka sama selama 2 menit, periksa gateway', ageS };
   }
   return { state: 'online', label: 'Online', detail: 'Data live diterima', ageS };
 }

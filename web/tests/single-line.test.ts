@@ -76,7 +76,7 @@ describe('singleLineState', () => {
     expect(s.known).toBe(true);
     expect(s.dim).toBe(true);
     expect(s.pln).toBe('on');
-    expect(s.note).toContain('beku');
+    expect(s.note).toContain('tidak berubah');
   });
 
   it('v = 0: PLN off, every segment before and after dead', () => {

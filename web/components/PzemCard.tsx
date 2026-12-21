@@ -40,7 +40,7 @@ function MetricTile({ m, current, buffer, stale }: { m: Metric; current: Reading
         </span>
         {m.unit ? <span className="text-lg font-semibold text-muted">{m.unit}</span> : null}
       </div>
-      <Sparkline points={points} label={`Tren ${m.label.toLowerCase()}`} unit={m.unit} decimals={m.decimals} minSpan={m.minSpan} width={120} height={28} className="mt-1 h-7 w-full text-accent" />
+      <Sparkline points={points} label={`Tren ${m.label.toLowerCase()}`} unit={m.unit} decimals={m.decimals} minSpan={m.minSpan} width={120} height={28} className="mt-1 h-7 w-full text-energy" />
     </div>
   );
 }

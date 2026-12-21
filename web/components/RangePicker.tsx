@@ -24,7 +24,7 @@ export function RangePicker({ range, label = 'Rentang waktu' }: { range: RangeWi
           <button
             type="button"
             onClick={range.applyCustom}
-            className="h-9 border border-line bg-head-cell px-4 text-sm font-semibold text-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            className="h-9 border border-line bg-brand px-4 text-sm font-semibold text-brand-ink hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           >
             Terapkan
           </button>

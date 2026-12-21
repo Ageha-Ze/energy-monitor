@@ -62,7 +62,7 @@ export function DiagnosticsView() {
         </dl>
         {frozen ? (
           <p className="mt-2 border border-warn bg-panel-2 p-2 text-sm">
-            Data tidak berubah selama 2 menit atau lebih meski pesan terus datang. Gateway kemungkinan macet. Nilai tetap ditampilkan dengan tanda.
+            Nilai sensor sama selama 2 menit atau lebih walau pesan tetap masuk. Nilai tetap ditampilkan dengan tanda.
           </p>
         ) : null}
       </Panel>

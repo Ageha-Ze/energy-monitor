@@ -98,7 +98,7 @@ export function Segmented<K extends string>({
           aria-pressed={value === o.key}
           onClick={() => onChange(o.key)}
           className={`h-8 border-r border-line px-3 text-sm font-semibold last:border-r-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent ${
-            value === o.key ? 'bg-head-cell text-white' : 'bg-panel text-muted hover:bg-panel-2 hover:text-ink'
+            value === o.key ? 'bg-brand text-brand-ink' : 'bg-panel text-muted hover:bg-panel-2 hover:text-ink'
           }`}
         >
           {o.label}

@@ -14,7 +14,7 @@ import {
   type TooltipContentProps,
 } from 'recharts';
 import { FAN_OFF_C, FAN_ON_C } from 'energy-monitor-contract/core';
-import { axisFormatter, fmtNum, formatWibFull } from '@/lib/history-format';
+import { axisFormatter, fmtNum, formatWibFull, niceTicks, yAxisWidth } from '@/lib/history-format';
 import {
   buildTimeline,
   frozenSpans,
@@ -149,6 +149,36 @@ function OneChart({
   showBand: boolean;
 }) {
   const fmt = axisFormatter(to - from);
+  const yScale = useMemo(() => {
+    let min = Infinity;
+    let max = -Infinity;
+    const keys: string[] = [];
+    for (const s of def.series) {
+      keys.push(s.key);
+      if (s.band) keys.push(s.band);
+    }
+    const take = (v: unknown) => {
+      if (typeof v === 'number' && Number.isFinite(v)) {
+        if (v < min) min = v;
+        if (v > max) max = v;
+      }
+    };
+    for (const r of data) {
+      for (const k of keys) {
+        const v = (r as unknown as Record<string, unknown>)[k];
+        if (Array.isArray(v)) v.forEach(take);
+        else take(v);
+      }
+    }
+    if (!Number.isFinite(min)) return null;
+    const [d0, d1] = def.domain ?? ['auto', 'auto'];
+    const lo = typeof d0 === 'number' ? d0 : typeof d0 === 'function' ? d0(min) : min;
+    const hi = typeof d1 === 'number' ? d1 : typeof d1 === 'function' ? d1(max) : max;
+    const t = niceTicks(lo, hi);
+    const dec = Math.max(def.decimalsAxis, t.decimals);
+    const labels = t.ticks.map((v) => fmtNum(v, dec));
+    return { ticks: t.ticks, decimals: dec, width: yAxisWidth(labels), domain: [t.ticks[0], t.ticks[t.ticks.length - 1]] as [number, number] };
+  }, [data, def]);
   return (
     <div className="flex flex-col gap-2 border border-line bg-canvas p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -172,7 +202,7 @@ function OneChart({
       </div>
       <div className="h-56 w-full" role="img" aria-label={`Grafik ${def.desc}`}>
         <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 400, height: 224 }}>
-          <ComposedChart data={data} margin={{ top: 6, right: 8, bottom: 0, left: -8 }}>
+          <ComposedChart data={data} margin={{ top: 6, right: 8, bottom: 0, left: 0 }}>
             <CartesianGrid stroke="var(--grid)" strokeDasharray="3 3" vertical={false} />
             <XAxis
               dataKey="ts"
@@ -188,9 +218,10 @@ function OneChart({
             <YAxis
               stroke="var(--muted)"
               tick={{ fill: 'var(--muted)', fontSize: 12 }}
-              width={48}
-              domain={def.domain ?? ['auto', 'auto']}
-              tickFormatter={(v: number) => fmtNum(v, def.decimalsAxis)}
+              width={yScale?.width ?? 48}
+              domain={yScale?.domain ?? def.domain ?? ['auto', 'auto']}
+              ticks={yScale?.ticks}
+              tickFormatter={(v: number) => fmtNum(v, yScale?.decimals ?? def.decimalsAxis)}
             />
             {frozen.map((f) => (
               <ReferenceArea key={f.from} x1={f.from} x2={Math.max(f.to, f.from + 1)} fill="var(--warn)" fillOpacity={0.18} stroke="none" ifOverflow="hidden" />

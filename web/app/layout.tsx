@@ -40,13 +40,13 @@ export const metadata: Metadata = {
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#1572ae" },
-    { media: "(prefers-color-scheme: dark)", color: "#0c1b29" },
+    { media: "(prefers-color-scheme: light)", color: "#0b3b2e" },
+    { media: "(prefers-color-scheme: dark)", color: "#08241b" },
   ],
 };
 
 // Applies the saved or system theme and the sidebar state before first paint to avoid a flash.
-const bootScript = `(function(){try{var d=document.documentElement;var t=localStorage.getItem('emon-theme');var k=t?t==='dark':window.matchMedia('(prefers-color-scheme: dark)').matches;d.classList.toggle('dark',k);if(localStorage.getItem('emon-nav')==='collapsed')d.dataset.nav='collapsed';}catch(e){}})();`;
+const bootScript = `(function(){try{var d=document.documentElement;var t=localStorage.getItem('emon-theme');var k=t==='dark';d.classList.toggle('dark',k);if(localStorage.getItem('emon-nav')==='collapsed')d.dataset.nav='collapsed';}catch(e){}})();`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

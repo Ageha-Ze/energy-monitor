@@ -55,13 +55,13 @@ function RoomCard({ n, r, hot, stale }: { n: 1 | 2 | 3; r: Reading | null; hot: 
       </div>
 
       <div className="mt-auto flex items-center gap-3 border-t border-line pt-3">
-        <FanGlyph className={`h-16 w-16 shrink-0 sm:h-20 sm:w-20 ${fan?.on ? 'text-accent' : fan?.blocked ? 'text-crit' : 'text-idle'}`} spinning={fan?.on === true && !stale} />
+        <FanGlyph className={`h-16 w-16 shrink-0 sm:h-20 sm:w-20 ${fan?.on ? 'text-energy' : fan?.blocked ? 'text-crit' : 'text-idle'}`} spinning={fan?.on === true && !stale} />
         <div className="min-w-0 leading-tight">
           <div className="text-xs font-semibold uppercase tracking-wider text-muted">Kipas {n}</div>
           {fan === null ? (
             <div className="text-xl font-bold text-muted">-</div>
           ) : fan.on ? (
-            <div className="text-xl font-bold text-accent sm:text-2xl">Menyala</div>
+            <div className="text-xl font-bold text-energy sm:text-2xl">Menyala</div>
           ) : (
             <div className={`text-xl font-bold sm:text-2xl ${fan.blocked ? 'text-crit' : 'text-muted'}`}>Mati</div>
           )}
@@ -122,7 +122,7 @@ export function PanelCabinet({ r, hot, stale, frozen }: { r: Reading | null; hot
     <div className={`border-2 border-line bg-line ${frozen ? 'frozen-mark' : ''}`}>
       <div className="flex flex-wrap items-center justify-between gap-2 bg-head-cell px-3 py-1.5 text-white">
         <h2 className="text-xs font-bold uppercase tracking-[0.14em] sm:text-sm">Panel simulasi datacenter</h2>
-        <span className="text-xs text-white/80">
+        <span className="text-xs font-semibold text-white">
           Kipas relay aktif di {FAN_ON_C} °C, mati di {FAN_OFF_C} °C
         </span>
       </div>
