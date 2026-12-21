@@ -1,5 +1,5 @@
 // Pure state for the single-line diagram on the Panel page. No React, no DOM.
-// Topology is an interpretation of the system picture; whether the MCB sits before the relays is not yet confirmed by Mas Danu.
+// Topology is an interpretation of the system picture; the fan MCB feeds the three fans directly.
 import { FAN_ON_C, type Reading } from './contract';
 import type { Tone } from './tone';
 
@@ -14,9 +14,9 @@ export type WireKey =
   | 'psuGateway'
   | 'pzemMcb'
   | 'mcbBus'
-  | 'relayFan1'
-  | 'relayFan2'
-  | 'relayFan3'
+  | 'mcbFan1'
+  | 'mcbFan2'
+  | 'mcbFan3'
   | 'data1'
   | 'data2'
   | 'data3';
@@ -26,15 +26,13 @@ export interface RoomLine {
   temp: number | null;
   hum: number | null;
   hot: boolean;
-  /** Relay contact drawn closed: the relay command is on. */
-  relayClosed: boolean;
+  /** Fan command (kN) is on. */
+  cmd: boolean;
   fanSpinning: boolean;
-  /** Relay commanded on while the MCB is tripped. */
+  /** Fan commanded on while the MCB is tripped. */
   blocked: boolean;
   fanText: string;
   fanTone: Tone;
-  /** Extra line under the fan state, or null. */
-  fanNote: string | null;
   /** RS485 line from this room's MD02 carries data. */
   dataOk: boolean;
 }
@@ -58,6 +56,13 @@ export interface SingleLineState {
   wires: Record<WireKey, Energy>;
   rooms: [RoomLine, RoomLine, RoomLine];
   summary: string;
+}
+
+/** Fan label: Menyala when spinning, MCB trip when commanded on but the MCB is open, else Mati. */
+export function fanStatus(cmd: boolean, spinning: boolean, mcbClosed: boolean): { text: 'Menyala' | 'Mati' | 'MCB trip'; tone: Tone } {
+  if (spinning) return { text: 'Menyala', tone: 'ok' };
+  if (cmd && !mcbClosed) return { text: 'MCB trip', tone: 'crit' };
+  return { text: 'Mati', tone: 'idle' };
 }
 
 function isNum(x: number | null): x is number {
@@ -91,25 +96,24 @@ export function singleLineState(r: Reading | null, opts: { stale: boolean; froze
     const cmd = known && r[`k${n}` as 'k1'] === 1;
     const spinning = known && r[`fan${n}` as 'fan1'] === 1;
     const blocked = known && cmd && !mcbClosed;
-    const fanText = !known ? '-' : spinning ? 'Menyala' : 'Mati';
+    const fanText = !known ? '-' : fanStatus(cmd, spinning, mcbClosed).text;
     return {
       n,
       temp: t,
       hum: h,
       hot: isNum(t) && t >= FAN_ON_C,
-      relayClosed: cmd,
+      cmd,
       fanSpinning: spinning,
       blocked,
       fanText,
-      fanTone: !known ? 'idle' : spinning ? 'ok' : blocked ? 'crit' : 'idle',
-      fanNote: blocked ? 'MCB trip' : null,
+      fanTone: !known ? 'idle' : fanStatus(cmd, spinning, mcbClosed).tone,
       dataOk: known && isNum(t) && isNum(h),
     };
   };
   const rooms: [RoomLine, RoomLine, RoomLine] = [roomLine(1), roomLine(2), roomLine(3)];
 
-  // The fan segment is energized only with a closed MCB and a relay commanded on.
-  const fanWire = (i: number): Energy => (!known ? unk : mcbEnergy === 'on' && rooms[i].relayClosed ? 'on' : mcbEnergy === 'unknown' ? unk : 'off');
+  // The fan segment is energized only with a closed MCB and the fan commanded on.
+  const fanWire = (i: number): Energy => (!known ? unk : mcbEnergy === 'on' && rooms[i].cmd ? 'on' : mcbEnergy === 'unknown' ? unk : 'off');
   const data = (i: number): Energy => (!known ? unk : rooms[i].dataOk ? 'on' : 'off');
 
   const wires: Record<WireKey, Energy> = {
@@ -119,9 +123,9 @@ export function singleLineState(r: Reading | null, opts: { stale: boolean; froze
     psuGateway: pln,
     pzemMcb: pln,
     mcbBus: mcbEnergy,
-    relayFan1: fanWire(0),
-    relayFan2: fanWire(1),
-    relayFan3: fanWire(2),
+    mcbFan1: fanWire(0),
+    mcbFan2: fanWire(1),
+    mcbFan3: fanWire(2),
     data1: data(0),
     data2: data(1),
     data3: data(2),

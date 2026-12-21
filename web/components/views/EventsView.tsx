@@ -45,11 +45,11 @@ export function EventsView() {
             <option key={t} value={t}>{EVENT_TYPE_LABEL[t]}</option>
           ))}
         </Select>
-        <Select label="Ruang" value={String(filter.room)} onChange={(v) => setFilter({ ...filter, room: (v === 'all' || v === 'panel' ? v : Number(v)) as EventFilter['room'] })}>
-          <option value="all">Semua ruang</option>
-          <option value="1">Ruang 1</option>
-          <option value="2">Ruang 2</option>
-          <option value="3">Ruang 3</option>
+        <Select label="Rack" value={String(filter.room)} onChange={(v) => setFilter({ ...filter, room: (v === 'all' || v === 'panel' ? v : Number(v)) as EventFilter['room'] })}>
+          <option value="all">Semua rack</option>
+          <option value="1">Rack 1</option>
+          <option value="2">Rack 2</option>
+          <option value="3">Rack 3</option>
           <option value="panel">Panel</option>
         </Select>
         <Select label="Tingkat" value={filter.severity} onChange={(v) => setFilter({ ...filter, severity: v as EventSeverity | 'all' })}>

@@ -30,7 +30,7 @@ function Summary({ rows }: { rows: ReturnType<typeof normalizeRange>['rows'] }) 
             const s = roomTempStat(rows, n);
             return (
               <tr key={n} className="odd:bg-panel even:bg-panel-2">
-                <th scope="row" className="px-2 py-1.5 text-left font-semibold">Suhu ruang {n}</th>
+                <th scope="row" className="px-2 py-1.5 text-left font-semibold">Suhu rack {n}</th>
                 <td className={cell}>{fmtNum(s.min)} °C</td>
                 <td className={cell}>{fmtNum(s.avg)} °C</td>
                 <td className={cell}>{fmtNum(s.max)} °C</td>

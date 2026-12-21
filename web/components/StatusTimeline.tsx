@@ -7,7 +7,7 @@ export interface TimelineRow {
   segments: TimelineSegment[];
   onLabel: string;
   offLabel: string;
-  /** Color of the "off" state: idle for relays, critical for a tripped MCB. */
+  /** Color of the "off" state: idle for fans, critical for a tripped MCB. */
   offColor: string;
 }
 

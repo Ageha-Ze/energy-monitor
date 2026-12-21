@@ -5,12 +5,12 @@ import type { EventSeverity, EventType, PanelEvent } from 'energy-monitor-contra
 export const EVENT_TYPE_LABEL: Record<EventType, string> = {
   mcb_trip: 'MCB trip',
   mcb_restored: 'MCB terhubung',
-  fan_on: 'Relay kipas ON',
-  fan_off: 'Relay kipas OFF',
+  fan_on: 'Kipas ON',
+  fan_off: 'Kipas OFF',
   fan_blocked: 'Kipas terhalang',
   fan_blocked_cleared: 'Kipas normal',
-  room_hot: 'Ruang panas',
-  room_hot_cleared: 'Ruang normal',
+  room_hot: 'Rack panas',
+  room_hot_cleared: 'Rack normal',
   pzem_alarm: 'Alarm PZEM',
   pzem_alarm_cleared: 'Alarm PZEM normal',
 };
@@ -20,7 +20,7 @@ export const SEVERITIES: readonly EventSeverity[] = ['info', 'warning', 'critica
 export const ALL_EVENT_TYPES: readonly EventType[] = EVENT_TYPES;
 
 export function roomLabel(room: number | null): string {
-  return room === null ? 'Panel' : `Ruang ${room}`;
+  return room === null ? 'Panel' : `Rack ${room}`;
 }
 
 export interface EventFilter {
@@ -43,4 +43,9 @@ export function filterEvents(events: readonly PanelEvent[], f: EventFilter): Pan
 
 export function eventKey(e: PanelEvent): string {
   return `${e.ts_wib}|${e.type}|${e.room ?? ''}`;
+}
+
+/** Event detail text from the contract still says "ruang"; the UI says "rack". Whole word only, case of the first letter kept. */
+export function displayDetail(text: string): string {
+  return text.replace(/\bruang\b/gi, (m) => (m === 'RUANG' ? 'RACK' : m[0] === 'R' ? 'Rack' : 'rack'));
 }

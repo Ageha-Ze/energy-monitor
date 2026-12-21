@@ -57,14 +57,14 @@ interface ChartDef {
 const CHARTS: ChartDef[] = [
   {
     id: 'suhu',
-    title: 'Suhu ruang',
+    title: 'Suhu rack',
     unit: '°C',
     decimalsAxis: 1,
-    desc: 'Suhu ruang 1 sampai 3',
+    desc: 'Suhu rack 1 sampai 3',
     series: [
-      { key: 't1', name: 'Ruang 1', color: ROOM_COLORS[0], decimals: 1, band: 't1Band' },
-      { key: 't2', name: 'Ruang 2', color: ROOM_COLORS[1], decimals: 1, band: 't2Band' },
-      { key: 't3', name: 'Ruang 3', color: ROOM_COLORS[2], decimals: 1, band: 't3Band' },
+      { key: 't1', name: 'Rack 1', color: ROOM_COLORS[0], decimals: 1, band: 't1Band' },
+      { key: 't2', name: 'Rack 2', color: ROOM_COLORS[1], decimals: 1, band: 't2Band' },
+      { key: 't3', name: 'Rack 3', color: ROOM_COLORS[2], decimals: 1, band: 't3Band' },
     ],
     refs: [
       { y: FAN_ON_C, label: `Kipas ON ${FAN_ON_C} °C`, color: 'var(--crit)' },
@@ -77,11 +77,11 @@ const CHARTS: ChartDef[] = [
     title: 'Kelembaban',
     unit: '%',
     decimalsAxis: 0,
-    desc: 'Kelembaban relatif ruang 1 sampai 3',
+    desc: 'Kelembaban relatif rack 1 sampai 3',
     series: [
-      { key: 'h1', name: 'Ruang 1', color: ROOM_COLORS[0], decimals: 1 },
-      { key: 'h2', name: 'Ruang 2', color: ROOM_COLORS[1], decimals: 1 },
-      { key: 'h3', name: 'Ruang 3', color: ROOM_COLORS[2], decimals: 1 },
+      { key: 'h1', name: 'Rack 1', color: ROOM_COLORS[0], decimals: 1 },
+      { key: 'h2', name: 'Rack 2', color: ROOM_COLORS[1], decimals: 1 },
+      { key: 'h3', name: 'Rack 3', color: ROOM_COLORS[2], decimals: 1 },
     ],
   },
   {
@@ -248,9 +248,9 @@ function OneChart({
 }
 
 const TIMELINES: Array<{ key: TimelineKey; label: string; room?: boolean }> = [
-  { key: 'fan1', label: 'Kipas ruang 1' },
-  { key: 'fan2', label: 'Kipas ruang 2' },
-  { key: 'fan3', label: 'Kipas ruang 3' },
+  { key: 'fan1', label: 'Kipas rack 1' },
+  { key: 'fan2', label: 'Kipas rack 2' },
+  { key: 'fan3', label: 'Kipas rack 3' },
   { key: 'mcb', label: 'MCB kipas' },
 ];
 

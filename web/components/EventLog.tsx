@@ -1,6 +1,6 @@
 'use client';
 import type { EventSeverity, PanelEvent } from 'energy-monitor-contract';
-import { EVENT_TYPE_LABEL, SEVERITY_LABEL, eventKey, roomLabel } from '@/lib/event-labels';
+import { EVENT_TYPE_LABEL, SEVERITY_LABEL, displayDetail, eventKey, roomLabel } from '@/lib/event-labels';
 import { formatWibFull } from '@/lib/history-format';
 import { EmptyState, TONE_CELL } from './ui';
 
@@ -32,7 +32,7 @@ export function EventLog({ events }: { events: readonly PanelEvent[] }) {
           <tr>
             <th scope="col" className={th}>Waktu (WIB)</th>
             <th scope="col" className={th}>Tingkat</th>
-            <th scope="col" className={th}>Ruang</th>
+            <th scope="col" className={th}>Rack</th>
             <th scope="col" className={th}>Kejadian</th>
           </tr>
         </thead>
@@ -46,7 +46,7 @@ export function EventLog({ events }: { events: readonly PanelEvent[] }) {
               <td className="whitespace-nowrap px-2 py-1.5">{roomLabel(e.room)}</td>
               <td className="px-2 py-1.5">
                 <div className="font-semibold">{EVENT_TYPE_LABEL[e.type] ?? e.type}</div>
-                {e.detail ? <div className="text-xs text-muted">{e.detail}</div> : null}
+                {e.detail ? <div className="text-xs text-muted">{displayDetail(e.detail)}</div> : null}
               </td>
             </tr>
           ))}

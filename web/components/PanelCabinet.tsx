@@ -1,12 +1,13 @@
 'use client';
-// Physical panel overview: four compartments from the left. Rooms 1 to 3 hold a sensor and a fan, room 4 holds relays and the MCB.
+// Physical panel overview: four compartments from the left. Racks 1 to 3 hold a sensor and a fan, rack 4 holds the fan MCB and the fan list.
 import { FAN_OFF_C, FAN_ON_C, type Reading } from '@/lib/contract';
 import { useFlash } from '@/hooks/useFlash';
 import { formatNumber } from '@/lib/format';
-import { DropGlyph, FanGlyph, McbGlyph, RelayGlyph, ThermoGlyph } from './icons';
+import { fanStatus } from '@/lib/single-line';
+import { DropGlyph, FanGlyph, McbGlyph, ThermoGlyph } from './icons';
 import { Cell } from './ui';
 
-/** Effective fan state for room n (1..3): the contract fan field is already relay AND MCB. */
+/** Effective fan state for room n (1..3): the contract fan field is already command AND MCB. */
 export function fanView(r: Reading, n: 1 | 2 | 3) {
   const cmd = r[`k${n}` as 'k1'] === 1;
   const on = r[`fan${n}` as 'fan1'] === 1;
@@ -31,7 +32,7 @@ function RoomCard({ n, r, hot, stale }: { n: 1 | 2 | 3; r: Reading | null; hot: 
     <section aria-labelledby={`room-${n}`} className={`flex min-w-0 flex-col gap-3 bg-panel p-3 sm:p-4 ${tone}`}>
       <header className="flex items-center justify-between gap-2">
         <h3 id={`room-${n}`} className="text-sm font-bold uppercase tracking-[0.14em] text-muted sm:text-base">
-          Ruang {n}
+          Rack {n}
         </h3>
         {hot ? (
           <span className="inline-flex items-center gap-1 bg-cell-warn px-2 py-0.5 text-xs font-bold uppercase tracking-wide text-white sm:text-sm">
@@ -72,13 +73,14 @@ function RoomCard({ n, r, hot, stale }: { n: 1 | 2 | 3; r: Reading | null; hot: 
   );
 }
 
-function RelayRow({ n, cmd }: { n: 1 | 2 | 3; cmd: boolean | null }) {
+function FanRow({ n, r }: { n: 1 | 2 | 3; r: Reading | null }) {
+  const st = r ? fanStatus(r[`k${n}` as 'k1'] === 1, r[`fan${n}` as 'fan1'] === 1, r.mcb === 1) : null;
   return (
     <li className="flex items-center justify-between gap-2 border border-line bg-panel-2 px-2 py-1.5">
       <span className="inline-flex items-center gap-2 text-base font-bold sm:text-lg">
-        <RelayGlyph className="h-6 w-6 text-muted" /> K{n}
+        <FanGlyph className="h-6 w-6 text-muted" /> Kipas {n}
       </span>
-      {cmd === null ? <Cell tone="idle">-</Cell> : <Cell tone={cmd ? 'ok' : 'idle'}>{cmd ? 'Aktif' : 'Mati'}</Cell>}
+      {st === null ? <Cell tone="idle">-</Cell> : <Cell tone={st.tone}>{st.text}</Cell>}
     </li>
   );
 }
@@ -89,16 +91,16 @@ function Room4Card({ r, stale }: { r: Reading | null; stale: boolean }) {
     <section aria-labelledby="room-4" className={`flex min-w-0 flex-col gap-3 bg-panel p-3 sm:p-4 ${mcbOk === false ? 'room-crit' : ''}`}>
       <header className="flex items-center justify-between gap-2">
         <h3 id="room-4" className="text-sm font-bold uppercase tracking-[0.14em] text-muted sm:text-base">
-          Ruang 4
+          Rack 4
         </h3>
-        <span className="text-xs text-muted">Relay, MCB</span>
+        <span className="text-xs text-muted">Kipas, MCB</span>
       </header>
       <div className={stale ? 'opacity-60' : ''}>
-        <div className="text-xs font-semibold uppercase tracking-wider text-muted">Relay kipas</div>
+        <div className="text-xs font-semibold uppercase tracking-wider text-muted">Kipas</div>
         <ul className="mt-1 flex flex-col gap-1.5">
-          <RelayRow n={1} cmd={r ? r.k1 === 1 : null} />
-          <RelayRow n={2} cmd={r ? r.k2 === 1 : null} />
-          <RelayRow n={3} cmd={r ? r.k3 === 1 : null} />
+          <FanRow n={1} r={r} />
+          <FanRow n={2} r={r} />
+          <FanRow n={3} r={r} />
         </ul>
       </div>
       <div className="mt-auto flex items-center gap-3 border-t border-line pt-3">

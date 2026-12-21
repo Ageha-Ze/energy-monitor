@@ -115,16 +115,6 @@ export function McbGlyph({ className = 'h-14 w-14', closed = true }: { className
   );
 }
 
-export function RelayGlyph({ className = 'h-6 w-6' }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <rect x="3" y="7" width="8" height="10" rx="1" />
-      <path d="M5 12h4M11 12h2M13 9l6 3.5M19 12.5V16M13 16h2" />
-      <path d="M13 16v-1" />
-    </svg>
-  );
-}
-
 export function MeterGlyph({ className = 'h-6 w-6' }: { className?: string }) {
   return (
     <svg viewBox="0 0 24 24" className={className} fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

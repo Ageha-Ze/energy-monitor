@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Reading } from '@/lib/contract';
-import { singleLineState } from '@/lib/single-line';
+import { fanStatus, singleLineState } from '@/lib/single-line';
 
 const base: Reading = {
   ts: 1, ts_wib: '2026-12-20 10:00:00', v: 220, i: 0.5, p: 90, e_wh: 100, f: 50, pf: 0.9, pzem_alarm: 0,
@@ -15,43 +15,43 @@ describe('singleLineState', () => {
     expect(s.pln).toBe('on');
     expect(s.wires.pzemMcb).toBe('on');
     expect(s.wires.mcbBus).toBe('on');
-    expect(s.wires.relayFan1).toBe('off');
-    expect(s.rooms.every((x) => !x.fanSpinning && !x.relayClosed)).toBe(true);
+    expect(s.wires.mcbFan1).toBe('off');
+    expect(s.rooms.every((x) => !x.fanSpinning && !x.cmd)).toBe(true);
     expect(s.dim).toBe(false);
     expect(s.wires.data2).toBe('on');
   });
 
-  it('fans on: relay segment energized and fan spins', () => {
+  it('fans on: fan segment energized and fan spins', () => {
     const s = singleLineState(mk({ k1: 1, fan1: 1, k2: 1, fan2: 1, t1: 36.5 }), ok);
-    expect(s.wires.relayFan1).toBe('on');
+    expect(s.wires.mcbFan1).toBe('on');
     expect(s.rooms[0].fanSpinning).toBe(true);
     expect(s.rooms[0].fanText).toBe('Menyala');
     expect(s.rooms[0].hot).toBe(true);
     expect(s.rooms[2].fanSpinning).toBe(false);
-    expect(s.wires.relayFan3).toBe('off');
+    expect(s.wires.mcbFan3).toBe('off');
   });
 
-  it('MCB trip with relay on: relay closed, nothing after the MCB energized', () => {
+  it('MCB trip with fan on: fan commanded, nothing after the MCB energized', () => {
     const s = singleLineState(mk({ mcb: 0, k1: 1, k3: 1 }), ok);
     expect(s.mcbClosed).toBe(false);
     expect(s.mcbText).toBe('Trip');
     expect(s.mcbTone).toBe('crit');
     expect(s.wires.pzemMcb).toBe('on');
     expect(s.wires.mcbBus).toBe('off');
-    expect(s.rooms[0].relayClosed).toBe(true);
+    expect(s.rooms[0].cmd).toBe(true);
     expect(s.rooms[0].blocked).toBe(true);
-    expect(s.rooms[0].fanNote).toBe('MCB trip');
-    expect(s.wires.relayFan1).toBe('off');
+    expect(s.rooms[0].fanText).toBe('MCB trip');
+    expect(s.wires.mcbFan1).toBe('off');
     expect(s.rooms[1].blocked).toBe(false);
     expect(s.rooms[0].fanSpinning).toBe(false);
   });
 
-  it('only some relays on', () => {
+  it('only some fans on', () => {
     const s = singleLineState(mk({ k2: 1, fan2: 1 }), ok);
-    expect(s.wires.relayFan1).toBe('off');
-    expect(s.wires.relayFan2).toBe('on');
-    expect(s.wires.relayFan3).toBe('off');
-    expect(s.rooms.map((x) => x.relayClosed)).toEqual([false, true, false]);
+    expect(s.wires.mcbFan1).toBe('off');
+    expect(s.wires.mcbFan2).toBe('on');
+    expect(s.wires.mcbFan3).toBe('off');
+    expect(s.rooms.map((x) => x.cmd)).toEqual([false, true, false]);
   });
 
   it('no data: everything unknown and faded', () => {
@@ -86,12 +86,21 @@ describe('singleLineState', () => {
     expect(s.wires.plnUps).toBe('off');
     expect(s.wires.pzemPsu).toBe('off');
     expect(s.wires.mcbBus).toBe('off');
-    expect(s.wires.relayFan1).toBe('off');
+    expect(s.wires.mcbFan1).toBe('off');
   });
 
   it('unreadable sensor: data line off, hot false', () => {
     const s = singleLineState(mk({ t3: null }), ok);
     expect(s.wires.data3).toBe('off');
     expect(s.rooms[2].hot).toBe(false);
+  });
+});
+
+describe('fanStatus', () => {
+  it('Menyala, Mati and MCB trip', () => {
+    expect(fanStatus(true, true, true).text).toBe('Menyala');
+    expect(fanStatus(false, false, true).text).toBe('Mati');
+    expect(fanStatus(false, false, false).text).toBe('Mati');
+    expect(fanStatus(true, false, false)).toEqual({ text: 'MCB trip', tone: 'crit' });
   });
 });
