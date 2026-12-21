@@ -153,7 +153,7 @@ function WideDiagram({ r, s }: { r: Reading | null; s: SingleLineState }) {
   const dx = COLS.map((c) => c + 85);
   const dataPaths = [`M${dx[0]} 534 V${DATA_Y} H${dx[1]}`, `M${dx[1]} 534 V${DATA_Y} H${dx[2]}`, `M${dx[2]} 534 V${DATA_Y} H1010 V80 H822`];
   return (
-    <svg viewBox="0 0 1040 785" className="h-auto w-full min-w-[640px]" role="img" aria-label={s.summary}>
+    <svg viewBox="0 0 1040 785" className="h-auto w-full min-w-[640px] lg:absolute lg:inset-0 lg:h-full lg:min-w-0" preserveAspectRatio="xMidYMid meet" role="img" aria-label={s.summary}>
       <title>{s.summary}</title>
 
       {(Object.keys(paths) as WireKey[]).map((k) => (
@@ -353,11 +353,11 @@ function Legend() {
 export function SingleLineDiagram({ r, stale, frozen }: { r: Reading | null; stale: boolean; frozen: boolean }) {
   const s = singleLineState(r, { stale, frozen });
   return (
-    <Panel title="Diagram satu garis" id="single-line" right={<Legend />} bodyClassName="p-3">
-      <figure className="w-full">
+    <Panel title="Diagram satu garis" id="single-line" right={<Legend />} bodyClassName="p-3 lg:flex lg:min-h-0 lg:flex-col lg:p-2" className="lg:min-h-0 lg:flex-1">
+      <figure className="w-full lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
         {s.note ? <p className="mb-2 border border-warn px-2 py-1 text-sm font-semibold text-warn">{s.note}</p> : null}
-        <div className={s.dim ? 'opacity-60' : ''}>
-          <div className="hidden overflow-x-auto sm:block">
+        <div className={`${s.dim ? 'opacity-60' : ''} lg:flex lg:min-h-0 lg:flex-1 lg:flex-col`}>
+          <div className="relative hidden overflow-x-auto sm:block lg:min-h-0 lg:flex-1 lg:overflow-hidden">
             <WideDiagram r={r} s={s} />
           </div>
           <div className="sm:hidden">

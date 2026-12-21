@@ -8,6 +8,15 @@ const PATHS: Record<NavIcon, React.ReactNode> = {
       <path d="M7.5 4v16M12 4v16M16.5 4v16" />
     </>
   ),
+  // Four rooms in a grid.
+  rooms: (
+    <>
+      <rect x="3" y="3" width="8" height="8" rx="1" />
+      <rect x="13" y="3" width="8" height="8" rx="1" />
+      <rect x="3" y="13" width="8" height="8" rx="1" />
+      <rect x="13" y="13" width="8" height="8" rx="1" />
+    </>
+  ),
   trend: <path d="M3 20h18M4 16l5-6 4 3 6-8" />,
   events: <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />,
   alarm: (

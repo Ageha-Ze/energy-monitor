@@ -185,6 +185,7 @@ export function AppShell({ children }: { children: ReactNode }) {
   const { cfg, alarms } = useLive();
   const pathname = usePathname();
   const kiosk = useKiosk();
+  const fit = isActivePath('/', pathname);
   useDocumentTitle(documentTitle(navTitle(pathname), alarms));
   useKioskEffects(kiosk);
 
@@ -199,14 +200,14 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     // Kiosk keeps the same tree (only hides parts) so the page below does not remount when toggled.
-    <div className={`flex min-h-screen ${kiosk ? 'kiosk lg:h-dvh' : ''}`}>
+    <div className={`flex min-h-screen ${kiosk ? 'kiosk' : ''} ${fit ? 'lg:h-dvh lg:min-h-0 lg:overflow-hidden' : kiosk ? 'lg:h-dvh' : ''}`}>
       <a href="#konten" className="sr-only z-50 bg-panel px-3 py-2 focus:not-sr-only focus:fixed focus:top-2 focus:left-2">
         Lompat ke konten
       </a>
       {kiosk ? null : <Sidebar open={open} onNavigate={() => setOpen(false)} />}
       {open && !kiosk ? <div className="fixed inset-0 z-30 bg-black/40 lg:hidden" onClick={() => setOpen(false)} aria-hidden="true" /> : null}
 
-      <div className={`flex min-w-0 flex-1 flex-col ${kiosk ? 'min-h-0' : ''}`}>
+      <div className={`flex min-w-0 flex-1 flex-col ${kiosk || fit ? 'min-h-0' : ''}`}>
         {kiosk ? <KioskCorner /> : <TopBar onMenu={() => setOpen(true)} menuOpen={open} />}
 
         {cfg.demo && !kiosk ? (
@@ -215,8 +216,8 @@ export function AppShell({ children }: { children: ReactNode }) {
           </p>
         ) : null}
 
-        <main id="konten" className={`flex flex-1 flex-col gap-3 p-3 sm:p-4 ${kiosk ? 'min-h-0 pb-14 lg:overflow-auto' : ''}`}>
-          <AlarmBanner alarms={alarms} />
+        <main id="konten" className={`flex flex-1 flex-col gap-3 p-3 sm:p-4 ${fit ? 'lg:min-h-0 lg:gap-2 lg:overflow-hidden lg:p-3' : ''} ${kiosk ? `min-h-0 pb-14 ${fit ? '' : 'lg:overflow-auto'}` : ''}`}>
+          <AlarmBanner alarms={alarms} compact={fit} />
 
           {children}
         </main>
