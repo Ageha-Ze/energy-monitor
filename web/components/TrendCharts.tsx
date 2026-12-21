@@ -60,15 +60,15 @@ const CHARTS: ChartDef[] = [
     title: 'Suhu ruang',
     unit: '°C',
     decimalsAxis: 1,
-    desc: 'Suhu ruang 1 sampai 3 dengan garis acuan 36 derajat (kipas menyala) dan 35 derajat (kipas mati)',
+    desc: 'Suhu ruang 1 sampai 3',
     series: [
       { key: 't1', name: 'Ruang 1', color: ROOM_COLORS[0], decimals: 1, band: 't1Band' },
       { key: 't2', name: 'Ruang 2', color: ROOM_COLORS[1], decimals: 1, band: 't2Band' },
       { key: 't3', name: 'Ruang 3', color: ROOM_COLORS[2], decimals: 1, band: 't3Band' },
     ],
     refs: [
-      { y: FAN_ON_C, label: `Kipas menyala ${FAN_ON_C} °C`, color: 'var(--crit)' },
-      { y: FAN_OFF_C, label: `Kipas mati ${FAN_OFF_C} °C`, color: 'var(--ok)' },
+      { y: FAN_ON_C, label: `Kipas ON ${FAN_ON_C} °C`, color: 'var(--crit)' },
+      { y: FAN_OFF_C, label: `Kipas OFF ${FAN_OFF_C} °C`, color: 'var(--ok)' },
     ],
     domain: [(m) => Math.floor(Math.min(m, 33)), (m) => Math.ceil(Math.max(m, 38))],
   },
@@ -103,10 +103,10 @@ const CHARTS: ChartDef[] = [
   },
   {
     id: 'energi',
-    title: 'Energi kumulatif PZEM',
+    title: 'Energi PZEM',
     unit: 'Wh',
     decimalsAxis: 0,
-    desc: 'Pembacaan energi kumulatif PZEM',
+    desc: 'Energi PZEM',
     series: [{ key: 'e_wh', name: 'Energi', color: ENERGY_COLOR, decimals: 0 }],
   },
 ];
@@ -251,7 +251,7 @@ const TIMELINES: Array<{ key: TimelineKey; label: string; room?: boolean }> = [
   { key: 'fan1', label: 'Kipas ruang 1' },
   { key: 'fan2', label: 'Kipas ruang 2' },
   { key: 'fan3', label: 'Kipas ruang 3' },
-  { key: 'mcb', label: 'MCB (jalur kipas)' },
+  { key: 'mcb', label: 'MCB kipas' },
 ];
 
 export function TrendCharts({ series, from, to }: { series: SeriesData; from: number; to: number }) {
@@ -274,7 +274,7 @@ export function TrendCharts({ series, from, to }: { series: SeriesData; from: nu
     <div className="flex flex-col gap-3">
       {frozen.length > 0 ? (
         <p className="border border-line bg-panel-2 px-3 py-2 text-sm text-warn" role="status">
-          Ada {frozen.length} periode data beku pada rentang ini (nilai sensor dan PZEM sama selama 2 menit atau lebih), diberi blok kuning pada grafik.
+          {frozen.length} periode data beku (blok kuning)
         </p>
       ) : null}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">

@@ -22,7 +22,7 @@ const th = 'sticky top-0 z-10 bg-head-cell px-2 py-1.5 text-left text-[11px] fon
 
 export function EventLog({ events }: { events: readonly PanelEvent[] }) {
   if (events.length === 0) {
-    return <EmptyState className="border border-line bg-panel-2">Tidak ada kejadian yang cocok dengan saringan ini.</EmptyState>;
+    return <EmptyState className="border border-line bg-panel-2">Tidak ada kejadian</EmptyState>;
   }
   return (
     <div className="max-h-[70vh] overflow-auto border border-line">

@@ -34,30 +34,30 @@ const list = (rooms: readonly number[]) => rooms.map((n) => `ruang ${n}`).join('
 export function activeAlarms(r: Reading | null, link: Pick<LinkInfo, 'state'>, hot?: readonly boolean[] | null): ActiveAlarm[] {
   const out: ActiveAlarm[] = [];
   if (link.state === 'offline') {
-    out.push({ key: 'offline', severity: 'critical', title: 'Gateway offline', message: 'Tidak ada pesan baru dari gateway. Nilai yang tampil adalah data terakhir.', rooms: [] });
+    out.push({ key: 'offline', severity: 'critical', title: 'Gateway offline', message: 'Tidak ada pesan baru. Data terakhir ditampilkan.', rooms: [] });
   }
   if (link.state === 'broker-down') {
-    out.push({ key: 'broker_down', severity: 'warning', title: 'Broker terputus', message: 'Dashboard tidak terhubung ke broker MQTT dan mencoba lagi.', rooms: [] });
+    out.push({ key: 'broker_down', severity: 'warning', title: 'Broker terputus', message: 'Broker MQTT tidak terhubung.', rooms: [] });
   }
   if (link.state === 'frozen') {
-    out.push({ key: 'frozen', severity: 'warning', title: 'Sensor tidak update', message: 'Angka sensor sama selama 2 menit. Periksa gateway.', rooms: [] });
+    out.push({ key: 'frozen', severity: 'warning', title: 'Sensor tidak update', message: 'Angka sama 2 menit. Periksa gateway.', rooms: [] });
   }
   if (r !== null) {
     if (r.mcb === 0) {
-      out.push({ key: 'mcb_trip', severity: 'critical', title: 'MCB trip', message: 'Jalur kipas terputus. Kipas tidak berputar walau relay diperintah menyala.', rooms: [] });
+      out.push({ key: 'mcb_trip', severity: 'critical', title: 'MCB trip', message: 'Jalur kipas terputus.', rooms: [] });
     }
     const blocked = blockedFans(r);
     if (blocked.length > 0) {
-      out.push({ key: 'fan_blocked', severity: 'critical', title: 'Kipas terhalang', message: `Diperintah menyala tetapi MCB trip: ${list(blocked)}.`, rooms: blocked });
+      out.push({ key: 'fan_blocked', severity: 'critical', title: 'Kipas terhalang', message: `MCB trip: ${list(blocked)}.`, rooms: blocked });
     }
     const rooms = hotRooms(r, hot).flatMap((h, i) => (h ? [i + 1] : []));
     if (rooms.length > 0) {
       const temps = [r.t1, r.t2, r.t3];
-      const detail = rooms.map((n) => `ruang ${n} ${formatNumber(temps[n - 1], 1)} °C`).join(', ');
-      out.push({ key: 'room_hot', severity: 'warning', title: 'Ruang panas', message: `Suhu mencapai ${FAN_ON_C} °C atau lebih: ${detail}.`, rooms });
+      const detail = rooms.map((n) => `Ruang ${n} ${formatNumber(temps[n - 1], 1)} °C`).join(', ');
+      out.push({ key: 'room_hot', severity: 'warning', title: 'Ruang panas', message: detail, rooms });
     }
     if (r.pzem_alarm === 1) {
-      out.push({ key: 'pzem_alarm', severity: 'warning', title: 'Alarm PZEM', message: 'Power meter melaporkan alarm.', rooms: [] });
+      out.push({ key: 'pzem_alarm', severity: 'warning', title: 'Alarm PZEM', message: 'Alarm dari power meter.', rooms: [] });
     }
   }
   const rank = (s: EventSeverity) => (s === 'critical' ? 2 : s === 'warning' ? 1 : 0);

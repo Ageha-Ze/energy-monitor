@@ -42,5 +42,5 @@ export function RangePicker({ range, label = 'Rentang waktu' }: { range: RangeWi
 /** One line telling whether data comes from Apps Script or the demo generator. */
 export function SourceNote({ source }: { source: 'apps-script' | 'demo' | null }) {
   if (source !== 'demo') return null;
-  return <span className="text-warn">Data demo: Apps Script belum dikonfigurasi di server.</span>;
+  return <span className="text-warn">Data demo</span>;
 }

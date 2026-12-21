@@ -252,18 +252,18 @@ export function classifyLink(input: ClassifyInput): LinkInfo {
 
   if (input.broker !== 'connected') {
     if (input.broker === 'idle' || input.broker === 'connecting') {
-      return { state: 'broker-down', label: 'Menghubungkan', detail: 'Menghubungkan ke broker MQTT', ageS };
+      return { state: 'broker-down', label: 'Menghubungkan', detail: 'Menghubungkan ke broker', ageS };
     }
-    return { state: 'broker-down', label: 'Broker terputus', detail: 'Koneksi ke broker terputus, mencoba lagi', ageS };
+    return { state: 'broker-down', label: 'Broker terputus', detail: 'Broker terputus', ageS };
   }
   if (ageS === null) {
-    return { state: 'waiting', label: 'Menunggu data', detail: 'Terhubung ke broker, belum ada pesan dari gateway', ageS };
+    return { state: 'waiting', label: 'Menunggu data', detail: 'Belum ada pesan', ageS };
   }
   if (ageS > staleAfter) {
-    return { state: 'offline', label: 'Gateway offline', detail: `Tidak ada pesan baru lebih dari ${staleAfter} detik`, ageS };
+    return { state: 'offline', label: 'Gateway offline', detail: `Tidak ada pesan ${staleAfter} detik`, ageS };
   }
   if (input.frozen) {
-    return { state: 'frozen', label: 'Tidak update', detail: 'Angka sama selama 2 menit, periksa gateway', ageS };
+    return { state: 'frozen', label: 'Tidak update', detail: 'Angka sama 2 menit', ageS };
   }
-  return { state: 'online', label: 'Online', detail: 'Data live diterima', ageS };
+  return { state: 'online', label: 'Online', detail: 'Data masuk', ageS };
 }

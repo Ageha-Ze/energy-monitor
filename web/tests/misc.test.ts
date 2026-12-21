@@ -70,11 +70,11 @@ describe('remote retry text (R-10)', () => {
     expect(nextAttemptMs(false, 0, 60_000)).toBe(60_000);
   });
   it('mentions a retry only when one is scheduled', () => {
-    expect(describeError('UPSTREAM_UNAVAILABLE')).not.toMatch(/Dicoba/);
-    expect(describeError('LOCK_TIMEOUT')).not.toMatch(/Dicoba/);
-    expect(remoteErrorMessage('UPSTREAM_UNAVAILABLE', null)).not.toMatch(/Dicoba/);
+    expect(describeError('UPSTREAM_UNAVAILABLE')).not.toMatch(/Coba lagi/);
+    expect(describeError('LOCK_TIMEOUT')).not.toMatch(/Coba lagi/);
+    expect(remoteErrorMessage('UPSTREAM_UNAVAILABLE', null)).not.toMatch(/Coba lagi/);
     expect(remoteErrorMessage('UPSTREAM_UNAVAILABLE', 10_000)).toBe(
-      'Apps Script sedang tidak terjangkau. Dicoba lagi otomatis dalam 10 detik.',
+      'Apps Script tidak terjangkau. Coba lagi 10 detik.',
     );
   });
 });

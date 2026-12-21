@@ -53,7 +53,7 @@ function Sidebar({ open, onNavigate }: { open: boolean; onNavigate: () => void }
         <BrandGlyph className="h-7 w-7 shrink-0" />
         <div className="min-w-0 leading-tight lg:navc:sr-only">
           <div className="truncate text-sm font-bold tracking-wide">Panel Datacenter</div>
-          <div className="truncate text-[11px] text-side-muted">Monitoring simulasi</div>
+          <div className="truncate text-[11px] text-side-muted">Monitoring</div>
         </div>
         <button
           type="button"
@@ -211,8 +211,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         {cfg.demo && !kiosk ? (
           <p className="border-b border-line bg-panel-2 px-3 py-1.5 text-xs text-muted sm:px-4">
-            <span className="font-bold text-load">Mode demo.</span> Data sintetis karena {cfg.demoReason}. Siklus 5 menit: suhu naik per ruang, kipas
-            menyala di 36 °C dan mati di 35 °C, MCB trip, alarm PZEM; tiap 20 menit gateway membeku sekitar 4 menit.
+            <span className="font-bold text-load">Mode demo:</span> data contoh
           </p>
         ) : null}
 

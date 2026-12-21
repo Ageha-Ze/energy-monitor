@@ -10,7 +10,7 @@ import { RangePicker } from '../RangePicker';
 import { Panel } from '../ui';
 
 const RES_OPTION: Record<Downsample, string> = {
-  auto: 'Otomatis menurut panjang rentang',
+  auto: 'Otomatis',
   raw: 'Mentah (tiap 5 detik)',
   '1m': 'Rata-rata 1 menit',
   '5m': 'Rata-rata 5 menit',
@@ -30,7 +30,7 @@ export function ExportView() {
 
   return (
     <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-      <Panel title="Ekspor data ke CSV" id="export" className="lg:col-span-12" bodyClassName="flex flex-col gap-4 p-4">
+      <Panel title="Ekspor CSV" id="export" className="lg:col-span-12" bodyClassName="flex flex-col gap-4 p-4">
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-1 text-sm font-semibold">Rentang waktu</legend>
           <RangePicker range={range} label="Rentang waktu ekspor" />
@@ -47,7 +47,7 @@ export function ExportView() {
 
         <div className="border border-line bg-panel-2 px-3 py-2 text-sm" aria-live="polite">
           {win === null ? (
-            <span className="text-muted">{range.choice === 'custom' ? 'Isi rentang lalu tekan Terapkan.' : 'Menyiapkan rentang...'}</span>
+            <span className="text-muted">{range.choice === 'custom' ? 'Isi rentang, tekan Terapkan' : 'Menyiapkan rentang...'}</span>
           ) : (
             <div className="flex flex-col gap-1">
               <span>
@@ -57,7 +57,7 @@ export function ExportView() {
                 <span className="num font-semibold">{formatWibFull(win.to)}</span>
                 <span className="text-muted"> WIB</span>
               </span>
-              {tooMany ? <span className="text-crit">Terlalu banyak baris (maksimum {fmtNum(MAX_RANGE_ROWS, 0)}). Pilih resolusi lebih kasar atau rentang lebih pendek.</span> : null}
+              {tooMany ? <span className="text-crit">Maksimum {fmtNum(MAX_RANGE_ROWS, 0)} baris. Perkecil rentang atau resolusi.</span> : null}
             </div>
           )}
         </div>

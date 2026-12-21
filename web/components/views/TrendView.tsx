@@ -79,7 +79,7 @@ export function TrendView() {
       </div>
       {series && win ? (
         series.rows.length === 0 ? (
-          <EmptyState className="border border-line bg-panel-2">Belum ada data pada rentang ini.</EmptyState>
+          <EmptyState className="border border-line bg-panel-2">Tidak ada data</EmptyState>
         ) : (
           <>
             <Summary rows={series.rows} />

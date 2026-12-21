@@ -63,7 +63,7 @@ export function PzemCard({ current, buffer, stale }: { current: Reading | null; 
           <MetricTile key={m.key} m={m} current={current} buffer={buffer} stale={stale} />
         ))}
       </div>
-      <p className="mt-2 text-xs text-muted">Jalur ukur di UPS. Tegangan tetap ada saat MCB kipas trip. Sparkline 5 menit terakhir.</p>
+      <p className="mt-2 text-xs text-muted">Grafik: 5 menit terakhir</p>
     </Panel>
   );
 }

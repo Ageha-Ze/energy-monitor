@@ -178,19 +178,14 @@ function WideDiagram({ r, s }: { r: Reading | null; s: SingleLineState }) {
 
       <Switch x={470} y={230} closed={s.mcbClosed} color={mcbColor(s)} rotate={90} />
       <Equip name={s.mcbClosed || !s.known ? 'mcb-on' : 'mcb-off'} x={490} y={224} size={56} on={s.known} />
-      <Txt x={558} y={246} anchor="start">MCB jalur kipas</Txt>
+      <Txt x={558} y={246} anchor="start">MCB kipas</Txt>
       <State x={558} y={268} tone={s.mcbTone} anchor="start" size={15}>{s.mcbText}</State>
-      {!s.mcbClosed && s.known ? (
-        <text x={558} y={288} className="fill-crit font-semibold" style={{ fontSize: 13 }}>
-          Kipas tidak berputar
-        </text>
-      ) : null}
 
       {s.rooms.map((room, i) => (
         <Wire key={`d${room.n}`} d={dataPaths[i]} e={w[`data${room.n}` as 'data1']} data />
       ))}
       <text x={(dx[0] + dx[1]) / 2} y={DATA_Y - 8} textAnchor="middle" style={{ fontSize: 12, fill: 'var(--wire-data)' }}>
-        Bus data RS485
+        RS485
       </text>
 
       {s.rooms.map((room, i) => {
@@ -214,8 +209,7 @@ function WideDiagram({ r, s }: { r: Reading | null; s: SingleLineState }) {
             <State x={cx} y={592} tone={room.fanTone}>{room.fanText}</State>
             {room.fanNote ? (
               <>
-                <State x={cx} y={610} tone="crit" size={13}>Diperintah menyala,</State>
-                <State x={cx} y={626} tone="crit" size={13}>MCB trip</State>
+                <State x={cx} y={610} tone="crit" size={13}>{room.fanNote}</State>
               </>
             ) : null}
             <RoomClimate room={room} x={cx} y={656} />
@@ -277,17 +271,12 @@ function PortraitDiagram({ r, s }: { r: Reading | null; s: SingleLineState }) {
       <Equip name={s.mcbClosed || !s.known ? 'mcb-on' : 'mcb-off'} x={MX + 16} y={414} size={44} on={s.known} />
       <Txt x={MX + 66} y={436} anchor="start">MCB kipas</Txt>
       <State x={MX + 66} y={458} tone={s.mcbTone} anchor="start" size={15}>{s.mcbText}</State>
-      {!s.mcbClosed && s.known ? (
-        <text x={MX + 16} y={490} className="fill-crit font-semibold" style={{ fontSize: 12 }}>
-          Kipas tidak berputar
-        </text>
-      ) : null}
 
       {s.rooms.map((room, i) => (
         <Wire key={`d${room.n}`} d={dataPath(i)} e={w[`data${room.n}` as 'data1']} data />
       ))}
       <text x={X + 10} y={606} style={{ fontSize: 12, fill: 'var(--wire-data)' }}>
-        Bus data RS485
+        RS485
       </text>
 
       {s.rooms.map((room, i) => {
@@ -319,8 +308,7 @@ function PortraitDiagram({ r, s }: { r: Reading | null; s: SingleLineState }) {
             <State x={130} y={T + 140} tone={room.fanTone} anchor="start">{room.fanText}</State>
             {room.fanNote ? (
               <>
-                <State x={130} y={T + 158} tone="crit" anchor="start" size={12}>Diperintah menyala,</State>
-                <State x={130} y={T + 172} tone="crit" anchor="start" size={12}>MCB trip</State>
+                <State x={130} y={T + 158} tone="crit" anchor="start" size={12}>{room.fanNote}</State>
               </>
             ) : null}
 
@@ -350,13 +338,13 @@ function Legend() {
         <svg width="28" height="8" aria-hidden="true">
           <line x1="0" y1="4" x2="28" y2="4" style={{ stroke: 'var(--idle)' }} strokeWidth="3" strokeDasharray="7 6" />
         </svg>
-        Tidak berenergi atau tidak diketahui
+        Tidak berenergi
       </li>
       <li className={item}>
         <svg width="28" height="8" aria-hidden="true">
           <line x1="0" y1="4" x2="28" y2="4" style={{ stroke: 'var(--wire-data)' }} strokeWidth="2.5" strokeDasharray="3 5" />
         </svg>
-        Jalur data RS485, bukan listrik
+        Data RS485
       </li>
     </ul>
   );

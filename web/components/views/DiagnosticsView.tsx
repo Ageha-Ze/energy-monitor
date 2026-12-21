@@ -58,11 +58,11 @@ export function DiagnosticsView() {
           <Row label="Status data" value={link.label} tone={link.state === 'online' ? 'text-ok' : link.state === 'frozen' ? 'text-warn' : 'text-crit'} />
           <Row label="Pesan terakhir" value={link.ageS === null ? 'belum ada' : formatAge(link.ageS)} />
           <Row label="Timestamp data terakhir" value={live.latest ? `${live.latest.ts_wib} WIB` : '-'} />
-          <Row label="Data beku" value={frozen ? 'ya, nilai tidak berubah' : 'tidak'} tone={frozen ? 'text-warn' : ''} />
+          <Row label="Data beku" value={frozen ? 'ya' : 'tidak'} tone={frozen ? 'text-warn' : ''} />
         </dl>
         {frozen ? (
           <p className="mt-2 border border-warn bg-panel-2 p-2 text-sm">
-            Nilai sensor sama selama 2 menit atau lebih walau pesan tetap masuk. Nilai tetap ditampilkan dengan tanda.
+            Angka sama 2 menit
           </p>
         ) : null}
       </Panel>
@@ -71,9 +71,9 @@ export function DiagnosticsView() {
         <dl className="border border-line">
           <Row label="Pesan diterima" value={String(stats.received)} />
           <Row label="Valid dan baru" value={String(stats.accepted)} />
-          <Row label="Duplikat (timestamp sama)" value={String(stats.duplicate)} />
-          <Row label="Terlambat (urutan terbalik)" value={String(stats.outOfOrder)} />
-          <Row label="Invalid, diabaikan" value={String(stats.invalid)} tone={stats.invalid > 0 ? 'text-warn' : ''} />
+          <Row label="Duplikat" value={String(stats.duplicate)} />
+          <Row label="Terlambat" value={String(stats.outOfOrder)} />
+          <Row label="Invalid" value={String(stats.invalid)} tone={stats.invalid > 0 ? 'text-warn' : ''} />
           <Row label="Rincian invalid" value={codes || '-'} />
           <Row label="Alasan invalid terakhir" value={stats.lastInvalid ? `${stats.lastInvalid.code}: ${stats.lastInvalid.message}` : '-'} />
           <Row label="Interval rata-rata" value={iv.avgS === null ? '-' : `${formatNumber(iv.avgS, 1)} detik`} />
@@ -88,13 +88,13 @@ export function DiagnosticsView() {
         right={live.lastRaw ? <span className="text-xs text-muted">{lastAgeS === null ? '' : formatAge(lastAgeS)}{live.lastRaw.truncated ? ', dipotong' : ''}</span> : <Cell tone="idle">Kosong</Cell>}
       >
         {raw === null ? (
-          <p className="text-sm text-muted">Belum ada pesan diterima.</p>
+          <p className="text-sm text-muted">Belum ada pesan</p>
         ) : (
           <pre className="num max-h-96 overflow-auto border border-line bg-panel-2 p-3 text-xs sm:text-sm" tabIndex={0}>
             {raw}
           </pre>
         )}
-        {live.latest ? <p className="mt-2 text-xs text-muted">Data terakhir yang valid: {formatDateTime(live.latest.ts)}</p> : null}
+        {live.latest ? <p className="mt-2 text-xs text-muted">Data valid terakhir: {formatDateTime(live.latest.ts)}</p> : null}
       </Panel>
     </div>
   );

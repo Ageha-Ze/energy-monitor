@@ -50,7 +50,7 @@ export function EventsView() {
           <option value="1">Ruang 1</option>
           <option value="2">Ruang 2</option>
           <option value="3">Ruang 3</option>
-          <option value="panel">Panel (tanpa ruang)</option>
+          <option value="panel">Panel</option>
         </Select>
         <Select label="Tingkat" value={filter.severity} onChange={(v) => setFilter({ ...filter, severity: v as EventSeverity | 'all' })}>
           <option value="all">Semua tingkat</option>
@@ -61,10 +61,10 @@ export function EventsView() {
       </div>
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted" aria-live="polite">
         {win ? <span>{formatWibFull(win.from)} sampai {formatWibFull(win.to)} WIB</span> : null}
-        {data ? <span>{shown.length} dari {data.events.length} kejadian ditampilkan</span> : null}
+        {data ? <span>{shown.length} dari {data.events.length} kejadian</span> : null}
         {remote.loading ? <span>Memuat kejadian...</span> : null}
         {remote.error ? <span className="text-crit">{remote.error}</span> : null}
-        {truncated ? <span className="text-warn">Hanya {MAX_EVENT_LIMIT} kejadian terbaru yang dimuat. Persempit rentang untuk melihat yang lebih lama.</span> : null}
+        {truncated ? <span className="text-warn">{MAX_EVENT_LIMIT} kejadian terbaru. Persempit rentang.</span> : null}
         <SourceNote source={remote.source} />
       </div>
       {data ? <EventLog events={shown} /> : <div className="h-40" />}

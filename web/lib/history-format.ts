@@ -50,11 +50,11 @@ export function formatSpan(s: number): string {
 }
 
 const RES_LABEL: Record<string, string> = {
-  raw: 'data mentah tiap 5 detik',
-  '1m': 'rata-rata per 1 menit',
-  '5m': 'rata-rata per 5 menit',
-  '15m': 'rata-rata per 15 menit',
-  '1h': 'rata-rata per 1 jam',
+  raw: 'mentah 5 detik',
+  '1m': 'rata-rata 1 menit',
+  '5m': 'rata-rata 5 menit',
+  '15m': 'rata-rata 15 menit',
+  '1h': 'rata-rata 1 jam',
 };
 export function resolutionLabel(res: string): string {
   return RES_LABEL[res] ?? res;

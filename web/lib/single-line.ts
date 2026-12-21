@@ -73,11 +73,11 @@ export function singleLineState(r: Reading | null, opts: { stale: boolean; froze
   const known = r !== null && (!opts.stale || opts.frozen);
   const dim = r === null || opts.stale || opts.frozen;
   const note = opts.frozen
-    ? 'Nilai tidak berubah sejak 2 menit. Tampilan ini mungkin bukan kondisi terbaru.'
+    ? 'Data tidak update'
     : opts.stale && r !== null
-      ? 'Data tidak segar: status ditampilkan sebagai tidak diketahui.'
+      ? 'Data tidak segar'
       : r === null
-        ? 'Menunggu data dari gateway.'
+        ? 'Menunggu data'
         : null;
 
   const unk: Energy = 'unknown';
@@ -102,7 +102,7 @@ export function singleLineState(r: Reading | null, opts: { stale: boolean; froze
       blocked,
       fanText,
       fanTone: !known ? 'idle' : spinning ? 'ok' : blocked ? 'crit' : 'idle',
-      fanNote: blocked ? 'Diperintah menyala, MCB trip' : null,
+      fanNote: blocked ? 'MCB trip' : null,
       dataOk: known && isNum(t) && isNum(h),
     };
   };

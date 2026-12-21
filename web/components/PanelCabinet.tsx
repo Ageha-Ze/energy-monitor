@@ -65,10 +65,8 @@ function RoomCard({ n, r, hot, stale }: { n: 1 | 2 | 3; r: Reading | null; hot: 
           ) : (
             <div className={`text-xl font-bold sm:text-2xl ${fan.blocked ? 'text-crit' : 'text-muted'}`}>Mati</div>
           )}
-          {fan?.blocked ? <div className="mt-0.5 text-sm font-semibold text-crit">Diperintah menyala, MCB trip</div> : null}
-          {fan !== null && !fan.cmd ? <div className="mt-0.5 text-xs text-muted">Relay K{n} mati</div> : null}
-          {fan?.on ? <div className="mt-0.5 text-xs text-muted">Relay K{n} aktif, MCB terhubung</div> : null}
-        </div>
+          {fan?.blocked ? <div className="mt-0.5 text-sm font-semibold text-crit">MCB trip</div> : null}
+                  </div>
       </div>
     </section>
   );
@@ -93,10 +91,10 @@ function Room4Card({ r, stale }: { r: Reading | null; stale: boolean }) {
         <h3 id="room-4" className="text-sm font-bold uppercase tracking-[0.14em] text-muted sm:text-base">
           Ruang 4
         </h3>
-        <span className="text-xs text-muted">Relay dan MCB</span>
+        <span className="text-xs text-muted">Relay, MCB</span>
       </header>
       <div className={stale ? 'opacity-60' : ''}>
-        <div className="text-xs font-semibold uppercase tracking-wider text-muted">Perintah relay kipas</div>
+        <div className="text-xs font-semibold uppercase tracking-wider text-muted">Relay kipas</div>
         <ul className="mt-1 flex flex-col gap-1.5">
           <RelayRow n={1} cmd={r ? r.k1 === 1 : null} />
           <RelayRow n={2} cmd={r ? r.k2 === 1 : null} />
@@ -106,11 +104,10 @@ function Room4Card({ r, stale }: { r: Reading | null; stale: boolean }) {
       <div className="mt-auto flex items-center gap-3 border-t border-line pt-3">
         <McbGlyph className={`h-16 w-14 shrink-0 sm:h-20 sm:w-16 ${mcbOk === null ? 'text-idle' : mcbOk ? 'text-ok' : 'text-crit'}`} closed={mcbOk !== false} />
         <div className="min-w-0 leading-tight">
-          <div className="text-xs font-semibold uppercase tracking-wider text-muted">MCB jalur kipas</div>
+          <div className="text-xs font-semibold uppercase tracking-wider text-muted">MCB kipas</div>
           <div className={`text-xl font-bold sm:text-2xl ${mcbOk === null ? 'text-muted' : mcbOk ? 'text-ok' : 'text-crit'}`}>
             {mcbOk === null ? '-' : mcbOk ? 'Terhubung' : 'Trip'}
           </div>
-          {mcbOk === false ? <div className="mt-0.5 text-sm font-semibold text-crit">Kipas tidak berputar</div> : null}
         </div>
       </div>
     </section>
@@ -121,9 +118,9 @@ export function PanelCabinet({ r, hot, stale, frozen }: { r: Reading | null; hot
   return (
     <div className={`border-2 border-line bg-line ${frozen ? 'frozen-mark' : ''}`}>
       <div className="flex flex-wrap items-center justify-between gap-2 bg-head-cell px-3 py-1.5 text-white">
-        <h2 className="text-xs font-bold uppercase tracking-[0.14em] sm:text-sm">Panel simulasi datacenter</h2>
+        <h2 className="text-xs font-bold uppercase tracking-[0.14em] sm:text-sm">Panel datacenter</h2>
         <span className="text-xs font-semibold text-white">
-          Kipas relay aktif di {FAN_ON_C} °C, mati di {FAN_OFF_C} °C
+          Kipas ON {FAN_ON_C} °C, OFF {FAN_OFF_C} °C
         </span>
       </div>
       <div className="grid grid-cols-1 gap-0.5 sm:grid-cols-2 xl:grid-cols-4">

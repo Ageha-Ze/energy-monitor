@@ -19,7 +19,7 @@ export function AlarmView() {
         title="Alarm aktif"
         id="active"
         bodyClassName="p-2"
-        right={stale && current ? <span className="text-xs font-semibold text-warn">Berdasarkan data terakhir, data sedang tidak segar</span> : null}
+        right={stale && current ? <span className="text-xs font-semibold text-warn">Data tidak segar</span> : null}
       >
         <div className="overflow-x-auto">
           <table className="w-full min-w-[560px] border-separate border-spacing-y-1 text-sm sm:text-base">
@@ -34,12 +34,12 @@ export function AlarmView() {
             <tbody>
               {current === null && alarms.length === 0 ? (
                 <tr>
-                  <td colSpan={3} className="bg-panel-2 px-2 py-2 text-muted">Menunggu data dari gateway.</td>
+                  <td colSpan={3} className="bg-panel-2 px-2 py-2 text-muted">Menunggu data</td>
                 </tr>
               ) : alarms.length === 0 ? (
                 <tr>
                   <td className="px-0"><Cell tone="ok">Normal</Cell></td>
-                  <td colSpan={2} className="bg-panel-2 px-2 py-1">Tidak ada alarm aktif.</td>
+                  <td colSpan={2} className="bg-panel-2 px-2 py-1">Tidak ada alarm</td>
                 </tr>
               ) : (
                 alarms.map((a) => (
@@ -60,12 +60,12 @@ export function AlarmView() {
         id="history"
         right={
           <span className="text-xs text-muted">
-            Hanya sejak halaman dibuka. Arsip lengkap di <Link href="/kejadian" className="underline">Kejadian</Link>
+            Sesi ini. Arsip: <Link href="/kejadian" className="underline">Kejadian</Link>
           </span>
         }
       >
         {history.length === 0 ? (
-          <EmptyState className="border border-line bg-panel-2">Belum ada alarm pada sesi ini.</EmptyState>
+          <EmptyState className="border border-line bg-panel-2">Belum ada alarm</EmptyState>
         ) : (
           <div className="max-h-[60vh] overflow-auto border border-line">
             <table className="w-full min-w-[680px] text-sm">
@@ -91,7 +91,7 @@ export function AlarmView() {
                     <td className="px-2 py-1.5">{roomLabel(r.room)}</td>
                     <td className="px-2 py-1.5"><SeverityCell severity={r.severity} /></td>
                     <td className="px-2 py-1.5">
-                      <span className={r.phase === 'raised' ? 'font-bold text-crit' : 'font-semibold text-ok'}>{r.phase === 'raised' ? 'Muncul' : 'Normal kembali'}</span>
+                      <span className={r.phase === 'raised' ? 'font-bold text-crit' : 'font-semibold text-ok'}>{r.phase === 'raised' ? 'Muncul' : 'Normal'}</span>
                     </td>
                     <td className="num px-2 py-1.5 text-right">{formatDuration(r.durationS)}</td>
                   </tr>

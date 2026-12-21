@@ -40,7 +40,7 @@ describe('singleLineState', () => {
     expect(s.wires.mcbBus).toBe('off');
     expect(s.rooms[0].relayClosed).toBe(true);
     expect(s.rooms[0].blocked).toBe(true);
-    expect(s.rooms[0].fanNote).toBe('Diperintah menyala, MCB trip');
+    expect(s.rooms[0].fanNote).toBe('MCB trip');
     expect(s.wires.relayFan1).toBe('off');
     expect(s.rooms[1].blocked).toBe(false);
     expect(s.rooms[0].fanSpinning).toBe(false);
@@ -76,7 +76,7 @@ describe('singleLineState', () => {
     expect(s.known).toBe(true);
     expect(s.dim).toBe(true);
     expect(s.pln).toBe('on');
-    expect(s.note).toContain('tidak berubah');
+    expect(s.note).toContain('tidak update');
   });
 
   it('v = 0: PLN off, every segment before and after dead', () => {

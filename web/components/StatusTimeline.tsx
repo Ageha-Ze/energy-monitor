@@ -25,11 +25,11 @@ export function StatusTimeline({ rows, from, to }: { rows: TimelineRow[]; from: 
   return (
     <div className="flex flex-col gap-2 border border-line bg-canvas p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold">Status kipas efektif dan MCB</h3>
+        <h3 className="text-sm font-semibold">Status kipas dan MCB</h3>
         <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
           <li className="flex items-center gap-1.5">
             <span className="inline-block h-2.5 w-4" style={{ background: 'var(--ok)' }} aria-hidden="true" />
-            Menyala atau terhubung
+            Menyala
           </li>
           <li className="flex items-center gap-1.5">
             <span className="inline-block h-2.5 w-4" style={{ background: 'var(--idle)' }} aria-hidden="true" />
@@ -45,7 +45,6 @@ export function StatusTimeline({ rows, from, to }: { rows: TimelineRow[]; from: 
           </li>
         </ul>
       </div>
-      <p className="text-xs text-muted">Kipas dianggap menyala hanya bila relay menyala dan MCB terhubung.</p>
       <div className="flex flex-col gap-2 pl-10 pr-2">
         {rows.map((row) => {
           const on = timelineSeconds(row.segments, 'on');

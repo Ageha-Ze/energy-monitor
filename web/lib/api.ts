@@ -62,23 +62,23 @@ export function upstreamHttpErrorCode(status: number): 'UPSTREAM_UNAVAILABLE' | 
 export function describeError(code: RouteErrorCode | 'NETWORK'): string {
   switch (code) {
     case 'RANGE_TOO_LARGE':
-      return 'Rentang terlalu besar untuk resolusi ini. Pilih rentang lebih pendek.';
+      return 'Rentang terlalu besar. Perpendek rentang.';
     case 'INVALID_PARAM':
     case 'INVALID_ACTION':
     case 'BAD_REQUEST':
       return 'Permintaan tidak valid.';
     case 'UNAUTHORIZED':
-      return 'Server tidak diizinkan mengakses Apps Script. Periksa token di server.';
+      return 'Token Apps Script ditolak.';
     case 'LOCK_TIMEOUT':
-      return 'Apps Script sedang sibuk.';
+      return 'Apps Script sibuk.';
     case 'PAYLOAD_TOO_LARGE':
       return 'Data terlalu besar.';
     case 'UPSTREAM_UNAVAILABLE':
-      return 'Apps Script sedang tidak terjangkau.';
+      return 'Apps Script tidak terjangkau.';
     case 'NETWORK':
-      return 'Server riwayat tidak dapat dihubungi.';
+      return 'Server riwayat tidak terhubung.';
     case 'INTERNAL':
-      return 'Terjadi galat di server riwayat. Periksa konfigurasi Apps Script.';
+      return 'Galat server riwayat.';
   }
 }
 
@@ -105,5 +105,5 @@ export function nextAttemptMs(retryable: boolean, attempt: number, refreshMs: nu
 export function remoteErrorMessage(code: RouteErrorCode | 'NETWORK', nextAttemptInMs: number | null): string {
   const base = describeError(code);
   if (nextAttemptInMs === null) return base;
-  return `${base} Dicoba lagi otomatis dalam ${Math.max(1, Math.round(nextAttemptInMs / 1000))} detik.`;
+  return `${base} Coba lagi ${Math.max(1, Math.round(nextAttemptInMs / 1000))} detik.`;
 }
