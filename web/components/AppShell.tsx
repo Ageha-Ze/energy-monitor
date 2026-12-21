@@ -98,10 +98,6 @@ function Sidebar({ open, onNavigate }: { open: boolean; onNavigate: () => void }
           })}
         </ul>
       </nav>
-
-      <div className="border-t border-side-line px-4 py-3 text-[11px] leading-snug text-side-muted lg:navc:sr-only">
-        Hanya baca. Tidak ada perintah kontrol ke panel.
-      </div>
     </aside>
   );
 }
@@ -224,12 +220,6 @@ export function AppShell({ children }: { children: ReactNode }) {
           <AlarmBanner alarms={alarms} />
 
           {children}
-
-          {kiosk ? null : (
-            <footer className="mt-auto pt-2 text-xs text-muted">
-              Dashboard hanya baca. Tidak ada perintah kontrol yang dikirim ke panel. Waktu ditampilkan dalam WIB.
-            </footer>
-          )}
         </main>
       </div>
     </div>

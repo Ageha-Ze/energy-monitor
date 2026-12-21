@@ -4,7 +4,7 @@ import { DOWNSAMPLE_VALUES, MAX_RANGE_ROWS } from 'energy-monitor-contract/core'
 import type { Downsample } from 'energy-monitor-contract';
 import { useRangeWindow } from '@/hooks/useRangeWindow';
 import { estimateRows, effectiveResolution } from '@/lib/params';
-import { fmtNum, formatWibFull, resolutionLabel } from '@/lib/history-format';
+import { fmtNum, formatWibFull } from '@/lib/history-format';
 import { ExportButtons } from '../ExportButtons';
 import { RangePicker } from '../RangePicker';
 import { Panel } from '../ui';
@@ -30,7 +30,7 @@ export function ExportView() {
 
   return (
     <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
-      <Panel title="Ekspor data ke CSV" id="export" className="lg:col-span-8" bodyClassName="flex flex-col gap-4 p-4">
+      <Panel title="Ekspor data ke CSV" id="export" className="lg:col-span-12" bodyClassName="flex flex-col gap-4 p-4">
         <fieldset className="flex flex-col gap-2">
           <legend className="mb-1 text-sm font-semibold">Rentang waktu</legend>
           <RangePicker range={range} label="Rentang waktu ekspor" />
@@ -57,26 +57,12 @@ export function ExportView() {
                 <span className="num font-semibold">{formatWibFull(win.to)}</span>
                 <span className="text-muted"> WIB</span>
               </span>
-              {resolved ? (
-                <span className="text-muted">
-                  CSV pembacaan: {resolutionLabel(resolved)}, perkiraan {fmtNum(rows, 0)} baris.
-                </span>
-              ) : null}
               {tooMany ? <span className="text-crit">Terlalu banyak baris (maksimum {fmtNum(MAX_RANGE_ROWS, 0)}). Pilih resolusi lebih kasar atau rentang lebih pendek.</span> : null}
             </div>
           )}
         </div>
 
         {win && !tooMany ? <ExportButtons from={win.from} to={win.to} resolution={res} size="lg" /> : null}
-      </Panel>
-
-      <Panel title="Keterangan" id="export-help" className="lg:col-span-4" bodyClassName="p-4 text-sm leading-relaxed text-muted">
-        <ul className="flex list-disc flex-col gap-2 pl-4">
-          <li>CSV pembacaan berisi suhu, kelembaban, data PZEM, status relay, MCB, dan kipas efektif. CSV kejadian berisi daftar kejadian pada rentang yang sama.</li>
-          <li>Waktu di dalam file ada dalam WIB (kolom ts_wib) dan epoch detik (kolom ts). Nilai kosong berarti sensor gagal dibaca.</li>
-          <li>Rentang paling panjang 90 hari. Resolusi hanya berlaku untuk CSV pembacaan.</li>
-          <li>Data diambil dari Google Spreadsheet melalui server dashboard. Bila Apps Script belum dikonfigurasi, isi CSV berasal dari data demo.</li>
-        </ul>
       </Panel>
     </div>
   );

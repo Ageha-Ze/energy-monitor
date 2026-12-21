@@ -4,7 +4,7 @@ import { LiveProvider } from "@/components/LiveProvider";
 import "./globals.css";
 
 const SITE_NAME = "Panel Datacenter";
-const DESCRIPTION = "Dashboard monitoring panel simulasi datacenter: suhu, kelembaban, kipas, MCB, dan power meter. Hanya baca.";
+const DESCRIPTION = "Dashboard monitoring panel simulasi datacenter: suhu, kelembaban, kipas, MCB, dan power meter.";
 const DEFAULT_SITE_URL = "https://energy-monitor-delta.vercel.app";
 
 /** Absolute base for link previews. The image itself comes from the app/opengraph-image.png file convention. */
