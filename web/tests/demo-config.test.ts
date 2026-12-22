@@ -84,7 +84,7 @@ describe('nav, title, flash, kiosk', () => {
     const r = demoReadingAt(T0 + 200);
     const alarms = activeAlarms({ ...r, mcb: 0, pzem_alarm: 1 }, { state: 'online' });
     expect(worstAlarm(alarms)?.severity).toBe('critical');
-    expect(documentTitle('Panel', alarms)).toMatch(/^(MCB trip|Kipas terhalang)/);
+    expect(documentTitle('Panel', alarms)).toMatch(/^(CB01 terputus|Kipas terhalang)/);
     expect(documentTitle('Panel', [])).toBe('Panel | Panel Datacenter');
   });
   it('flashes only on real changes', () => {

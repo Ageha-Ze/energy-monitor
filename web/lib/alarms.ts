@@ -28,7 +28,7 @@ export function blockedFans(r: Reading | null): number[] {
   return [r.k1, r.k2, r.k3].flatMap((k, i) => (k === 1 ? [i + 1] : []));
 }
 
-const list = (rooms: readonly number[]) => rooms.map((n) => `rack ${n}`).join(', ');
+const list = (rooms: readonly number[]) => rooms.map((n) => `Rack 0${n}`).join(', ');
 
 /** Alarms most severe first. `hot` is the hysteresis state of the live feed (optional). */
 export function activeAlarms(r: Reading | null, link: Pick<LinkInfo, 'state'>, hot?: readonly boolean[] | null): ActiveAlarm[] {
@@ -44,16 +44,16 @@ export function activeAlarms(r: Reading | null, link: Pick<LinkInfo, 'state'>, h
   }
   if (r !== null) {
     if (r.mcb === 0) {
-      out.push({ key: 'mcb_trip', severity: 'critical', title: 'MCB trip', message: 'CB01 terputus. Kipas tidak dapat daya.', rooms: [] });
+      out.push({ key: 'mcb_trip', severity: 'critical', title: 'CB01 terputus', message: 'Kipas tidak dapat daya.', rooms: [] });
     }
     const blocked = blockedFans(r);
     if (blocked.length > 0) {
-      out.push({ key: 'fan_blocked', severity: 'critical', title: 'Kipas terhalang', message: `MCB trip: ${list(blocked)}.`, rooms: blocked });
+      out.push({ key: 'fan_blocked', severity: 'critical', title: 'Kipas terhalang', message: `CB01 terputus: ${list(blocked)}.`, rooms: blocked });
     }
     const rooms = hotRooms(r, hot).flatMap((h, i) => (h ? [i + 1] : []));
     if (rooms.length > 0) {
       const temps = [r.t1, r.t2, r.t3];
-      const detail = rooms.map((n) => `Rack ${n} ${formatNumber(temps[n - 1], 1)} °C`).join(', ');
+      const detail = rooms.map((n) => `Rack 0${n} ${formatNumber(temps[n - 1], 1)} °C`).join(', ');
       out.push({ key: 'room_hot', severity: 'warning', title: 'Rack panas', message: detail, rooms });
     }
     if (r.pzem_alarm === 1) {
@@ -81,7 +81,7 @@ const ALARM_EVENTS: Partial<Record<EventType, { alarm: AlarmKind; phase: AlarmPh
 };
 
 export const ALARM_TITLE: Record<AlarmKind, string> = {
-  mcb_trip: 'MCB trip',
+  mcb_trip: 'CB01 terputus',
   fan_blocked: 'Kipas terhalang',
   room_hot: 'Rack panas',
   pzem_alarm: 'Alarm PZEM',

@@ -26,99 +26,89 @@ import {
   type SeriesData,
   type TimelineKey,
 } from '@/lib/series';
+import { axisUnits, cardTitle, type TrendCardConfig } from '@/lib/trend-cards';
+import { getParam, type BandKey, type DomainHint, type NumKey, type TrendParam } from '@/lib/trend-params';
+import { CardEditor } from './TrendCardEditor';
 import { StatusTimeline, type TimelineRow } from './StatusTimeline';
 
-// Mid-tone colors that stay readable on both the light and dark panel.
-const ROOM_COLORS = ['#2f8fd8', '#e08a00', '#9b6bd6'] as const;
-const POWER_COLOR = '#c4478a';
-const VOLT_COLOR = '#2fa36b';
-const ENERGY_COLOR = '#8a7a2a';
-
-type NumKey = 't1' | 't2' | 't3' | 'h1' | 'h2' | 'h3' | 'v' | 'p' | 'e_wh';
-type BandKey = 't1Band' | 't2Band' | 't3Band';
-
 interface SeriesDef {
+  id: string;
   key: NumKey;
   name: string;
+  unit: string;
   color: string;
   decimals: number;
+  axis: number;
   band?: BandKey;
+}
+
+type Bound = number | 'auto' | ((d: number) => number);
+
+interface AxisDef {
+  /** Numeric id so the default (0) of reference lines/areas matches the left axis. */
+  id: number;
+  unit: string;
+  decimalsAxis: number;
+  domain: [Bound, Bound];
 }
 
 interface ChartDef {
   id: string;
   title: string;
-  unit: string;
   series: SeriesDef[];
-  refs?: Array<{ y: number; label: string; color: string }>;
-  domain?: [number | 'auto' | ((d: number) => number), number | 'auto' | ((d: number) => number)];
-  decimalsAxis: number;
+  axes: AxisDef[];
+  /** Y of the temperature axis when the card has a temperature param (fan reference lines). */
+  tempAxis: number | null;
   desc: string;
 }
 
-const CHARTS: ChartDef[] = [
-  {
-    id: 'suhu',
-    title: 'Suhu rack',
-    unit: '°C',
-    decimalsAxis: 1,
-    desc: 'Suhu rack 1 sampai 3',
-    series: [
-      { key: 't1', name: 'Rack 01', color: ROOM_COLORS[0], decimals: 1, band: 't1Band' },
-      { key: 't2', name: 'Rack 02', color: ROOM_COLORS[1], decimals: 1, band: 't2Band' },
-      { key: 't3', name: 'Rack 03', color: ROOM_COLORS[2], decimals: 1, band: 't3Band' },
-    ],
-    refs: [
-      { y: FAN_ON_C, label: `Kipas ON ${FAN_ON_C} °C`, color: 'var(--crit)' },
-      { y: FAN_OFF_C, label: `Kipas OFF ${FAN_OFF_C} °C`, color: 'var(--ok)' },
-    ],
-    domain: [(m) => Math.floor(Math.min(m, 33)), (m) => Math.ceil(Math.max(m, 38))],
-  },
-  {
-    id: 'lembab',
-    title: 'Kelembaban',
-    unit: '%',
-    decimalsAxis: 0,
-    desc: 'Kelembaban relatif rack 1 sampai 3',
-    series: [
-      { key: 'h1', name: 'Rack 01', color: ROOM_COLORS[0], decimals: 1 },
-      { key: 'h2', name: 'Rack 02', color: ROOM_COLORS[1], decimals: 1 },
-      { key: 'h3', name: 'Rack 03', color: ROOM_COLORS[2], decimals: 1 },
-    ],
-  },
-  {
-    id: 'daya',
-    title: 'Daya PZEM',
-    unit: 'W',
-    decimalsAxis: 0,
-    desc: 'Daya aktif pada jalur UPS',
-    series: [{ key: 'p', name: 'Daya', color: POWER_COLOR, decimals: 1 }],
-    domain: [0, 'auto'],
-  },
-  {
-    id: 'tegangan',
-    title: 'Tegangan PZEM',
-    unit: 'V',
-    decimalsAxis: 0,
-    desc: 'Tegangan jalur UPS',
-    series: [{ key: 'v', name: 'Tegangan', color: VOLT_COLOR, decimals: 1 }],
-  },
-  {
-    id: 'energi',
-    title: 'Energi PZEM',
-    unit: 'Wh',
-    decimalsAxis: 0,
-    desc: 'Energi PZEM',
-    series: [{ key: 'e_wh', name: 'Energi', color: ENERGY_COLOR, decimals: 0 }],
-  },
+const REFS = [
+  { y: FAN_ON_C, label: `Kipas ON ${FAN_ON_C} °C`, color: 'var(--crit)' },
+  { y: FAN_OFF_C, label: `Kipas OFF ${FAN_OFF_C} °C`, color: 'var(--ok)' },
 ];
 
+function domainFor(hint: DomainHint): [Bound, Bound] {
+  if (hint === 'temp') return [(m) => Math.floor(Math.min(m, 33)), (m) => Math.ceil(Math.max(m, 38))];
+  if (hint === 'zero') return [0, 'auto'];
+  return ['auto', 'auto'];
+}
+
+function unitSuffix(units: string[]): string {
+  const u = units.filter((x) => x !== '');
+  return u.length ? ` (${u.join(' / ')})` : '';
+}
+
+/** Turns a card config into everything the chart needs. */
+function buildDef(card: TrendCardConfig): ChartDef {
+  const params = card.params.map(getParam).filter((x): x is TrendParam => !!x);
+  const units = axisUnits(card.params);
+  const axes: AxisDef[] = units.map((unit, id) => {
+    const first = params.find((x) => x.unit === unit)!;
+    return { id, unit, decimalsAxis: first.axisDecimals, domain: domainFor(first.domain) };
+  });
+  const series: SeriesDef[] = params.map((x) => ({
+    id: x.id, key: x.key, band: x.band, name: x.label, unit: x.unit, color: x.color, decimals: x.decimals, axis: units.indexOf(x.unit),
+  }));
+  const tempIdx = units.indexOf('°C');
+  return {
+    id: card.id,
+    title: cardTitle(card),
+    series,
+    axes,
+    tempAxis: tempIdx >= 0 ? tempIdx : null,
+    desc: params.map((x) => x.label).join(', '),
+  };
+}
+
+const unitText = (unit: string) => (unit ? ` ${unit}` : '');
 
 const EXT_MAX = 'var(--ext-max)';
 const EXT_MIN = 'var(--ext-min)';
 
 interface Marker {
   key: string;
+  axis: number;
+  unit: string;
   kind: 'max' | 'min';
   ts: number;
   v: number;
@@ -171,7 +161,7 @@ function ChartTooltip({ active, payload, label, def, rows }: TooltipContentProps
               {s.name}
             </span>
             <span className="num font-semibold">
-              {fmtNum(v, s.decimals)} {def.unit}
+              {fmtNum(v, s.decimals)}{unitText(s.unit)}
               {b ? <span className="ml-1 font-normal text-muted">({fmtNum(b[0], 1)} sampai {fmtNum(b[1], 1)})</span> : null}
             </span>
           </div>
@@ -217,49 +207,54 @@ const OneChart = memo(function OneChart({
   onHover: (chart: string, ts: number | null) => void;
 }) {
   const fmt = axisFormatter(to - from);
-  const yScale = useMemo(() => {
-    let min = Infinity;
-    let max = -Infinity;
-    const keys: string[] = [];
-    for (const s of def.series) {
-      keys.push(s.key);
-      if (s.band) keys.push(s.band);
-    }
-    const take = (v: unknown) => {
-      if (typeof v === 'number' && Number.isFinite(v)) {
-        if (v < min) min = v;
-        if (v > max) max = v;
+  const yScales = useMemo(() => {
+    return def.axes.map((axis) => {
+      let min = Infinity;
+      let max = -Infinity;
+      const keys: string[] = [];
+      for (const s of def.series) {
+        if (s.axis !== axis.id) continue;
+        keys.push(s.key);
+        if (s.band) keys.push(s.band);
       }
-    };
-    for (const r of data) {
-      for (const k of keys) {
-        const v = (r as unknown as Record<string, unknown>)[k];
-        if (Array.isArray(v)) v.forEach(take);
-        else take(v);
+      const take = (v: unknown) => {
+        if (typeof v === 'number' && Number.isFinite(v)) {
+          if (v < min) min = v;
+          if (v > max) max = v;
+        }
+      };
+      for (const r of data) {
+        for (const k of keys) {
+          const v = (r as unknown as Record<string, unknown>)[k];
+          if (Array.isArray(v)) v.forEach(take);
+          else take(v);
+        }
       }
-    }
-    if (!Number.isFinite(min)) return null;
-    const [d0, d1] = def.domain ?? ['auto', 'auto'];
-    const lo = typeof d0 === 'number' ? d0 : typeof d0 === 'function' ? d0(min) : min;
-    const hi = typeof d1 === 'number' ? d1 : typeof d1 === 'function' ? d1(max) : max;
-    const t = niceTicks(lo, hi);
-    const dec = Math.max(def.decimalsAxis, t.decimals);
-    const labels = t.ticks.map((v) => fmtNum(v, dec));
-    return { ticks: t.ticks, decimals: dec, width: yAxisWidth(labels), domain: [t.ticks[0], t.ticks[t.ticks.length - 1]] as [number, number] };
+      if (!Number.isFinite(min)) return null;
+      const [d0, d1] = axis.domain;
+      const lo = typeof d0 === 'number' ? d0 : typeof d0 === 'function' ? d0(min) : min;
+      const hi = typeof d1 === 'number' ? d1 : typeof d1 === 'function' ? d1(max) : max;
+      const t = niceTicks(lo, hi);
+      const dec = Math.max(axis.decimalsAxis, t.decimals);
+      const labels = t.ticks.map((v) => fmtNum(v, dec));
+      return { ticks: t.ticks, decimals: dec, width: yAxisWidth(labels), domain: [t.ticks[0], t.ticks[t.ticks.length - 1]] as [number, number] };
+    });
   }, [data, def]);
   const markers = useMemo(() => {
     const out: Marker[] = [];
     for (const s of def.series) {
       const e = findExtremes(rowsByTs.size ? Array.from(rowsByTs.values()) : [], (r) => r[s.key]);
       if (!e || e.flat) continue;
-      out.push({ key: `${s.key}-max`, kind: 'max', ...e.max, decimals: s.decimals, label: false });
-      out.push({ key: `${s.key}-min`, kind: 'min', ...e.min, decimals: s.decimals, label: false });
+      out.push({ key: `${s.key}-max`, axis: s.axis, unit: s.unit, kind: 'max', ...e.max, decimals: s.decimals, label: false });
+      out.push({ key: `${s.key}-min`, axis: s.axis, unit: s.unit, kind: 'min', ...e.min, decimals: s.decimals, label: false });
     }
-    // Several series: label only the overall highest and lowest so texts do not pile up.
-    const multi = def.series.length > 1;
-    const hi = out.filter((m) => m.kind === 'max').reduce<Marker | null>((a, m) => (a === null || m.v > a.v ? m : a), null);
-    const lo = out.filter((m) => m.kind === 'min').reduce<Marker | null>((a, m) => (a === null || m.v < a.v ? m : a), null);
-    for (const m of out) m.label = !multi || m === hi || m === lo;
+    // Label only one max and one min per card, taken from the left-axis series (values of
+    // different units are not comparable), so texts do not pile up.
+    const left = out.filter((m) => m.axis === 0);
+    const multi = def.series.filter((s) => s.axis === 0).length > 1;
+    const hi = left.filter((m) => m.kind === 'max').reduce<Marker | null>((a, m) => (a === null || m.v > a.v ? m : a), null);
+    const lo = left.filter((m) => m.kind === 'min').reduce<Marker | null>((a, m) => (a === null || m.v < a.v ? m : a), null);
+    for (const m of left) m.label = !multi || m === hi || m === lo;
     return out;
   }, [def, rowsByTs]);
   const sourceRows = useMemo(() => Array.from(rowsByTs.values()), [rowsByTs]);
@@ -269,16 +264,16 @@ const OneChart = memo(function OneChart({
     onHover(def.id, typeof l === 'number' ? l : typeof l === 'string' && l !== '' && Number.isFinite(Number(l)) ? Number(l) : null);
   };
   return (
-    <div className="flex flex-col gap-2 r-card border border-line bg-canvas p-3">
+    <div className="flex flex-1 flex-col gap-2 r-card border border-line bg-canvas p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">
-          {def.title} <span className="font-normal text-muted">({def.unit})</span>
+          {def.title} <span className="font-normal text-muted">{unitSuffix(def.axes.map((a) => a.unit))}</span>
         </h3>
         <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
           {def.series.map((s) => (
             <li key={s.key} className="flex items-center gap-1.5">
               <span className="inline-block h-0.5 w-4 rounded" style={{ background: s.color }} aria-hidden="true" />
-              {s.name}
+              {s.name}{s.unit ? <span className="opacity-80"> ({s.unit})</span> : null}
             </li>
           ))}
           {markers.length > 0 ? (
@@ -287,7 +282,7 @@ const OneChart = memo(function OneChart({
               <span className="flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: EXT_MIN }} aria-hidden="true" />min</span>
             </li>
           ) : null}
-          {def.refs?.map((r) => (
+          {(def.tempAxis !== null ? REFS : []).map((r) => (
             <li key={r.y} className="flex items-center gap-1.5">
               <span className="inline-block w-4 border-t border-dashed" style={{ borderColor: r.color }} aria-hidden="true" />
               {r.label}
@@ -295,6 +290,9 @@ const OneChart = memo(function OneChart({
           ))}
         </ul>
       </div>
+      {def.series.length === 0 ? (
+        <div className="flex h-56 items-center justify-center r-btn border border-dashed border-line text-sm text-muted">Pilih parameter</div>
+      ) : (
       <div className="h-56 w-full [&_*:focus]:outline-none [&_*:focus-visible]:outline-none" role="img" aria-label={`Grafik ${def.desc}`}>
         <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 400, height: 224 }}>
           <ComposedChart
@@ -317,39 +315,47 @@ const OneChart = memo(function OneChart({
               tick={{ fill: 'var(--muted)', fontSize: 12 }}
               minTickGap={40}
             />
-            <YAxis
-              stroke="var(--muted)"
-              tick={{ fill: 'var(--muted)', fontSize: 12 }}
-              width={yScale?.width ?? 48}
-              domain={yScale?.domain ?? def.domain ?? ['auto', 'auto']}
-              ticks={yScale?.ticks}
-              tickFormatter={(v: number) => fmtNum(v, yScale?.decimals ?? def.decimalsAxis)}
-            />
+            {def.axes.map((axis, k) => {
+              const ys = yScales[k];
+              return (
+                <YAxis
+                  key={axis.id}
+                  yAxisId={axis.id}
+                  orientation={k === 0 ? 'left' : 'right'}
+                  stroke="var(--muted)"
+                  tick={{ fill: 'var(--muted)', fontSize: 12 }}
+                  width={ys?.width ?? 48}
+                  domain={ys?.domain ?? axis.domain}
+                  ticks={ys?.ticks}
+                  tickFormatter={(v: number) => fmtNum(v, ys?.decimals ?? axis.decimalsAxis)}
+                />
+              );
+            })}
             {frozen.map((f) => (
-              <ReferenceArea key={f.from} x1={f.from} x2={Math.max(f.to, f.from + 1)} fill="var(--warn)" fillOpacity={0.18} stroke="none" ifOverflow="hidden" />
+              <ReferenceArea key={f.from} yAxisId={0} x1={f.from} x2={Math.max(f.to, f.from + 1)} fill="var(--warn)" fillOpacity={0.18} stroke="none" ifOverflow="hidden" />
             ))}
-            {def.refs?.map((r) => (
-              <ReferenceLine key={r.y} y={r.y} stroke={r.color} strokeDasharray="5 4" strokeWidth={1.5} />
-            ))}
+            {def.tempAxis !== null
+              ? REFS.map((r) => <ReferenceLine key={r.y} yAxisId={def.tempAxis!} y={r.y} stroke={r.color} strokeDasharray="5 4" strokeWidth={1.5} />)
+              : null}
             <Tooltip content={(p) => <ChartTooltip {...(p as TooltipContentProps<number, string>)} def={def} rows={rowsByTs} />} />
             {showBand
               ? def.series.map((s) =>
                   s.band ? (
-                    <Area key={s.band} dataKey={s.band} stroke="none" fill={s.color} fillOpacity={0.16} isAnimationActive={false} connectNulls={false} legendType="none" />
+                    <Area key={s.band} yAxisId={s.axis} dataKey={s.band} stroke="none" fill={s.color} fillOpacity={0.16} isAnimationActive={false} connectNulls={false} legendType="none" />
                   ) : null,
                 )
               : null}
             {def.series.map((s) => (
-              <Line key={s.key} dataKey={s.key} name={s.name} stroke={s.color} strokeWidth={2} dot={false} isAnimationActive={false} connectNulls={false} type="linear" />
+              <Line key={s.key} yAxisId={s.axis} dataKey={s.key} name={s.name} stroke={s.color} strokeWidth={2} dot={false} isAnimationActive={false} connectNulls={false} type="linear" />
             ))}
             {syncRow ? (
-              <ReferenceLine x={syncRow.ts} stroke="var(--muted)" strokeOpacity={0.7} strokeDasharray="3 3" strokeWidth={1} ifOverflow="hidden" />
+              <ReferenceLine yAxisId={0} x={syncRow.ts} stroke="var(--muted)" strokeOpacity={0.7} strokeDasharray="3 3" strokeWidth={1} ifOverflow="hidden" />
             ) : null}
             {syncRow
               ? def.series.map((s) => {
                   const v = syncRow[s.key];
                   return typeof v === 'number' && Number.isFinite(v) ? (
-                    <ReferenceDot key={`sync-${s.key}`} x={syncRow.ts} y={v} r={4} fill={s.color} stroke="var(--canvas, #fff)" strokeWidth={2} ifOverflow="hidden" />
+                    <ReferenceDot key={`sync-${s.key}`} yAxisId={s.axis} x={syncRow.ts} y={v} r={4} fill={s.color} stroke="var(--canvas, #fff)" strokeWidth={2} ifOverflow="hidden" />
                   ) : null;
                 })
               : null}
@@ -359,11 +365,12 @@ const OneChart = memo(function OneChart({
               return (
                 <ReferenceDot
                   key={m.key}
+                  yAxisId={m.axis}
                   x={m.ts}
                   y={m.v}
                   ifOverflow="visible"
                   shape={(p: { cx?: number; cy?: number }) => (
-                    <ExtremeShape cx={p.cx} cy={p.cy} kind={m.kind} anchor={anchor} text={m.label ? `${m.kind === 'max' ? 'maks' : 'min'} ${fmtNum(m.v, m.decimals)} ${def.unit}` : null} />
+                    <ExtremeShape cx={p.cx} cy={p.cy} kind={m.kind} anchor={anchor} text={m.label ? `${m.kind === 'max' ? 'maks' : 'min'} ${fmtNum(m.v, m.decimals)}${unitText(m.unit)}` : null} />
                   )}
                 />
               );
@@ -371,6 +378,7 @@ const OneChart = memo(function OneChart({
           </ComposedChart>
         </ResponsiveContainer>
       </div>
+      )}
     </div>
   );
 });
@@ -382,7 +390,17 @@ const TIMELINES: Array<{ key: TimelineKey; label: string; room?: boolean }> = [
   { key: 'mcb', label: 'CB01' },
 ];
 
-export function TrendCharts({ series, from, to }: { series: SeriesData; from: number; to: number }) {
+export function TrendCharts({
+  series, from, to, cards, editing, onChange,
+}: {
+  series: SeriesData;
+  from: number;
+  to: number;
+  cards: TrendCardConfig[];
+  editing: boolean;
+  onChange: (next: TrendCardConfig[]) => void;
+}) {
+  const defs = useMemo(() => cards.map(buildDef), [cards]);
   const { data, rowsByTs, frozen, timelines } = useMemo(() => {
     const data = insertGaps(series.rows, series.bucketS);
     const rowsByTs = new Map(series.rows.map((r) => [r.ts, r]));
@@ -428,9 +446,15 @@ export function TrendCharts({ series, from, to }: { series: SeriesData; from: nu
         </p>
       ) : null}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-        {CHARTS.map((def) => (
-          <OneChart key={def.id} def={def} data={data} rowsByTs={rowsByTs} from={from} to={to} frozen={frozen} showBand={series.hasBand} hoverTs={hover && hover.chart !== def.id ? hover.ts : null} onHover={onHover} />
+        {defs.map((def, k) => (
+          <div key={def.id} className="flex min-w-0 flex-col gap-2">
+            {editing ? <CardEditor cards={cards} index={k} onChange={onChange} /> : null}
+            <OneChart def={def} data={data} rowsByTs={rowsByTs} from={from} to={to} frozen={frozen} showBand={series.hasBand} hoverTs={hover && hover.chart !== def.id ? hover.ts : null} onHover={onHover} />
+          </div>
         ))}
+        {defs.length === 0 ? (
+          <p className="r-card border border-dashed border-line bg-panel-2 p-4 text-sm text-muted lg:col-span-2">Belum ada kartu. Pilih Atur kartu lalu Tambah kartu.</p>
+        ) : null}
       </div>
       <StatusTimeline rows={timelines} from={from} to={to} hoverTs={hover?.ts ?? null} />
     </div>
