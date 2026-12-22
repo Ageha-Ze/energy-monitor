@@ -115,7 +115,7 @@ function ChartTooltip({ active, payload, label, def, rows }: TooltipContentProps
   if (!active || !payload || payload.length === 0 || typeof label !== 'number') return null;
   const row = rows.get(label);
   return (
-    <div className="border border-line bg-panel px-3 py-2 text-sm shadow-md">
+    <div className="r-btn border border-line bg-panel px-3 py-2 text-sm shadow-md">
       <div className="num mb-1 text-xs text-muted">{formatWibFull(label)} WIB</div>
       {def.series.map((s) => {
         const v = row ? row[s.key] : null;
@@ -180,7 +180,7 @@ function OneChart({
     return { ticks: t.ticks, decimals: dec, width: yAxisWidth(labels), domain: [t.ticks[0], t.ticks[t.ticks.length - 1]] as [number, number] };
   }, [data, def]);
   return (
-    <div className="flex flex-col gap-2 border border-line bg-canvas p-3">
+    <div className="flex flex-col gap-2 r-card border border-line bg-canvas p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">
           {def.title} <span className="font-normal text-muted">({def.unit})</span>
@@ -273,7 +273,7 @@ export function TrendCharts({ series, from, to }: { series: SeriesData; from: nu
   return (
     <div className="flex flex-col gap-3">
       {frozen.length > 0 ? (
-        <p className="border border-line bg-panel-2 px-3 py-2 text-sm text-warn" role="status">
+        <p className="r-btn border border-line bg-panel-2 px-3 py-2 text-sm text-warn" role="status">
           {frozen.length} periode data beku (blok kuning)
         </p>
       ) : null}

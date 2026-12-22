@@ -1,5 +1,5 @@
 // Pure state for the single-line diagram on the Panel page. No React, no DOM.
-// Topology: PLN, UPS, PZEM on one line, then breaker CB01, then a bus feeding three racks (each with MD02 and fan).
+// Topology: PLN, UPS, PZEM on one line, then breaker CB01, then a bus feeding three racks (grouped as Panel LVMDP, Panel UPS, Panel PDU, Server Room in the drawing).
 import { FAN_ON_C, type Reading } from './contract';
 import type { Tone } from './tone';
 

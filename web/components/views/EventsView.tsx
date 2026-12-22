@@ -12,7 +12,7 @@ import { EventLog } from '../EventLog';
 import { RangePicker, SourceNote } from '../RangePicker';
 import { Panel } from '../ui';
 
-const field = 'h-9 border border-line bg-panel px-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent';
+const field = 'h-9 r-btn border border-line bg-panel px-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent';
 
 function Select({ label, value, onChange, children }: { label: string; value: string; onChange: (v: string) => void; children: React.ReactNode }) {
   return (

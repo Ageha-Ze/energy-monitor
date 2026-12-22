@@ -65,9 +65,9 @@ export function AlarmView() {
         }
       >
         {history.length === 0 ? (
-          <EmptyState className="border border-line bg-panel-2">Belum ada alarm</EmptyState>
+          <EmptyState className="r-card border border-line bg-panel-2">Belum ada alarm</EmptyState>
         ) : (
-          <div className="max-h-[60vh] overflow-auto border border-line">
+          <div className="max-h-[60vh] overflow-auto r-card border border-line">
             <table className="w-full min-w-[680px] text-sm">
               <caption className="sr-only">Riwayat alarm sesi ini, terbaru di atas</caption>
               <thead>

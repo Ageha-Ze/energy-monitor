@@ -58,7 +58,7 @@ function Sidebar({ open, onNavigate }: { open: boolean; onNavigate: () => void }
         <button
           type="button"
           onClick={onNavigate}
-          className={`ml-auto inline-flex h-8 w-8 items-center justify-center rounded-sm hover:bg-side-active lg:hidden ${focusRing}`}
+          className={`ml-auto inline-flex h-8 w-8 items-center justify-center r-btn hover:bg-side-active lg:hidden ${focusRing}`}
           aria-label="Tutup menu"
         >
           <CloseGlyph />
@@ -66,7 +66,7 @@ function Sidebar({ open, onNavigate }: { open: boolean; onNavigate: () => void }
       </div>
 
       <nav className="flex-1 overflow-y-auto py-2">
-        <ul className="flex flex-col">
+        <ul className="flex flex-col gap-1">
           {NAV_ITEMS.map((item) => {
             const active = isActivePath(item.href, pathname);
             const badge = item.icon === 'alarm' && alarms.length > 0 ? alarms.length : null;
@@ -77,7 +77,7 @@ function Sidebar({ open, onNavigate }: { open: boolean; onNavigate: () => void }
                   onClick={onNavigate}
                   aria-current={active ? 'page' : undefined}
                   title={item.label}
-                  className={`relative flex h-11 items-center gap-3 px-4 text-sm font-medium lg:navc:justify-center lg:navc:px-0 ${focusRing} focus-visible:-outline-offset-2 ${
+                  className={`relative mx-2 flex h-11 items-center gap-3 r-banner px-3 text-sm overflow-hidden font-medium lg:navc:justify-center lg:navc:px-0 ${focusRing} focus-visible:-outline-offset-2 ${
                     active ? 'bg-brand font-semibold text-brand-ink' : 'text-side-muted hover:bg-side-active/60 hover:text-side-ink'
                   }`}
                 >
@@ -86,7 +86,7 @@ function Sidebar({ open, onNavigate }: { open: boolean; onNavigate: () => void }
                   <span className="truncate lg:navc:sr-only">{item.label}</span>
                   {badge !== null ? (
                     <span
-                      className="ml-auto min-w-5 rounded-sm bg-cell-crit px-1 text-center text-xs font-bold leading-5 text-white lg:navc:absolute lg:navc:top-1 lg:navc:right-1 lg:navc:ml-0 lg:navc:min-w-4 lg:navc:text-[10px] lg:navc:leading-4"
+                      className="ml-auto min-w-5 r-badge bg-cell-crit px-1 text-center text-xs font-bold leading-5 text-white lg:navc:absolute lg:navc:top-1 lg:navc:right-1 lg:navc:ml-0 lg:navc:min-w-4 lg:navc:text-[10px] lg:navc:leading-4"
                       aria-label={`${badge} alarm aktif`}
                     >
                       {badge}
@@ -107,7 +107,7 @@ function TopBar({ onMenu, menuOpen }: { onMenu: () => void; menuOpen: boolean })
   const { link, nowMs, cfg } = useLive();
   const collapsed = useSyncExternalStore(subscribeNav, isCollapsed, () => false);
   const tone = linkTone(link);
-  const iconBtn = `h-9 w-9 items-center justify-center rounded-sm text-top-ink hover:bg-white/15 ${focusRing}`;
+  const iconBtn = `h-9 w-9 items-center justify-center r-btn text-top-ink hover:bg-white/15 ${focusRing}`;
 
   return (
     <header className="sticky top-0 z-30 flex h-12 shrink-0 items-center gap-2 border-b border-top-line bg-top text-top-ink px-2 sm:gap-3 sm:px-3">
@@ -134,12 +134,12 @@ function TopBar({ onMenu, menuOpen }: { onMenu: () => void; menuOpen: boolean })
 
       <div className="ml-auto flex items-center gap-2 sm:gap-3">
         {cfg.demo ? (
-          <span className="hidden rounded-sm border border-load bg-panel px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-load sm:inline" title={cfg.demoReason ?? undefined}>
+          <span className="hidden r-badge border border-load bg-panel px-1.5 py-0.5 text-[11px] font-bold uppercase tracking-wider text-load sm:inline" title={cfg.demoReason ?? undefined}>
             Mode demo
           </span>
         ) : null}
 
-        <div role="status" aria-live="polite" className="flex items-center gap-2 rounded-sm bg-panel px-2 py-0.5 text-ink">
+        <div role="status" aria-live="polite" className="flex items-center gap-2 r-btn bg-panel px-2 py-0.5 text-ink">
           <Led tone={TONE_DOT[tone]} pulse={link.state === 'online'} />
           <div className="leading-tight">
             <div className="text-xs font-bold uppercase tracking-wider sm:text-sm">{link.label}</div>
@@ -149,12 +149,12 @@ function TopBar({ onMenu, menuOpen }: { onMenu: () => void; menuOpen: boolean })
           </div>
         </div>
 
-        <div className="hidden rounded-sm bg-panel px-2 py-0.5 text-right leading-tight text-ink sm:block">
+        <div className="hidden r-btn bg-panel px-2 py-0.5 text-right leading-tight text-ink sm:block">
           <div className="num text-base font-semibold">{nowMs === null ? '--:--:--' : formatClock(Math.floor(nowMs / 1000))}</div>
           <div className="text-[11px] text-muted">WIB</div>
         </div>
 
-        {isActivePath('/', pathname) ? <div className="rounded-sm bg-panel"><KioskToggle active={false} /></div> : null}
+        {isActivePath('/', pathname) ? <div className="r-btn bg-panel"><KioskToggle active={false} /></div> : null}
         <ThemeToggle />
       </div>
     </header>
@@ -166,7 +166,7 @@ function KioskCorner() {
   const { link, nowMs, cfg } = useLive();
   const tone = linkTone(link);
   return (
-    <div className="fixed right-2 bottom-2 z-30 flex items-center gap-3 border border-line bg-panel/95 py-1 pr-1 pl-3 text-xs shadow-sm">
+    <div className="fixed right-2 bottom-2 z-30 flex items-center gap-3 r-card border border-line bg-panel/95 py-1 pr-1 pl-3 text-xs shadow-sm">
       {cfg.demo ? <span className="font-bold uppercase tracking-wider text-load">Mode demo</span> : null}
       <div role="status" aria-live="polite" className="flex items-center gap-2">
         <Led tone={TONE_DOT[tone]} pulse={link.state === 'online'} />

@@ -24,7 +24,7 @@ export function ThemeToggle() {
     <button
       type="button"
       onClick={toggle}
-      className="inline-flex h-9 w-9 items-center justify-center rounded-sm border border-line bg-panel text-ink hover:bg-panel-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+      className="inline-flex h-9 w-9 items-center justify-center r-btn border border-line bg-panel text-ink hover:bg-panel-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
       aria-label={dark ? 'Ganti ke mode terang' : 'Ganti ke mode gelap'}
       title={dark ? 'Mode terang' : 'Mode gelap'}
     >

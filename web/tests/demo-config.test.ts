@@ -73,12 +73,11 @@ describe('demo generator', () => {
 });
 
 describe('nav, title, flash, kiosk', () => {
-  it('has the seven pages and matches paths', () => {
-    expect(NAV_ITEMS.map((i) => i.href)).toEqual(['/', '/detail', '/tren', '/kejadian', '/alarm', '/diagnostik', '/ekspor']);
+  it('has the six pages and matches paths', () => {
+    expect(NAV_ITEMS.map((i) => i.href)).toEqual(['/', '/tren', '/kejadian', '/alarm', '/diagnostik', '/ekspor']);
     expect(isActivePath('/', '/tren')).toBe(false);
     expect(isActivePath('/tren', '/tren/')).toBe(true);
     expect(navTitle('/alarm')).toBe('Alarm');
-    expect(navTitle('/detail')).toBe('Detail');
     expect(navTitle(null)).toBe('Panel');
   });
   it('puts the worst alarm in the title', () => {

@@ -57,7 +57,7 @@ export function ExportButtons({
     }
   };
 
-  const btn = `inline-flex items-center gap-2 border border-line bg-panel font-semibold hover:bg-panel-2 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+  const btn = `inline-flex items-center gap-2 r-btn border border-line bg-panel font-semibold hover:bg-panel-2 disabled:opacity-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
     size === 'lg' ? 'h-11 px-4 text-base' : 'h-8 px-3 text-sm'
   }`;
   const icon = (

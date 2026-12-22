@@ -23,7 +23,7 @@ function fill(state: TimelineState, offColor: string): string {
 export function StatusTimeline({ rows, from, to }: { rows: TimelineRow[]; from: number; to: number }) {
   const span = to - from;
   return (
-    <div className="flex flex-col gap-2 border border-line bg-canvas p-3">
+    <div className="flex flex-col gap-2 r-card border border-line bg-canvas p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h3 className="text-sm font-semibold">Status kipas dan MCB</h3>
         <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
@@ -57,7 +57,7 @@ export function StatusTimeline({ rows, from, to }: { rows: TimelineRow[]; from: 
                   {row.onLabel} {formatSpan(on)}, {row.offLabel} {formatSpan(off)}
                 </span>
               </div>
-              <div className="relative h-4 border border-line bg-panel" role="img" aria-label={`${row.label}: ${row.onLabel} ${formatSpan(on)}, ${row.offLabel} ${formatSpan(off)}`}>
+              <div className="relative h-4 overflow-hidden r-badge border border-line bg-panel" role="img" aria-label={`${row.label}: ${row.onLabel} ${formatSpan(on)}, ${row.offLabel} ${formatSpan(off)}`}>
                 {row.segments.map((s, k) => (
                   <span
                     key={k}

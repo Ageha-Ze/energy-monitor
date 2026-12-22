@@ -51,7 +51,7 @@ export function DiagnosticsView() {
   return (
     <div className="grid grid-cols-1 gap-3 lg:grid-cols-12">
       <Panel title="Koneksi" id="diag" className="lg:col-span-6" bodyClassName="p-2">
-        <dl className="border border-line">
+        <dl className="overflow-hidden r-card border border-line">
           <Row label="Sumber live" value={cfg.demo ? 'Generator demo' : brokerHost(cfg.mqttUrl)} />
           <Row label="Topik" value={cfg.demo ? '-' : cfg.topic} />
           <Row label="Status broker" value={BROKER_TEXT[live.broker]} tone={live.broker === 'connected' ? 'text-ok' : 'text-crit'} />
@@ -61,14 +61,14 @@ export function DiagnosticsView() {
           <Row label="Data beku" value={frozen ? 'ya' : 'tidak'} tone={frozen ? 'text-warn' : ''} />
         </dl>
         {frozen ? (
-          <p className="mt-2 border border-warn bg-panel-2 p-2 text-sm">
+          <p className="mt-2 r-btn border border-warn bg-panel-2 p-2 text-sm">
             Angka sama 2 menit
           </p>
         ) : null}
       </Panel>
 
       <Panel title="Statistik pesan" id="diag-stats" className="lg:col-span-6" bodyClassName="p-2">
-        <dl className="border border-line">
+        <dl className="overflow-hidden r-card border border-line">
           <Row label="Pesan diterima" value={String(stats.received)} />
           <Row label="Valid dan baru" value={String(stats.accepted)} />
           <Row label="Duplikat" value={String(stats.duplicate)} />
@@ -90,7 +90,7 @@ export function DiagnosticsView() {
         {raw === null ? (
           <p className="text-sm text-muted">Belum ada pesan</p>
         ) : (
-          <pre className="num max-h-96 overflow-auto border border-line bg-panel-2 p-3 text-xs sm:text-sm" tabIndex={0}>
+          <pre className="num max-h-96 overflow-auto r-card border border-line bg-panel-2 p-3 text-xs sm:text-sm" tabIndex={0}>
             {raw}
           </pre>
         )}

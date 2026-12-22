@@ -10,7 +10,7 @@ export function AlarmBanner({ alarms, compact = false }: { alarms: ActiveAlarm[]
     const critical = worst.severity === 'critical';
     const more = alarms.length - 1;
     return (
-      <div role="alert" className={`alarm-attn flex shrink-0 items-stretch border bg-panel ${critical ? 'alarm-crit border-crit' : 'alarm-warn border-warn'}`}>
+      <div role="alert" className={`alarm-attn flex shrink-0 items-stretch overflow-hidden r-banner border bg-panel ${critical ? 'alarm-crit border-crit' : 'alarm-warn border-warn'}`}>
         <div className={`flex items-center gap-2 px-3 py-1 text-white ${critical ? 'bg-cell-crit' : 'bg-cell-warn'}`}>
           <WarnGlyph className="h-5 w-5 shrink-0" />
           <span className="text-sm font-bold uppercase tracking-wider">{worst.title}</span>
@@ -28,7 +28,7 @@ export function AlarmBanner({ alarms, compact = false }: { alarms: ActiveAlarm[]
         const critical = a.severity === 'critical';
         return (
           // Keyed by alarm, so the attention pulse runs once when this alarm appears and not on every update.
-          <div key={a.key} className={`alarm-attn flex flex-wrap items-stretch border bg-panel ${critical ? 'alarm-crit border-crit' : 'alarm-warn border-warn'}`}>
+          <div key={a.key} className={`alarm-attn flex flex-wrap items-stretch overflow-hidden r-banner border bg-panel ${critical ? 'alarm-crit border-crit' : 'alarm-warn border-warn'}`}>
             <div className={`flex items-center gap-2 px-3 py-2 text-white ${critical ? 'bg-cell-crit' : 'bg-cell-warn'}`}>
               <WarnGlyph className="h-5 w-5 shrink-0" />
               <span className="text-sm font-bold uppercase tracking-wider sm:text-lg">{a.title}</span>

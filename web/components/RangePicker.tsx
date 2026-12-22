@@ -4,7 +4,7 @@ import { RANGE_CHOICES } from '@/lib/ranges';
 import { Segmented } from './ui';
 
 const field =
-  'h-9 border border-line bg-panel px-2 text-sm num focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent';
+  'h-9 r-btn border border-line bg-panel px-2 text-sm num focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent';
 
 /** Range presets plus custom WIB inputs with an explicit apply button. */
 export function RangePicker({ range, label = 'Rentang waktu' }: { range: RangeWindowState; label?: string }) {
@@ -24,7 +24,7 @@ export function RangePicker({ range, label = 'Rentang waktu' }: { range: RangeWi
           <button
             type="button"
             onClick={range.applyCustom}
-            className="h-9 border border-line bg-brand px-4 text-sm font-semibold text-brand-ink hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+            className="h-9 r-btn border border-line bg-brand px-4 text-sm font-semibold text-brand-ink hover:brightness-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
           >
             Terapkan
           </button>

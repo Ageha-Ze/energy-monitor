@@ -11,7 +11,7 @@ export function KioskToggle({ active, className = '' }: { active: boolean; class
       aria-pressed={active}
       aria-label="Layar penuh"
       title={active ? 'Keluar dari layar penuh (Esc)' : 'Layar penuh'}
-      className={`inline-flex h-9 w-9 items-center justify-center rounded-sm text-muted hover:bg-panel-2 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${className}`}
+      className={`inline-flex h-9 w-9 items-center justify-center r-btn text-muted hover:bg-panel-2 hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${className}`}
     >
       {active ? <ShrinkGlyph /> : <ExpandGlyph />}
     </button>

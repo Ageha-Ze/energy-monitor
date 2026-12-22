@@ -18,7 +18,7 @@ const RES_OPTION: Record<Downsample, string> = {
   '1h': 'Rata-rata 1 jam',
 };
 
-const field = 'h-9 border border-line bg-panel px-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent';
+const field = 'h-9 r-btn border border-line bg-panel px-2 text-sm focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-accent';
 
 export function ExportView() {
   const range = useRangeWindow('24h');
@@ -45,7 +45,7 @@ export function ExportView() {
           </select>
         </label>
 
-        <div className="border border-line bg-panel-2 px-3 py-2 text-sm" aria-live="polite">
+        <div className="r-btn border border-line bg-panel-2 px-3 py-2 text-sm" aria-live="polite">
           {win === null ? (
             <span className="text-muted">{range.choice === 'custom' ? 'Isi rentang, tekan Terapkan' : 'Menyiapkan rentang...'}</span>
           ) : (

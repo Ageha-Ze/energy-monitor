@@ -3,7 +3,7 @@ import type { EventSeverity } from '@/lib/contract';
 import { SEVERITY_LABEL } from '@/lib/labels';
 import type { Tone } from '@/lib/tone';
 
-/** Square-cornered HMI panel with a thin title strip. */
+/** Rounded HMI panel with a thin title strip. */
 export function Panel({
   title,
   right,
@@ -21,7 +21,7 @@ export function Panel({
 }) {
   const headingId = id ? `${id}-title` : undefined;
   return (
-    <section aria-labelledby={headingId} className={`flex min-w-0 flex-col border border-line bg-panel ${className}`}>
+    <section aria-labelledby={headingId} className={`flex min-w-0 flex-col overflow-hidden r-card border border-line bg-panel ${className}`}>
       <header className="flex min-h-9 flex-wrap items-center justify-between gap-2 border-b border-line bg-panel-2 px-3 py-1.5">
         <h2 id={headingId} className="text-xs font-bold uppercase tracking-[0.12em] text-muted">
           {title}
@@ -68,7 +68,7 @@ export function Led({ tone, pulse = false, label }: { tone: string; pulse?: bool
 }
 
 export function Cell({ tone, children, className = '' }: { tone: Tone; children: ReactNode; className?: string }) {
-  return <span className={`inline-flex min-w-24 items-center justify-center px-2 py-1 text-xs font-bold uppercase tracking-wide ${TONE_CELL[tone]} ${className}`}>{children}</span>;
+  return <span className={`inline-flex min-w-24 r-badge items-center justify-center px-2 py-1 text-xs font-bold uppercase tracking-wide ${TONE_CELL[tone]} ${className}`}>{children}</span>;
 }
 
 export const SEVERITY_TONE: Record<EventSeverity, Tone> = { info: 'idle', warning: 'warn', critical: 'crit' };
@@ -90,7 +90,7 @@ export function Segmented<K extends string>({
   label: string;
 }) {
   return (
-    <div role="group" aria-label={label} className="flex flex-wrap border border-line">
+    <div role="group" aria-label={label} className="flex flex-wrap overflow-hidden r-btn border border-line">
       {options.map((o) => (
         <button
           key={o.key}

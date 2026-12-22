@@ -281,3 +281,23 @@ body {
   filter: grayscale(1);
   opacity: 0.45;
 }
+
+/* Corner radii: a few shared steps so the whole UI rounds consistently. */
+:root {
+  --r-card: 8px;
+  --r-banner: 6px;
+  --r-btn: 6px;
+  --r-badge: 4px;
+}
+@utility r-card {
+  border-radius: var(--r-card);
+}
+@utility r-banner {
+  border-radius: var(--r-banner);
+}
+@utility r-btn {
+  border-radius: var(--r-btn);
+}
+@utility r-badge {
+  border-radius: var(--r-badge);
+}

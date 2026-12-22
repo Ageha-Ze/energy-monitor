@@ -14,7 +14,7 @@ function Summary({ rows }: { rows: ReturnType<typeof normalizeRange>['rows'] }) 
   const energy = energyUsedWh(rows);
   const cell = 'px-2 py-1.5 num';
   return (
-    <div className="overflow-x-auto border border-line">
+    <div className="overflow-x-auto r-card border border-line">
       <table className="w-full min-w-[520px] text-sm">
         <caption className="sr-only">Ringkasan rentang terpilih</caption>
         <thead>
@@ -79,7 +79,7 @@ export function TrendView() {
       </div>
       {series && win ? (
         series.rows.length === 0 ? (
-          <EmptyState className="border border-line bg-panel-2">Tidak ada data</EmptyState>
+          <EmptyState className="r-card border border-line bg-panel-2">Tidak ada data</EmptyState>
         ) : (
           <>
             <Summary rows={series.rows} />
