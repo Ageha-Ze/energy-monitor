@@ -6,6 +6,7 @@ import {
   ComposedChart,
   Line,
   ReferenceArea,
+  ReferenceDot,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
@@ -14,6 +15,7 @@ import {
   type TooltipContentProps,
 } from 'recharts';
 import { FAN_OFF_C, FAN_ON_C } from 'energy-monitor-contract/core';
+import { findExtremes } from '@/lib/extremes';
 import { axisFormatter, fmtNum, formatWibFull, niceTicks, yAxisWidth } from '@/lib/history-format';
 import {
   buildTimeline,
@@ -111,6 +113,47 @@ const CHARTS: ChartDef[] = [
   },
 ];
 
+
+const EXT_MAX = 'var(--ext-max)';
+const EXT_MIN = 'var(--ext-min)';
+
+interface Marker {
+  key: string;
+  kind: 'max' | 'min';
+  ts: number;
+  v: number;
+  decimals: number;
+  label: boolean;
+}
+
+/** Dot with a background ring, plus an optional value label above (max) or below (min). */
+function ExtremeShape({ cx, cy, kind, text, anchor }: { cx?: number; cy?: number; kind: 'max' | 'min'; text: string | null; anchor: 'start' | 'end' | 'middle' }) {
+  if (typeof cx !== 'number' || typeof cy !== 'number') return <g />;
+  const above = kind === 'max' ? cy > 22 : cy > 165;
+  const ty = above ? cy - 10 : cy + 17;
+  return (
+    <g>
+      <circle cx={cx} cy={cy} r={5} fill={kind === 'max' ? EXT_MAX : EXT_MIN} stroke="var(--canvas, #fff)" strokeWidth={2} />
+      {text ? (
+        <text
+          x={anchor === 'start' ? cx - 4 : anchor === 'end' ? cx + 4 : cx}
+          y={ty}
+          textAnchor={anchor}
+          fontSize={11}
+          fontWeight={700}
+          fill={kind === 'max' ? EXT_MAX : EXT_MIN}
+          stroke="var(--canvas, #fff)"
+          strokeWidth={3}
+          paintOrder="stroke"
+          className="num"
+        >
+          {text}
+        </text>
+      ) : null}
+    </g>
+  );
+}
+
 function ChartTooltip({ active, payload, label, def, rows }: TooltipContentProps<number, string> & { def: ChartDef; rows: Map<number, ChartRow> }) {
   if (!active || !payload || payload.length === 0 || typeof label !== 'number') return null;
   const row = rows.get(label);
@@ -179,6 +222,21 @@ function OneChart({
     const labels = t.ticks.map((v) => fmtNum(v, dec));
     return { ticks: t.ticks, decimals: dec, width: yAxisWidth(labels), domain: [t.ticks[0], t.ticks[t.ticks.length - 1]] as [number, number] };
   }, [data, def]);
+  const markers = useMemo(() => {
+    const out: Marker[] = [];
+    for (const s of def.series) {
+      const e = findExtremes(rowsByTs.size ? Array.from(rowsByTs.values()) : [], (r) => r[s.key]);
+      if (!e || e.flat) continue;
+      out.push({ key: `${s.key}-max`, kind: 'max', ...e.max, decimals: s.decimals, label: false });
+      out.push({ key: `${s.key}-min`, kind: 'min', ...e.min, decimals: s.decimals, label: false });
+    }
+    // Several series: label only the overall highest and lowest so texts do not pile up.
+    const multi = def.series.length > 1;
+    const hi = out.filter((m) => m.kind === 'max').reduce<Marker | null>((a, m) => (a === null || m.v > a.v ? m : a), null);
+    const lo = out.filter((m) => m.kind === 'min').reduce<Marker | null>((a, m) => (a === null || m.v < a.v ? m : a), null);
+    for (const m of out) m.label = !multi || m === hi || m === lo;
+    return out;
+  }, [def, rowsByTs]);
   return (
     <div className="flex flex-col gap-2 r-card border border-line bg-canvas p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -192,6 +250,12 @@ function OneChart({
               {s.name}
             </li>
           ))}
+          {markers.length > 0 ? (
+            <li className="flex items-center gap-2">
+              <span className="flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: EXT_MAX }} aria-hidden="true" />maks</span>
+              <span className="flex items-center gap-1"><span className="inline-block h-2.5 w-2.5 rounded-full" style={{ background: EXT_MIN }} aria-hidden="true" />min</span>
+            </li>
+          ) : null}
           {def.refs?.map((r) => (
             <li key={r.y} className="flex items-center gap-1.5">
               <span className="inline-block w-4 border-t border-dashed" style={{ borderColor: r.color }} aria-hidden="true" />
@@ -240,6 +304,21 @@ function OneChart({
             {def.series.map((s) => (
               <Line key={s.key} dataKey={s.key} name={s.name} stroke={s.color} strokeWidth={2} dot={false} isAnimationActive={false} connectNulls={false} type="linear" />
             ))}
+            {markers.map((m) => {
+              const mid = (from + to) / 2;
+              const anchor = m.ts > mid + (to - from) * 0.25 ? 'end' : m.ts < mid - (to - from) * 0.25 ? 'start' : 'middle';
+              return (
+                <ReferenceDot
+                  key={m.key}
+                  x={m.ts}
+                  y={m.v}
+                  ifOverflow="visible"
+                  shape={(p: { cx?: number; cy?: number }) => (
+                    <ExtremeShape cx={p.cx} cy={p.cy} kind={m.kind} anchor={anchor} text={m.label ? `${m.kind === 'max' ? 'maks' : 'min'} ${fmtNum(m.v, m.decimals)} ${def.unit}` : null} />
+                  )}
+                />
+              );
+            })}
           </ComposedChart>
         </ResponsiveContainer>
       </div>

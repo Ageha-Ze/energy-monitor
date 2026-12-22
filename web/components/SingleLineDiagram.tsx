@@ -113,7 +113,30 @@ function PzemReadings({ r, x, y, dim, w = 120 }: { r: Reading | null; x: number;
   );
 }
 
-const rackLabel = (n: number) => `Rack ${String(n).padStart(2, '0')}`;
+/**
+ * UPS parameters. The current UPS has no data port, so every value is null and shows "-".
+ * The rows are there so a smart UPS can be wired in later without a layout change.
+ */
+const UPS_ROWS: [string, number | null, number, string][] = [
+  ['Tegangan in', null, 1, 'V'],
+  ['Tegangan out', null, 1, 'V'],
+  ['Beban', null, 0, '%'],
+  ['Baterai', null, 0, '%'],
+  ['Sisa waktu', null, 0, 'mnt'],
+  ['Frekuensi', null, 1, 'Hz'],
+];
+
+function UpsReadings({ x, y, dim, w = 120 }: { x: number; y: number; dim: boolean; w?: number }) {
+  return (
+    <>
+      {UPS_ROWS.map(([n, v, d, u], i) => (
+        <Metric key={n} x={x} y={y + i * 20} name={n} value={formatNumber(v, d)} unit={u} w={w} dim={dim} />
+      ))}
+    </>
+  );
+}
+
+const rackLabel =(n: number) => `Rack ${String(n).padStart(2, '0')}`;
 
 /** Rounded outline with a bold title; draws a panel or room on the diagram. */
 function Group({ x, y, w, h, title, titleX }: { x: number; y: number; w: number; h: number; title: string; titleX?: number }) {
@@ -183,51 +206,51 @@ function Breaker({ s, x, y, vertical = false }: { s: SingleLineState; x: number;
 function WideDiagram({ r, s }: { r: Reading | null; s: SingleLineState }) {
   const w = s.wires;
   const Y = 324;
-  const RX = 935;
+  const RX = 1015;
   const RW = 430;
   const RH = 176;
   const TOPS = [48, 236, 424];
-  const BUS_X = 895;
+  const BUS_X = 975;
   const R = 8;
   const c = (i: number) => TOPS[i] + RH / 2;
   const paths: Record<WireKey, string> = {
-    plnUps: `M170 ${Y} H330`,
-    upsPzem: `M410 ${Y} H510`,
-    pzemCb: `M590 ${Y} H670`,
-    cbBus: `M730 ${Y} H${BUS_X} M${BUS_X} ${Y} V${c(0) + R} M${BUS_X} ${Y} V${c(2) - R}`,
+    plnUps: `M190 ${Y} H420`,
+    upsPzem: `M500 ${Y} H650`,
+    pzemCb: `M730 ${Y} H810`,
+    cbBus: `M870 ${Y} H${BUS_X} M${BUS_X} ${Y} V${c(0) + R} M${BUS_X} ${Y} V${c(2) - R}`,
     rack1: `M${BUS_X} ${c(0) + R} Q${BUS_X} ${c(0)} ${BUS_X + R} ${c(0)} H${RX}`,
     rack2: `M${BUS_X} ${c(1)} H${RX}`,
     rack3: `M${BUS_X} ${c(2) - R} Q${BUS_X} ${c(2)} ${BUS_X + R} ${c(2)} H${RX}`,
   };
   return (
-    <svg viewBox="0 0 1400 624" className="h-auto w-full min-w-[900px] lg:absolute lg:inset-0 lg:h-full lg:min-w-0" preserveAspectRatio="xMidYMid meet" role="img" aria-label={s.summary}>
+    <svg viewBox="0 0 1470 624" className="h-auto w-full min-w-[900px] lg:absolute lg:inset-0 lg:h-full lg:min-w-0" preserveAspectRatio="xMidYMid meet" role="img" aria-label={s.summary}>
       <title>{s.summary}</title>
 
-      <Group x={10} y={190} w={240} h={362} title="Panel LVMDP" />
-      <Group x={290} y={230} w={160} h={190} title="Panel UPS" />
-      <Group x={490} y={190} w={300} h={362} title="Panel PDU" />
-      <Group x={860} y={8} w={520} h={604} title="Server Room" />
+      <Group x={10} y={190} w={280} h={362} title="Panel LVMDP" />
+      <Group x={320} y={190} w={280} h={362} title="Panel UPS" />
+      <Group x={630} y={190} w={280} h={362} title="Panel PDU" />
+      <Group x={940} y={8} w={520} h={604} title="Server Room" />
 
       {(Object.keys(paths) as WireKey[]).map((k) => (
         <Wire key={k} d={paths[k]} e={w[k]} />
       ))}
 
-      <Equip name="pln" x={90} y={Y - 40} size={80} on={s.pln === 'on'} />
-      <Txt x={130} y={386}>PLN</Txt>
-      <State x={130} y={406} tone={s.plnTone}>{s.plnText}</State>
-      <PzemReadings r={r} x={50} y={436} dim={s.dim} />
+      <Equip name="pln" x={110} y={Y - 40} size={80} on={s.pln === 'on'} />
+      <Txt x={150} y={386}>PLN</Txt>
+      <State x={150} y={406} tone={s.plnTone}>{s.plnText}</State>
+      <PzemReadings r={r} x={75} y={436} dim={s.dim} />
 
-      <Equip name="ups" x={330} y={Y - 40} size={80} on={s.pln === 'on'} />
-      <Txt x={370} y={386}>UPS</Txt>
+      <Equip name="ups" x={420} y={Y - 40} size={80} on={s.pln === 'on'} />
+      <Txt x={460} y={386}>UPS</Txt>
+      <UpsReadings x={385} y={436} dim={s.dim} />
 
-      <Equip name="pzem" x={510} y={Y - 40} size={80} on={s.pln === 'on'} />
-      <text x={506} y={386} className="fill-ink font-bold" style={{ fontSize: 14 }}>Power Meter (PZEM)</text>
-      <PzemReadings r={r} x={506} y={436} dim={s.dim} />
+      <Equip name="pzem" x={650} y={Y - 40} size={80} on={s.pln === 'on'} />
+      <text x={646} y={386} className="fill-ink font-bold" style={{ fontSize: 14 }}>Power Meter (PZEM)</text>
+      <PzemReadings r={r} x={646} y={436} dim={s.dim} />
 
-      <Breaker s={s} x={670} y={Y} />
-      <Equip name={s.mcbClosed || !s.known ? 'mcb-on' : 'mcb-off'} x={680} y={204} size={40} on={s.known} />
-      <Txt x={700} y={266}>CB01</Txt>
-      <State x={700} y={287} tone={s.mcbTone} size={15}>{s.mcbText}</State>
+      <Breaker s={s} x={810} y={Y} />
+      <Txt x={840} y={266}>CB01</Txt>
+      <State x={840} y={287} tone={s.mcbTone} size={15}>{s.mcbText}</State>
 
       {s.rooms.map((room, i) => (
         <RackCard key={room.n} room={room} x={RX} y={TOPS[i]} w={RW} h={RH} s={s} compact={false} />
@@ -243,26 +266,26 @@ function PortraitDiagram({ r, s }: { r: Reading | null; s: SingleLineState }) {
   const BX = 72;
   const BW = 374;
   const BH = 150;
-  const TOPS = [692, 854, 1016];
+  const TOPS = [828, 990, 1152];
   const mid = (i: number) => TOPS[i] + BH / 2;
   const R = 8;
   const paths: Record<WireKey, string> = {
     plnUps: `M${X} 108 V276`,
-    upsPzem: `M${X} 332 V408`,
-    pzemCb: `M${X} 464 V540`,
-    cbBus: `M${X} 600 V${mid(2) - R}`,
+    upsPzem: `M${X} 332 V544`,
+    pzemCb: `M${X} 600 V676`,
+    cbBus: `M${X} 736 V${mid(2) - R}`,
     rack1: `M${X} ${mid(0)} H${BX}`,
     rack2: `M${X} ${mid(1)} H${BX}`,
     rack3: `M${X} ${mid(2) - R} Q${X} ${mid(2)} ${X + R} ${mid(2)} H${BX}`,
   };
   return (
-    <svg viewBox="0 0 460 1186" className="mx-auto h-auto w-full max-w-[460px]" role="img" aria-label={s.summary}>
+    <svg viewBox="0 0 460 1322" className="mx-auto h-auto w-full max-w-[460px]" role="img" aria-label={s.summary}>
       <title>{s.summary}</title>
 
       <Group x={4} y={8} w={452} h={240} title="Panel LVMDP" titleX={72} />
-      <Group x={4} y={262} w={452} h={94} title="Panel UPS" titleX={72} />
-      <Group x={4} y={372} w={452} h={254} title="Panel PDU" titleX={72} />
-      <Group x={4} y={652} w={452} h={526} title="Server Room" titleX={72} />
+      <Group x={4} y={262} w={452} h={230} title="Panel UPS" titleX={72} />
+      <Group x={4} y={508} w={452} h={254} title="Panel PDU" titleX={72} />
+      <Group x={4} y={788} w={452} h={526} title="Server Room" titleX={72} />
 
       {(Object.keys(paths) as WireKey[]).map((k) => (
         <Wire key={k} d={paths[k]} e={w[k]} />
@@ -275,15 +298,15 @@ function PortraitDiagram({ r, s }: { r: Reading | null; s: SingleLineState }) {
 
       <Equip name="ups" x={16} y={290} size={56} on={s.pln === 'on'} />
       <Txt x={LX} y={322} anchor="start">UPS</Txt>
+      <UpsReadings x={LX} y={356} dim={s.dim} w={130} />
 
-      <Equip name="pzem" x={16} y={408} size={56} on={s.pln === 'on'} />
-      <text x={LX} y={434} className="fill-ink font-bold" style={{ fontSize: 14 }}>Power Meter (PZEM)</text>
-      <PzemReadings r={r} x={LX} y={462} dim={s.dim} w={130} />
+      <Equip name="pzem" x={16} y={544} size={56} on={s.pln === 'on'} />
+      <text x={LX} y={570} className="fill-ink font-bold" style={{ fontSize: 14 }}>Power Meter (PZEM)</text>
+      <PzemReadings r={r} x={LX} y={598} dim={s.dim} w={130} />
 
-      <Breaker s={s} x={X} y={540} vertical />
-      <Equip name={s.mcbClosed || !s.known ? 'mcb-on' : 'mcb-off'} x={X + 14} y={560} size={36} on={s.known} />
-      <Txt x={LX} y={584} anchor="start">CB01</Txt>
-      <State x={LX} y={606} tone={s.mcbTone} anchor="start" size={15}>{s.mcbText}</State>
+      <Breaker s={s} x={X} y={676} vertical />
+      <Txt x={LX} y={720} anchor="start">CB01</Txt>
+      <State x={LX} y={742} tone={s.mcbTone} anchor="start" size={15}>{s.mcbText}</State>
 
       {s.rooms.map((room, i) => (
         <RackCard key={room.n} room={room} x={BX} y={TOPS[i]} w={BW} h={BH} s={s} compact />

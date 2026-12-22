@@ -18,6 +18,12 @@ const PATHS: Record<NavIcon, React.ReactNode> = {
     </>
   ),
   trend: <path d="M3 20h18M4 16l5-6 4 3 6-8" />,
+  table: (
+    <>
+      <rect x="3" y="4" width="18" height="16" rx="1.5" />
+      <path d="M3 9h18M3 14h18M9 9v11" />
+    </>
+  ),
   events: <path d="M8 6h12M8 12h12M8 18h12M4 6h.01M4 12h.01M4 18h.01" />,
   alarm: (
     <>

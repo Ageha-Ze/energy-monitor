@@ -3,55 +3,11 @@ import { useMemo } from 'react';
 import type { RangeData } from 'energy-monitor-contract';
 import { useRangeWindow } from '@/hooks/useRangeWindow';
 import { useRemote } from '@/hooks/useRemote';
-import { fmtNum, formatWibFull, resolutionLabel } from '@/lib/history-format';
-import { energyUsedWh, normalizeRange, roomTempStat, statOf, ROOM_NUMBERS } from '@/lib/series';
+import { formatWibFull, resolutionLabel } from '@/lib/history-format';
+import { normalizeRange } from '@/lib/series';
 import { RangePicker, SourceNote } from '../RangePicker';
 import { TrendCharts } from '../TrendCharts';
 import { EmptyState, Panel } from '../ui';
-
-function Summary({ rows }: { rows: ReturnType<typeof normalizeRange>['rows'] }) {
-  const power = statOf(rows, (r) => r.p);
-  const energy = energyUsedWh(rows);
-  const cell = 'px-2 py-1.5 num';
-  return (
-    <div className="overflow-x-auto r-card border border-line">
-      <table className="w-full min-w-[520px] text-sm">
-        <caption className="sr-only">Ringkasan rentang terpilih</caption>
-        <thead>
-          <tr className="bg-head-cell text-left text-[11px] font-bold uppercase tracking-wider text-white">
-            <th scope="col" className="px-2 py-1.5">Ringkasan</th>
-            <th scope="col" className="px-2 py-1.5">Terendah</th>
-            <th scope="col" className="px-2 py-1.5">Rata-rata</th>
-            <th scope="col" className="px-2 py-1.5">Tertinggi</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-line">
-          {ROOM_NUMBERS.map((n) => {
-            const s = roomTempStat(rows, n);
-            return (
-              <tr key={n} className="odd:bg-panel even:bg-panel-2">
-                <th scope="row" className="px-2 py-1.5 text-left font-semibold">Suhu rack {n}</th>
-                <td className={cell}>{fmtNum(s.min)} °C</td>
-                <td className={cell}>{fmtNum(s.avg)} °C</td>
-                <td className={cell}>{fmtNum(s.max)} °C</td>
-              </tr>
-            );
-          })}
-          <tr className="odd:bg-panel even:bg-panel-2">
-            <th scope="row" className="px-2 py-1.5 text-left font-semibold">Daya PZEM</th>
-            <td className={cell}>{fmtNum(power.min)} W</td>
-            <td className={cell}>{fmtNum(power.avg)} W</td>
-            <td className={cell}>{fmtNum(power.max)} W</td>
-          </tr>
-          <tr className="odd:bg-panel even:bg-panel-2">
-            <th scope="row" className="px-2 py-1.5 text-left font-semibold">Energi terpakai</th>
-            <td className={cell} colSpan={3}>{energy === null ? '-' : `${fmtNum(energy, 0)} Wh (${fmtNum(energy / 1000, 3)} kWh)`}</td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
-  );
-}
 
 export function TrendView() {
   const range = useRangeWindow('24h');
@@ -82,7 +38,6 @@ export function TrendView() {
           <EmptyState className="r-card border border-line bg-panel-2">Tidak ada data</EmptyState>
         ) : (
           <>
-            <Summary rows={series.rows} />
             <TrendCharts series={series} from={win.from} to={win.to} />
           </>
         )

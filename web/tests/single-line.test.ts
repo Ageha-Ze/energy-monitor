@@ -33,7 +33,7 @@ describe('singleLineState', () => {
   it('CB01 open with fan on: fan commanded, nothing after CB01 energized', () => {
     const s = singleLineState(mk({ mcb: 0, k1: 1, k3: 1 }), ok);
     expect(s.mcbClosed).toBe(false);
-    expect(s.mcbText).toBe('Opened');
+    expect(s.mcbText).toBe('Terputus');
     expect(s.mcbTone).toBe('crit');
     expect(s.wires.pzemCb).toBe('on');
     expect(s.wires.cbBus).toBe('off');

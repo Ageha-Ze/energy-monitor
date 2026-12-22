@@ -1,6 +1,6 @@
 // Sidebar menu: one entry per App Router page.
 
-export type NavIcon = 'panel' | 'rooms' | 'trend' | 'events' | 'alarm' | 'export' | 'diag';
+export type NavIcon = 'panel' | 'rooms' | 'trend' | 'table' | 'events' | 'alarm' | 'export' | 'diag';
 
 export interface NavItem {
   href: string;
@@ -11,6 +11,7 @@ export interface NavItem {
 export const NAV_ITEMS: readonly NavItem[] = [
   { href: '/', label: 'Panel', icon: 'panel' },
   { href: '/tren', label: 'Tren', icon: 'trend' },
+  { href: '/historical', label: 'Historical Table', icon: 'table' },
   { href: '/kejadian', label: 'Kejadian', icon: 'events' },
   { href: '/alarm', label: 'Alarm', icon: 'alarm' },
   { href: '/diagnostik', label: 'Diagnostik', icon: 'diag' },

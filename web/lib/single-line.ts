@@ -108,7 +108,7 @@ export function singleLineState(r: Reading | null, opts: { stale: boolean; froze
 
   const plnText = pln === 'on' ? 'Tersedia' : pln === 'off' ? 'Padam' : 'Tidak diketahui';
   const plnTone: Tone = pln === 'on' ? 'ok' : pln === 'off' ? 'crit' : 'idle';
-  const mcbText = !known ? 'Tidak diketahui' : mcbClosed ? 'Closed' : 'Opened';
+  const mcbText = !known ? 'Tidak diketahui' : mcbClosed ? 'Terhubung' : 'Terputus';
   const mcbTone: Tone = !known ? 'idle' : mcbClosed ? 'ok' : 'crit';
 
   const fans = rooms.filter((x) => x.fanSpinning).length;

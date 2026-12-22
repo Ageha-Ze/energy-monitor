@@ -44,7 +44,7 @@ export function activeAlarms(r: Reading | null, link: Pick<LinkInfo, 'state'>, h
   }
   if (r !== null) {
     if (r.mcb === 0) {
-      out.push({ key: 'mcb_trip', severity: 'critical', title: 'MCB trip', message: 'CB01 open. Jalur kipas terputus.', rooms: [] });
+      out.push({ key: 'mcb_trip', severity: 'critical', title: 'MCB trip', message: 'CB01 terputus. Kipas tidak dapat daya.', rooms: [] });
     }
     const blocked = blockedFans(r);
     if (blocked.length > 0) {

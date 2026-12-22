@@ -36,6 +36,8 @@
   --brand-ink: #ffffff;
   /* Main brand green: focus ring, flashes, top bar. */
   --accent: #109a4d;
+  --ext-max: #e5400f;
+  --ext-min: #1f3fbf;
 
   /* Energized line, sparkline and "on" text: blue-teal, distinct from brand green, status and RS485. */
   --energy: #0b6fa8;
@@ -83,6 +85,8 @@
   --brand: #3dcd58;
   --brand-ink: #04200f;
   --accent: #3dcd58;
+  --ext-max: #ff7a45;
+  --ext-min: #5cd6ff;
 
   --energy: #38bdf8;
   --util: #38bdf8;
