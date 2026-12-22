@@ -74,7 +74,7 @@ describe('demo generator', () => {
 
 describe('nav, title, flash, kiosk', () => {
   it('has the seven pages and matches paths', () => {
-    expect(NAV_ITEMS.map((i) => i.href)).toEqual(['/', '/tren', '/historical', '/kejadian', '/alarm', '/diagnostik', '/ekspor']);
+    expect(NAV_ITEMS.map((i) => i.href)).toEqual(['/', '/tren', '/historical', '/kejadian', '/alarm', '/ekspor']);
     expect(isActivePath('/', '/tren')).toBe(false);
     expect(isActivePath('/tren', '/tren/')).toBe(true);
     expect(navTitle('/alarm')).toBe('Alarm');

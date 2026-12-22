@@ -14,9 +14,11 @@ export const NAV_ITEMS: readonly NavItem[] = [
   { href: '/historical', label: 'Historical Table', icon: 'table' },
   { href: '/kejadian', label: 'Kejadian', icon: 'events' },
   { href: '/alarm', label: 'Alarm', icon: 'alarm' },
-  { href: '/diagnostik', label: 'Diagnostik', icon: 'diag' },
   { href: '/ekspor', label: 'Ekspor', icon: 'export' },
 ];
+
+/** Pages that still exist but are left out of the sidebar (open by URL only). */
+export const HIDDEN_ITEMS: readonly NavItem[] = [{ href: '/diagnostik', label: 'Diagnostik', icon: 'diag' }];
 
 /** Root matches only itself; other items also match nested paths. */
 export function isActivePath(href: string, pathname: string | null): boolean {
@@ -26,5 +28,5 @@ export function isActivePath(href: string, pathname: string | null): boolean {
 }
 
 export function navTitle(pathname: string | null): string {
-  return NAV_ITEMS.find((i) => isActivePath(i.href, pathname))?.label ?? 'Panel';
+  return [...NAV_ITEMS, ...HIDDEN_ITEMS].find((i) => isActivePath(i.href, pathname))?.label ?? 'Panel';
 }

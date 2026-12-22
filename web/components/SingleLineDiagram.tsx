@@ -238,7 +238,8 @@ function WideDiagram({ r, s }: { r: Reading | null; s: SingleLineState }) {
       <Equip name="pln" x={110} y={Y - 40} size={80} on={s.pln === 'on'} />
       <Txt x={150} y={386}>PLN</Txt>
       <State x={150} y={406} tone={s.plnTone}>{s.plnText}</State>
-      <PzemReadings r={r} x={75} y={436} dim={s.dim} />
+      {/* PLN meter not installed yet: show "-" until its data arrives. */}
+      <PzemReadings r={null} x={75} y={436} dim={s.dim} />
 
       <Equip name="ups" x={420} y={Y - 40} size={80} on={s.pln === 'on'} />
       <Txt x={460} y={386}>UPS</Txt>
@@ -294,7 +295,7 @@ function PortraitDiagram({ r, s }: { r: Reading | null; s: SingleLineState }) {
       <Equip name="pln" x={16} y={52} size={56} on={s.pln === 'on'} />
       <Txt x={LX} y={76} anchor="start">PLN</Txt>
       <State x={LX} y={98} tone={s.plnTone} anchor="start" size={15}>{s.plnText}</State>
-      <PzemReadings r={r} x={LX} y={132} dim={s.dim} w={130} />
+      <PzemReadings r={null} x={LX} y={132} dim={s.dim} w={130} />
 
       <Equip name="ups" x={16} y={290} size={56} on={s.pln === 'on'} />
       <Txt x={LX} y={322} anchor="start">UPS</Txt>
