@@ -1,5 +1,5 @@
 'use client';
-import { useMemo } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Area,
   CartesianGrid,
@@ -64,9 +64,9 @@ const CHARTS: ChartDef[] = [
     decimalsAxis: 1,
     desc: 'Suhu rack 1 sampai 3',
     series: [
-      { key: 't1', name: 'Rack 1', color: ROOM_COLORS[0], decimals: 1, band: 't1Band' },
-      { key: 't2', name: 'Rack 2', color: ROOM_COLORS[1], decimals: 1, band: 't2Band' },
-      { key: 't3', name: 'Rack 3', color: ROOM_COLORS[2], decimals: 1, band: 't3Band' },
+      { key: 't1', name: 'Rack 01', color: ROOM_COLORS[0], decimals: 1, band: 't1Band' },
+      { key: 't2', name: 'Rack 02', color: ROOM_COLORS[1], decimals: 1, band: 't2Band' },
+      { key: 't3', name: 'Rack 03', color: ROOM_COLORS[2], decimals: 1, band: 't3Band' },
     ],
     refs: [
       { y: FAN_ON_C, label: `Kipas ON ${FAN_ON_C} °C`, color: 'var(--crit)' },
@@ -81,9 +81,9 @@ const CHARTS: ChartDef[] = [
     decimalsAxis: 0,
     desc: 'Kelembaban relatif rack 1 sampai 3',
     series: [
-      { key: 'h1', name: 'Rack 1', color: ROOM_COLORS[0], decimals: 1 },
-      { key: 'h2', name: 'Rack 2', color: ROOM_COLORS[1], decimals: 1 },
-      { key: 'h3', name: 'Rack 3', color: ROOM_COLORS[2], decimals: 1 },
+      { key: 'h1', name: 'Rack 01', color: ROOM_COLORS[0], decimals: 1 },
+      { key: 'h2', name: 'Rack 02', color: ROOM_COLORS[1], decimals: 1 },
+      { key: 'h3', name: 'Rack 03', color: ROOM_COLORS[2], decimals: 1 },
     ],
   },
   {
@@ -143,8 +143,9 @@ function ExtremeShape({ cx, cy, kind, text, anchor }: { cx?: number; cy?: number
           fontWeight={700}
           fill={kind === 'max' ? EXT_MAX : EXT_MIN}
           stroke="var(--canvas, #fff)"
-          strokeWidth={3}
-          paintOrder="stroke"
+          strokeWidth={5}
+          strokeLinejoin="round"
+          style={{ paintOrder: 'stroke' }}
           className="num"
         >
           {text}
@@ -180,8 +181,29 @@ function ChartTooltip({ active, payload, label, def, rows }: TooltipContentProps
   );
 }
 
-function OneChart({
-  def, data, rowsByTs, from, to, frozen, showBand,
+interface Hover {
+  chart: string;
+  ts: number;
+}
+
+/** Row nearest to ts (rows sorted by ts), or null when ts is farther than maxGap from it. */
+function nearestRow(rows: ChartRow[], ts: number, maxGap: number): ChartRow | null {
+  let lo = 0;
+  let hi = rows.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (rows[mid].ts < ts) lo = mid + 1;
+    else hi = mid;
+  }
+  let best = rows[lo];
+  if (!best) return null;
+  const prev = rows[lo - 1];
+  if (prev && Math.abs(prev.ts - ts) < Math.abs(best.ts - ts)) best = prev;
+  return Math.abs(best.ts - ts) <= maxGap ? best : null;
+}
+
+const OneChart = memo(function OneChart({
+  def, data, rowsByTs, from, to, frozen, showBand, hoverTs, onHover,
 }: {
   def: ChartDef;
   data: ChartRow[];
@@ -190,6 +212,9 @@ function OneChart({
   to: number;
   frozen: FrozenSpan[];
   showBand: boolean;
+  /** Timestamp hovered on ANOTHER chart (null when this chart is hovered or none is). */
+  hoverTs: number | null;
+  onHover: (chart: string, ts: number | null) => void;
 }) {
   const fmt = axisFormatter(to - from);
   const yScale = useMemo(() => {
@@ -237,6 +262,12 @@ function OneChart({
     for (const m of out) m.label = !multi || m === hi || m === lo;
     return out;
   }, [def, rowsByTs]);
+  const sourceRows = useMemo(() => Array.from(rowsByTs.values()), [rowsByTs]);
+  const syncRow = hoverTs === null ? null : nearestRow(sourceRows, hoverTs, Math.max((to - from) / 40, 1));
+  const handleMove = (state: { activeLabel?: unknown }) => {
+    const l = state?.activeLabel;
+    onHover(def.id, typeof l === 'number' ? l : typeof l === 'string' && l !== '' && Number.isFinite(Number(l)) ? Number(l) : null);
+  };
   return (
     <div className="flex flex-col gap-2 r-card border border-line bg-canvas p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -264,9 +295,16 @@ function OneChart({
           ))}
         </ul>
       </div>
-      <div className="h-56 w-full" role="img" aria-label={`Grafik ${def.desc}`}>
+      <div className="h-56 w-full [&_*:focus]:outline-none [&_*:focus-visible]:outline-none" role="img" aria-label={`Grafik ${def.desc}`}>
         <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 400, height: 224 }}>
-          <ComposedChart data={data} margin={{ top: 6, right: 8, bottom: 0, left: 0 }}>
+          <ComposedChart
+            data={data}
+            margin={{ top: 6, right: 8, bottom: 0, left: 0 }}
+            onMouseMove={handleMove}
+            onTouchMove={handleMove}
+            onClick={handleMove}
+            onMouseLeave={() => onHover(def.id, null)}
+          >
             <CartesianGrid stroke="var(--grid)" strokeDasharray="3 3" vertical={false} />
             <XAxis
               dataKey="ts"
@@ -304,6 +342,17 @@ function OneChart({
             {def.series.map((s) => (
               <Line key={s.key} dataKey={s.key} name={s.name} stroke={s.color} strokeWidth={2} dot={false} isAnimationActive={false} connectNulls={false} type="linear" />
             ))}
+            {syncRow ? (
+              <ReferenceLine x={syncRow.ts} stroke="var(--muted)" strokeOpacity={0.7} strokeDasharray="3 3" strokeWidth={1} ifOverflow="hidden" />
+            ) : null}
+            {syncRow
+              ? def.series.map((s) => {
+                  const v = syncRow[s.key];
+                  return typeof v === 'number' && Number.isFinite(v) ? (
+                    <ReferenceDot key={`sync-${s.key}`} x={syncRow.ts} y={v} r={4} fill={s.color} stroke="var(--canvas, #fff)" strokeWidth={2} ifOverflow="hidden" />
+                  ) : null;
+                })
+              : null}
             {markers.map((m) => {
               const mid = (from + to) / 2;
               const anchor = m.ts > mid + (to - from) * 0.25 ? 'end' : m.ts < mid - (to - from) * 0.25 ? 'start' : 'middle';
@@ -324,13 +373,13 @@ function OneChart({
       </div>
     </div>
   );
-}
+});
 
 const TIMELINES: Array<{ key: TimelineKey; label: string; room?: boolean }> = [
-  { key: 'fan1', label: 'Kipas rack 1' },
-  { key: 'fan2', label: 'Kipas rack 2' },
-  { key: 'fan3', label: 'Kipas rack 3' },
-  { key: 'mcb', label: 'MCB kipas' },
+  { key: 'fan1', label: 'Kipas 1' },
+  { key: 'fan2', label: 'Kipas 2' },
+  { key: 'fan3', label: 'Kipas 3' },
+  { key: 'mcb', label: 'CB01' },
 ];
 
 export function TrendCharts({ series, from, to }: { series: SeriesData; from: number; to: number }) {
@@ -343,11 +392,33 @@ export function TrendCharts({ series, from, to }: { series: SeriesData; from: nu
       label: t.label,
       segments: buildTimeline(series.rows, t.key, series.bucketS, from, to),
       onLabel: t.key === 'mcb' ? 'terhubung' : 'menyala',
-      offLabel: t.key === 'mcb' ? 'trip' : 'mati',
+      offLabel: t.key === 'mcb' ? 'terputus' : 'mati',
       offColor: t.key === 'mcb' ? 'var(--crit)' : 'var(--idle)',
     }));
     return { data, rowsByTs, frozen, timelines };
   }, [series, from, to]);
+
+  // Shared hover: the hovered chart shows its tooltip, all others a cursor line at the same timestamp.
+  const [hover, setHover] = useState<Hover | null>(null);
+  const pending = useRef<Hover | null>(null);
+  const raf = useRef<number | null>(null);
+  const onHover = useCallback((chart: string, ts: number | null) => {
+    pending.current = ts === null ? null : { chart, ts };
+    if (ts === null) {
+      // Leaving chart A must not clear a hover that already moved to chart B.
+      if (raf.current !== null) cancelAnimationFrame(raf.current);
+      raf.current = null;
+      setHover((h) => (h && h.chart !== chart ? h : null));
+      return;
+    }
+    if (raf.current !== null) return;
+    raf.current = requestAnimationFrame(() => {
+      raf.current = null;
+      const n = pending.current;
+      if (n) setHover((h) => (h && h.chart === n.chart && h.ts === n.ts ? h : n));
+    });
+  }, []);
+  useEffect(() => () => { if (raf.current !== null) cancelAnimationFrame(raf.current); }, []);
 
   return (
     <div className="flex flex-col gap-3">
@@ -358,10 +429,10 @@ export function TrendCharts({ series, from, to }: { series: SeriesData; from: nu
       ) : null}
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         {CHARTS.map((def) => (
-          <OneChart key={def.id} def={def} data={data} rowsByTs={rowsByTs} from={from} to={to} frozen={frozen} showBand={series.hasBand} />
+          <OneChart key={def.id} def={def} data={data} rowsByTs={rowsByTs} from={from} to={to} frozen={frozen} showBand={series.hasBand} hoverTs={hover && hover.chart !== def.id ? hover.ts : null} onHover={onHover} />
         ))}
       </div>
-      <StatusTimeline rows={timelines} from={from} to={to} />
+      <StatusTimeline rows={timelines} from={from} to={to} hoverTs={hover?.ts ?? null} />
     </div>
   );
 }

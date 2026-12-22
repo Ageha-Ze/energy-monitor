@@ -20,12 +20,12 @@ function fill(state: TimelineState, offColor: string): string {
 }
 
 /** On/off strips for the window, aligned with the chart plot area (same left and right inset). */
-export function StatusTimeline({ rows, from, to }: { rows: TimelineRow[]; from: number; to: number }) {
+export function StatusTimeline({ rows, from, to, hoverTs = null }: { rows: TimelineRow[]; from: number; to: number; hoverTs?: number | null }) {
   const span = to - from;
   return (
     <div className="flex flex-col gap-2 r-card border border-line bg-canvas p-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold">Status kipas dan MCB</h3>
+        <h3 className="text-sm font-semibold">Status kipas dan CB01</h3>
         <ul className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-muted">
           <li className="flex items-center gap-1.5">
             <span className="inline-block h-2.5 w-4" style={{ background: 'var(--ok)' }} aria-hidden="true" />
@@ -37,7 +37,7 @@ export function StatusTimeline({ rows, from, to }: { rows: TimelineRow[]; from: 
           </li>
           <li className="flex items-center gap-1.5">
             <span className="inline-block h-2.5 w-4" style={{ background: 'var(--crit)' }} aria-hidden="true" />
-            MCB trip
+            CB01 terputus
           </li>
           <li className="flex items-center gap-1.5">
             <span className="inline-block h-2.5 w-4 border border-dashed border-muted" aria-hidden="true" />
@@ -45,13 +45,18 @@ export function StatusTimeline({ rows, from, to }: { rows: TimelineRow[]; from: 
           </li>
         </ul>
       </div>
-      <div className="flex flex-col gap-2 pl-10 pr-2">
+      <div className="relative flex flex-col gap-2 pl-10 pr-2">
+        {hoverTs !== null && hoverTs >= from && hoverTs <= to ? (
+          <div className="pointer-events-none absolute inset-y-0 left-10 right-2" aria-hidden="true">
+            <span className="absolute inset-y-0 w-px bg-muted opacity-70" style={{ left: `${((hoverTs - from) / span) * 100}%` }} />
+          </div>
+        ) : null}
         {rows.map((row) => {
           const on = timelineSeconds(row.segments, 'on');
           const off = timelineSeconds(row.segments, 'off');
           return (
             <div key={row.key}>
-              <div className="mb-0.5 flex flex-wrap justify-between gap-x-3 text-xs">
+              <div className="relative mb-0.5 flex flex-wrap justify-between gap-x-3 bg-canvas text-xs">
                 <span className="font-semibold">{row.label}</span>
                 <span className="num text-muted">
                   {row.onLabel} {formatSpan(on)}, {row.offLabel} {formatSpan(off)}
