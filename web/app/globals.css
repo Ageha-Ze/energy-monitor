@@ -262,6 +262,27 @@ body {
   }
 }
 
+/* Power flow: short bright dashes drift along energized wires (path direction = source to load). */
+.wire-flow {
+  stroke: color-mix(in srgb, var(--energy) 20%, white);
+  stroke-dasharray: 6 34;
+  animation: wire-flow 2s linear infinite;
+}
+@keyframes wire-flow {
+  from {
+    stroke-dashoffset: 40;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wire-flow {
+    animation: none;
+    display: none;
+  }
+}
+
 /* Room compartment tint when hot or blocked. */
 .room-hot {
   background-image: linear-gradient(color-mix(in srgb, var(--warn) 12%, transparent), color-mix(in srgb, var(--warn) 12%, transparent));

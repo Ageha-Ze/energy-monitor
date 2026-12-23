@@ -1,7 +1,7 @@
 'use client';
 // Single-line diagram of the datacenter panel (style of the earlier single-line view, new topology).
 // Topology: Panel LVMDP (PLN), Panel UPS, Panel PDU (PZEM, CB01 inline), Server Room (bus, three rack cards with MD02 and fan).
-// Wide drawing from 640 px, tall portrait drawing below that. Icons are /icons/*.webp; missing files just leave a gap.
+// Wide drawing from 1024 px (fits the card, no scroll), tall portrait drawing below that. Icons are /icons/*.webp; missing files just leave a gap.
 import type { ReactNode } from 'react';
 import type { Reading } from '@/lib/contract';
 import { formatNumber } from '@/lib/format';
@@ -12,8 +12,16 @@ import { Panel } from './ui';
 const FILL: Record<Tone, string> = { ok: 'fill-ok', warn: 'fill-warn', crit: 'fill-crit', idle: 'fill-muted' };
 const ENERGY_COLOR: Record<Energy, string> = { on: 'var(--energy)', off: 'var(--idle)', unknown: 'var(--idle)' };
 
-function Wire({ d, e }: { d: string; e: Energy }) {
-  if (e === 'on') return <path d={d} fill="none" style={{ stroke: ENERGY_COLOR.on }} strokeWidth={3.5} strokeLinejoin="round" />;
+/** Energized wire plus a moving-dash overlay; each path's `d` starts at the source side, so the flow runs source to load. */
+function Wire({ d, e, flow }: { d: string; e: Energy; flow: boolean }) {
+  if (e === 'on') {
+    return (
+      <>
+        <path d={d} fill="none" style={{ stroke: ENERGY_COLOR.on }} strokeWidth={3.5} strokeLinejoin="round" />
+        {flow ? <path d={d} fill="none" className="wire-flow" strokeWidth={3.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" /> : null}
+      </>
+    );
+  }
   return <path d={d} fill="none" style={{ stroke: ENERGY_COLOR[e] }} strokeWidth={3} strokeDasharray="7 6" opacity={e === 'unknown' ? 0.5 : 1} strokeLinejoin="round" />;
 }
 
@@ -223,7 +231,7 @@ function WideDiagram({ r, s }: { r: Reading | null; s: SingleLineState }) {
     rack3: `M${BUS_X} ${c(2) - R} Q${BUS_X} ${c(2)} ${BUS_X + R} ${c(2)} H${RX}`,
   };
   return (
-    <svg viewBox="0 0 1470 624" className="h-auto w-full min-w-[900px] lg:absolute lg:inset-0 lg:h-full lg:min-w-0" preserveAspectRatio="xMidYMid meet" role="img" aria-label={s.summary}>
+    <svg viewBox="0 0 1470 624" className="absolute inset-0 h-full w-full" preserveAspectRatio="xMidYMid meet" role="img" aria-label={s.summary}>
       <title>{s.summary}</title>
 
       <Group x={10} y={190} w={280} h={362} title="Panel LVMDP" />
@@ -232,7 +240,7 @@ function WideDiagram({ r, s }: { r: Reading | null; s: SingleLineState }) {
       <Group x={940} y={8} w={520} h={604} title="Server Room" />
 
       {(Object.keys(paths) as WireKey[]).map((k) => (
-        <Wire key={k} d={paths[k]} e={w[k]} />
+        <Wire key={k} d={paths[k]} e={w[k]} flow={s.known && !s.dim} />
       ))}
 
       <Equip name="pln" x={110} y={Y - 40} size={80} on={s.pln === 'on'} />
@@ -289,7 +297,7 @@ function PortraitDiagram({ r, s }: { r: Reading | null; s: SingleLineState }) {
       <Group x={4} y={788} w={452} h={526} title="Server Room" titleX={72} />
 
       {(Object.keys(paths) as WireKey[]).map((k) => (
-        <Wire key={k} d={paths[k]} e={w[k]} />
+        <Wire key={k} d={paths[k]} e={w[k]} flow={s.known && !s.dim} />
       ))}
 
       <Equip name="pln" x={16} y={52} size={56} on={s.pln === 'on'} />
@@ -343,10 +351,10 @@ export function SingleLineDiagram({ r, stale, frozen }: { r: Reading | null; sta
       <figure className="w-full lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
         {s.note ? <p className="mb-2 border border-warn px-2 py-1 text-sm font-semibold text-warn">{s.note}</p> : null}
         <div className={`${s.dim ? 'opacity-60' : ''} lg:flex lg:min-h-0 lg:flex-1 lg:flex-col`}>
-          <div className="relative hidden overflow-x-auto sm:block lg:min-h-0 lg:flex-1 lg:overflow-hidden">
+          <div className="relative hidden lg:block lg:min-h-0 lg:flex-1 lg:overflow-hidden">
             <WideDiagram r={r} s={s} />
           </div>
-          <div className="sm:hidden">
+          <div className="lg:hidden">
             <PortraitDiagram r={r} s={s} />
           </div>
         </div>
