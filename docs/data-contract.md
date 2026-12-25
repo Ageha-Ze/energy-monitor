@@ -1,4 +1,4 @@
-# Kontrak data panel datacenter (schema_version 2, paket 2.0.0)
+# Kontrak data panel datacenter (schema_version 2, paket 2.1.0)
 
 Status: beku untuk pembangunan paralel (apps-script, simulator, web). Sumber kebenaran mesin ada di `schema/`. Dokumen ini menjelaskan makna, aturan yang tidak bisa diekspresikan JSON Schema, API Apps Script, dan struktur Sheet. Bila dokumen ini dan `schema/*.schema.json` berbeda, schema yang benar dan dokumen ini harus diperbaiki. Riwayat kontrak v1 (ESP32, ATS, baterai) ada di branch `master`.
 
@@ -24,7 +24,7 @@ Gateway Smart Edge Module -> Node-RED Mas Danu (menambah `timestamp` WIB) -> MQT
 | `index.js`, `index.d.ts` | Re-export core ditambah `createValidator` (ajv) |
 | `schemas.generated.js` | Dibangkitkan dari `*.schema.json` (`npm run build`), jangan diedit |
 | `fixtures/valid`, `fixtures/invalid`, `fixtures/manifest.json` | Fixture dan hasil yang diharapkan |
-| `fixtures/derive/events.json`, `fixtures/derive/frozen.json` | Fixture `deriveEvents` dan `isFrozen` |
+| `fixtures/derive/events.json`, `fixtures/derive/hysteresis.json`, `fixtures/derive/frozen.json` | Fixture `deriveEvents` dan `isFrozen` |
 | `test/` | Tes kontrak dan cek keselarasan tipe |
 
 Sub-path paket `energy-monitor-contract`: `.` (index), `./core`, `./types`, `./*.schema.json`, `./fixtures/*`.
@@ -39,10 +39,10 @@ npm test
 
 ## Payload mentah gateway
 
-Contoh nyata (2026-12-20 15:54:00):
+Contoh nyata (2026-12-25 19:44:10):
 
 ```json
-{"timestamp":"2026-12-20 15:54:00","pzem":{"v":219.9,"i":0.048,"p":3,"e_wh":74,"e_kwh":0.074,"f":50,"pf":0.28,"alarm":0},"md02":{"1":{"temperature":39.4,"humidity":47.4},"2":{"temperature":37.4,"humidity":51.2},"3":{"temperature":38.2,"humidity":50.7}},"control":{"k1":1,"k2":1,"k3":1},"mcbClosedStatus":0}
+{"timestamp":"2026-12-25 19:44:10","pzem":{"v":226.3,"i":0.051,"f":50},"pm":{"v":226.1,"i":0,"f":0},"md02":{"1":{"temperature":31.8,"humidity":67},"2":{"temperature":31.9,"humidity":66},"3":{"temperature":31.9,"humidity":68.1}},"control":{"k1":0,"k2":0,"k3":0},"mcbClosedStatus":1}
 ```
 
 | Field | Tipe | Aturan |
@@ -56,6 +56,8 @@ Contoh nyata (2026-12-20 15:54:00):
 | `pzem.f` | number atau null | Hz, 0..70 |
 | `pzem.pf` | number atau null | 0..1 |
 | `pzem.alarm` | 0, 1, atau null | 1 = alarm |
+| `pm` | objek | opsional, power meter PLN |
+| `pm.v`, `pm.i`, `pm.f` | number atau null | V 0..300, A 0..100, Hz 0..70 (`pm.f` saat ini selalu 0) |
 | `md02.1`, `.2`, `.3` | objek | wajib ketiganya, masing-masing `{temperature, humidity}` |
 | `temperature` | number atau null | derajat C, -20..100 |
 | `humidity` | number atau null | persen, 0..100 |
@@ -64,8 +66,10 @@ Contoh nyata (2026-12-20 15:54:00):
 | `mcbClosedStatus` | 0, 1, true, false | 1 atau true = terhubung, 0 atau false = trip |
 
 Aturan:
-- Di dalam `pzem`, `md02`, `md02.N`, `control`: properti tak dikenal dilarang (`additionalProperties: false`). Semua kunci `pzem` dan `md02.N` wajib ada, nilainya boleh null (gagal baca).
-- Di tingkat atas: properti tak dikenal DIIZINKAN dan tidak membuat payload invalid (power meter menyusul). Isinya disimpan di `Reading.extra`.
+- Kunci di dalam `pzem` dan `pm` boleh tidak ada (menjadi null). Sejak 2026-12-25 gateway hanya mengirim `pzem.v/i/f`; payload lama yang lengkap tetap valid.
+- `md02.1..3` beserta `temperature` dan `humidity`, serta `control.k1..k3`, tetap wajib.
+- Properti tak dikenal DIIZINKAN di tingkat mana pun dan disimpan di `Reading.extra`.
+- Tetap ditolak: tipe salah, angka di luar rentang, `timestamp` hilang atau salah, `pzem`/`pm`/`md02`/`control` bukan objek.
 - Ukuran payload mentah maksimal 4 KB (`MAX_PAYLOAD_BYTES` = 4096).
 - Jendela waktu (di kode, bukan schema): `timestamp` lebih dari `TS_MAX_FUTURE_S` (60 detik) ke depan ditolak `TS_IN_FUTURE`; lebih dari `POST_MAX_PAST_S` (7 hari) ke belakang ditolak `TS_TOO_OLD`.
 - Kode validasi: `SCHEMA_INVALID`, `INVALID_JSON`, `PAYLOAD_TOO_LARGE`, `TS_IN_FUTURE`, `TS_TOO_OLD`.
@@ -85,7 +89,8 @@ Aturan:
 | `k1,k2,k3` | perintah relay 0/1 |
 | `mcb` | 1 terhubung, 0 trip |
 | `fan1,fan2,fan3` | kipas efektif: 1 hanya bila `kN === 1` dan `mcb === 1` |
-| `extra` | JSON string properti tingkat atas tak dikenal, atau null |
+| `pm_v, pm_i, pm_f` | nilai power meter PLN atau null |
+| `extra` | JSON string properti tak dikenal, atau null. Kunci bersarang ikut struktur asalnya, mis. `{"pm":{"p":12.5},"md02":{"1":{"battery":90}}}`. Bila lebih dari 4096 karakter: null |
 
 Di UI, bila `mcb = 0` kipas ditampilkan mati walau `kN = 1`.
 
@@ -106,8 +111,8 @@ Di UI, bila `mcb = 0` kipas ditampilkan mati walau `kN = 1`.
 | `normalizePostBody(body, opts)` | objek atau array 1..200, hasil per item |
 | `effectiveFan(k, mcb)` | 1 hanya bila k=1 dan mcb=1 |
 | `dedupKey(reading)` | `ts_wib` |
-| `isFrozen(readings, minSpanS=120)` | true bila v,i,p,e_wh,pf,t1..h3 identik di seluruh jendela dan rentang ts >= minSpanS |
-| `deriveEvents(prev, curr, state = null)` | `{events, state}`; state histeresis `{hot:[bool,bool,bool]}` |
+| `isFrozen(readings, minSpanS=120)` | true bila v,i,p,e_wh,f,pf,t1..h3,pm_v,pm_i identik di seluruh jendela (null diabaikan, minimal satu nilai) dan rentang ts >= minSpanS |
+| `deriveEvents(prev, curr, state = null)` | `{events, state}`; state `{hot:[bool,bool,bool], alarm?:true}` |
 | `initialEventState(reading)` | state awal dari satu Reading (hot bila suhu >= 36) |
 | `checkTsWindow`, `resolveResolution`, `alignRange`, `sanitizeCell`, `unsanitizeCell` | pembantu |
 
@@ -130,6 +135,8 @@ Diturunkan dari dua Reading berurutan. `ts` dan `ts_wib` event = Reading sekaran
 | `pzem_alarm` | warning | null | alarm 0 -> 1 |
 | `pzem_alarm_cleared` | info | null | alarm 1 -> 0 |
 
+Alarm null (tidak dikirim) bukan perubahan: tidak ada event, status terakhir dibawa di `state.alarm`.
+
 - `prev = null`: tidak ada event, kecuali kondisi buruk yang sudah aktif (`mcb_trip`, `fan_blocked`, `room_hot`, `pzem_alarm`) dilaporkan sekali.
 - Urutan keluaran: MCB, PZEM, lalu ruang 1..3 (kipas, terhalang, panas).
 - Suhu null tidak menerbitkan event suhu.
@@ -139,7 +146,7 @@ Diturunkan dari dua Reading berurutan. `ts` dan `ts_wib` event = Reading sekaran
 
 ## Data beku
 
-Gateway bisa macet sehingga nilai sama dengan `timestamp` baru. `isFrozen` dipanggil pada jendela Reading terbaru (web: buffer live; minimal `FROZEN_MIN_SPAN_S` = 120 detik). Frekuensi `f` dan status relay tidak dihitung. Web menampilkan peringatan "data beku".
+Gateway bisa macet sehingga nilai sama dengan `timestamp` baru. `isFrozen` dipanggil pada jendela Reading terbaru (web: buffer live; minimal `FROZEN_MIN_SPAN_S` = 120 detik). Status relay dan `pm_f` tidak dihitung; nilai null diabaikan. Web menampilkan peringatan "data beku".
 
 ## API Apps Script
 
@@ -190,9 +197,9 @@ Aturan:
 
 ## Struktur Sheet
 
-Urutan kolom tetap, header di baris 1.
+Urutan kolom tetap, header di baris 1. Kolom baru hanya ditambahkan di ujung kanan; script melengkapi header yang kurang saat menulis, baris lama terbaca null.
 
-`readings` (`READING_COLUMNS`): `ts, ts_wib, v, i, p, e_wh, f, pf, pzem_alarm, t1, h1, t2, h2, t3, h3, k1, k2, k3, mcb, fan1, fan2, fan3, extra, received_at`. `received_at` = epoch detik waktu Apps Script menerima.
+`readings` (`READING_COLUMNS`): `ts, ts_wib, v, i, p, e_wh, f, pf, pzem_alarm, t1, h1, t2, h2, t3, h3, k1, k2, k3, mcb, fan1, fan2, fan3, extra, received_at, pm_v, pm_i, pm_f`. `received_at` = epoch detik waktu Apps Script menerima.
 
 `readings_1m` (`READING_1M_COLUMNS`), satu baris per menit (`ts` = awal menit, kelipatan 60):
 - `ts, ts_wib, count`
@@ -201,6 +208,7 @@ Urutan kolom tetap, header di baris 1.
 - suhu: `t1_avg, t1_min, t1_max, t2_avg, t2_min, t2_max, t3_avg, t3_min, t3_max`; kelembaban: `h1_avg, h2_avg, h3_avg`
 - nilai terakhir: `k1_last, k2_last, k3_last, mcb_last, fan1_last, fan2_last, fan3_last`
 - `mcb_min` (0 bila MCB sempat trip dalam menit itu)
+- paling ujung: `pm_v_avg, pm_i_avg, pm_f_avg`
 - Rata-rata dan min/max mengabaikan null; bila semua null hasilnya kosong.
 
 `events` (`EVENT_COLUMNS`): `ts, ts_wib, type, room, severity, detail, received_at`. Dedup event per `ts_wib|type|room`.
@@ -213,4 +221,5 @@ Catatan kapasitas: satu baris per 5 detik menghasilkan sekitar 17 ribu baris per
 
 ## Riwayat perubahan
 
+- 2.1.0 (2026-12-25): payload gateway baru. Kunci `pzem` opsional, objek opsional `pm`, kunci bersarang tak dikenal diterima ke `extra`, Reading menambah `pm_v/pm_i/pm_f` (sheet: `pm_*` dan `pm_*_avg` di ujung). `schema_version` tetap 2.
 - 2.0.0: kontrak ditulis ulang untuk panel simulasi datacenter. Schema, fixture, dan konstanta v1 (ESP32, ATS, baterai) dihapus.

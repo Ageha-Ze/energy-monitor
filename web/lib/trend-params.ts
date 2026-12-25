@@ -2,9 +2,9 @@
 // only needs new entries here; cards and charts read everything from this list.
 import type { ChartRow } from './series';
 
-export type NumKey = 't1' | 't2' | 't3' | 'h1' | 'h2' | 'h3' | 'v' | 'i' | 'p' | 'e_wh' | 'pf';
+export type NumKey = 't1' | 't2' | 't3' | 'h1' | 'h2' | 'h3' | 'v' | 'i' | 'f' | 'pm_v' | 'pm_i' | 'pm_f' | 'p' | 'e_wh' | 'pf';
 export type BandKey = 't1Band' | 't2Band' | 't3Band';
-export type ParamGroup = 'pzem' | 'suhu' | 'lembab';
+export type ParamGroup = 'pln' | 'pzem' | 'suhu' | 'lembab';
 /** How the Y axis range is chosen for a unit. */
 export type DomainHint = 'temp' | 'zero' | 'auto';
 
@@ -25,6 +25,7 @@ export interface TrendParam {
 }
 
 export const GROUP_LABELS: Record<ParamGroup, string> = {
+  pln: 'PLN',
   pzem: 'PZEM',
   suhu: 'Suhu',
   lembab: 'Kelembaban',
@@ -35,11 +36,15 @@ function p(def: Omit<TrendParam, 'accessor'>): TrendParam {
 }
 
 export const TREND_PARAMS: readonly TrendParam[] = [
-  p({ id: 'pzem_v', group: 'pzem', label: 'Tegangan', unit: 'V', color: '#2fa36b', decimals: 1, axisDecimals: 0, domain: 'auto', key: 'v' }),
-  p({ id: 'pzem_i', group: 'pzem', label: 'Arus', unit: 'A', color: '#3b5bdb', decimals: 2, axisDecimals: 1, domain: 'zero', key: 'i' }),
-  p({ id: 'pzem_p', group: 'pzem', label: 'Daya', unit: 'W', color: '#c4478a', decimals: 1, axisDecimals: 0, domain: 'zero', key: 'p' }),
-  p({ id: 'pzem_e', group: 'pzem', label: 'Energi', unit: 'Wh', color: '#8a7a2a', decimals: 0, axisDecimals: 0, domain: 'auto', key: 'e_wh' }),
-  p({ id: 'pzem_pf', group: 'pzem', label: 'Faktor daya', unit: '', color: '#607d8b', decimals: 2, axisDecimals: 1, domain: 'auto', key: 'pf' }),
+  p({ id: 'pln_v', group: 'pln', label: 'Tegangan PLN', unit: 'V', color: '#d9480f', decimals: 1, axisDecimals: 0, domain: 'auto', key: 'pm_v' }),
+  p({ id: 'pln_i', group: 'pln', label: 'Arus PLN', unit: 'A', color: '#0b8fa3', decimals: 2, axisDecimals: 1, domain: 'zero', key: 'pm_i' }),
+  p({ id: 'pln_f', group: 'pln', label: 'Frekuensi PLN', unit: 'Hz', color: '#7a5c46', decimals: 1, axisDecimals: 0, domain: 'zero', key: 'pm_f' }),
+  p({ id: 'pzem_v', group: 'pzem', label: 'Tegangan PZEM', unit: 'V', color: '#2fa36b', decimals: 1, axisDecimals: 0, domain: 'auto', key: 'v' }),
+  p({ id: 'pzem_i', group: 'pzem', label: 'Arus PZEM', unit: 'A', color: '#3b5bdb', decimals: 2, axisDecimals: 1, domain: 'zero', key: 'i' }),
+  p({ id: 'pzem_f', group: 'pzem', label: 'Frekuensi PZEM', unit: 'Hz', color: '#5c940d', decimals: 1, axisDecimals: 0, domain: 'auto', key: 'f' }),
+  p({ id: 'pzem_p', group: 'pzem', label: 'Daya PZEM', unit: 'W', color: '#c4478a', decimals: 1, axisDecimals: 0, domain: 'zero', key: 'p' }),
+  p({ id: 'pzem_e', group: 'pzem', label: 'Energi PZEM', unit: 'Wh', color: '#8a7a2a', decimals: 0, axisDecimals: 0, domain: 'auto', key: 'e_wh' }),
+  p({ id: 'pzem_pf', group: 'pzem', label: 'Faktor daya PZEM', unit: '', color: '#607d8b', decimals: 2, axisDecimals: 1, domain: 'auto', key: 'pf' }),
   p({ id: 'temp1', group: 'suhu', label: 'Suhu Rack 01', unit: '°C', color: '#2f8fd8', decimals: 1, axisDecimals: 1, domain: 'temp', key: 't1', band: 't1Band' }),
   p({ id: 'temp2', group: 'suhu', label: 'Suhu Rack 02', unit: '°C', color: '#e08a00', decimals: 1, axisDecimals: 1, domain: 'temp', key: 't2', band: 't2Band' }),
   p({ id: 'temp3', group: 'suhu', label: 'Suhu Rack 03', unit: '°C', color: '#9b6bd6', decimals: 1, axisDecimals: 1, domain: 'temp', key: 't3', band: 't3Band' }),

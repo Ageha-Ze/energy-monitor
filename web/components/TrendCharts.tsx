@@ -19,6 +19,7 @@ import { findExtremes } from '@/lib/extremes';
 import { axisFormatter, fmtNum, formatWibFull, niceTicks, yAxisWidth } from '@/lib/history-format';
 import {
   buildTimeline,
+  emptyKeys,
   frozenSpans,
   insertGaps,
   type ChartRow,
@@ -249,15 +250,18 @@ const OneChart = memo(function OneChart({
       out.push({ key: `${s.key}-min`, axis: s.axis, unit: s.unit, kind: 'min', ...e.min, decimals: s.decimals, label: false });
     }
     // Label only one max and one min per card, taken from the left-axis series (values of
-    // different units are not comparable), so texts do not pile up.
-    const left = out.filter((m) => m.axis === 0);
-    const multi = def.series.filter((s) => s.axis === 0).length > 1;
+    // different units are not comparable), so texts do not pile up
+    // (the right axis takes over when the left one has no data in this range).
+    const labelAxis = out.some((m) => m.axis === 0) ? 0 : 1;
+    const left = out.filter((m) => m.axis === labelAxis);
+    const multi = def.series.filter((s) => s.axis === labelAxis).length > 1;
     const hi = left.filter((m) => m.kind === 'max').reduce<Marker | null>((a, m) => (a === null || m.v > a.v ? m : a), null);
     const lo = left.filter((m) => m.kind === 'min').reduce<Marker | null>((a, m) => (a === null || m.v < a.v ? m : a), null);
     for (const m of left) m.label = !multi || m === hi || m === lo;
     return out;
   }, [def, rowsByTs]);
   const sourceRows = useMemo(() => Array.from(rowsByTs.values()), [rowsByTs]);
+  const empty = useMemo(() => new Set(emptyKeys(sourceRows, def.series.map((s) => s.key))), [sourceRows, def]);
   const syncRow = hoverTs === null ? null : nearestRow(sourceRows, hoverTs, Math.max((to - from) / 40, 1));
   const handleMove = (state: { activeLabel?: unknown }) => {
     const l = state?.activeLabel;
@@ -274,6 +278,7 @@ const OneChart = memo(function OneChart({
             <li key={s.key} className="flex items-center gap-1.5">
               <span className="inline-block h-0.5 w-4 rounded" style={{ background: s.color }} aria-hidden="true" />
               {s.name}{s.unit ? <span className="opacity-80"> ({s.unit})</span> : null}
+              {empty.has(s.key) ? <span className="italic">: Tidak ada data</span> : null}
             </li>
           ))}
           {markers.length > 0 ? (
@@ -292,6 +297,8 @@ const OneChart = memo(function OneChart({
       </div>
       {def.series.length === 0 ? (
         <div className="flex h-56 items-center justify-center r-btn border border-dashed border-line text-sm text-muted">Pilih parameter</div>
+      ) : empty.size === def.series.length ? (
+        <div className="flex h-56 items-center justify-center r-btn border border-dashed border-line text-sm text-muted">Tidak ada data</div>
       ) : (
       <div className="h-56 w-full [&_*:focus]:outline-none [&_*:focus-visible]:outline-none" role="img" aria-label={`Grafik ${def.desc}`}>
         <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 400, height: 224 }}>

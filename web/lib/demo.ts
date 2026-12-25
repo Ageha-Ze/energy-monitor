@@ -1,9 +1,9 @@
 // Synthetic panel data for demo mode. Pure and deterministic: the same ts always gives the same payload.
 // Behaviour mirrors the real panel: fan relay ON at 36 C and OFF at 35 C (hysteresis), MCB trip blocks the
-// fans, PZEM alarm, and a frozen gateway (new timestamps, same values).
+// fans, and a frozen gateway (new timestamps, same values).
 import { FAN_OFF_C, FAN_ON_C, formatWib, normalizeGatewayRaw, type GatewayTelemetry, type PanelEvent, type Reading, deriveEvents } from './contract';
 
-/** One scenario cycle. Peaks of room 1, 2, 3 at 100, 150, 200 s; MCB trip 180 to 240 s; PZEM alarm 250 to 265 s. */
+/** One scenario cycle. Peaks of room 1, 2, 3 at 100, 150, 200 s; MCB trip 180 to 240 s. */
 export const DEMO_CYCLE_S = 300;
 /** Frozen gateway window inside each frozen cycle block (seconds into DEMO_FREEZE_PERIOD_S). */
 export const DEMO_FREEZE_PERIOD_S = 1200;
@@ -14,8 +14,6 @@ export const DEMO_STEP_S = 5;
 const PEAK_S = [100, 150, 200];
 const MCB_TRIP_FROM_S = 180;
 const MCB_TRIP_TO_S = 240;
-const PZEM_ALARM_FROM_S = 250;
-const PZEM_ALARM_TO_S = 265;
 
 function noise(ts: number, salt: number): number {
   const x = Math.sin(ts * 12.9898 + salt * 78.233) * 43758.5453;
@@ -43,24 +41,25 @@ function relays(sCycle: number, ts: number): [0 | 1, 0 | 1, 0 | 1] {
   return on;
 }
 
+/** Current gateway payload: PZEM has v, i, f only; `pm` is the PLN meter. */
 function liveValues(ts: number): GatewayTelemetry {
   const sCycle = ((ts % DEMO_CYCLE_S) + DEMO_CYCLE_S) % DEMO_CYCLE_S;
   const k = relays(sCycle, ts);
   const mcb = sCycle >= MCB_TRIP_FROM_S && sCycle < MCB_TRIP_TO_S ? 0 : 1;
   const fans = mcb === 1 ? k[0] + k[1] + k[2] : 0;
   const v = round1(219.5 + noise(ts, 5) * 1.6);
-  const pf = Math.round((0.3 + fans * 0.2 + noise(ts, 6) * 0.02) * 100) / 100;
-  const p = Math.round((3 + fans * 9 + noise(ts, 7) * 1.5) * 10) / 10;
-  const i = Math.round((p / (v * pf)) * 1000) / 1000;
-  const eWh = 74 + Math.floor((ts % 86400) / 600);
-  const alarm = sCycle >= PZEM_ALARM_FROM_S && sCycle < PZEM_ALARM_TO_S ? 1 : 0;
+  // PZEM current rises with the running fans. PZEM alarm, power and energy are no longer sent.
+  const i = Math.round((0.05 + fans * 0.13 + noise(ts, 7) * 0.006) * 1000) / 1000;
+  // PLN meter: same grid voltage, carries the UPS load on top of its own draw.
+  const pm = { v: round1(v - 0.2 + noise(ts, 8) * 0.4), i: Math.round((i * 1.15 + noise(ts, 9) * 0.008) * 1000) / 1000, f: 0 };
   const md = (n: number) => ({
     temperature: temperature(n, sCycle, ts),
     humidity: round1(50 + (n - 1) * 3 - (temperature(n, sCycle, ts) - 33) * 1.2 + noise(ts, 10 + n)),
   });
   return {
     timestamp: formatWib(ts),
-    pzem: { v, i, p, e_wh: eWh, e_kwh: eWh / 1000, f: 50, pf, alarm },
+    pzem: { v, i, f: 50 },
+    pm,
     md02: { '1': md(0), '2': md(1), '3': md(2) },
     control: { k1: k[0], k2: k[1], k3: k[2] },
     mcbClosedStatus: mcb,

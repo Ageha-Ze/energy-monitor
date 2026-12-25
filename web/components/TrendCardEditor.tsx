@@ -52,7 +52,7 @@ export function CardEditor({ cards, index, onChange }: { cards: TrendCardConfig[
                 }`}
               >
                 <span className="inline-block h-2.5 w-2.5 rounded-sm" style={{ background: prm.color }} aria-hidden="true" />
-                {prm.label.replace(/^(Suhu|Kelembaban) /, '')}
+                {prm.label.replace(/^(Suhu|Kelembaban) | (PLN|PZEM)$/g, '')}
                 {prm.unit ? <span className="text-muted">{prm.unit}</span> : null}
               </button>
             );

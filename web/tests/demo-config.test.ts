@@ -36,14 +36,19 @@ describe('demo generator', () => {
       expect(r.ok, `ts ${ts}`).toBe(true);
     }
   });
-  it('is deterministic and follows hysteresis, MCB trip, and PZEM alarm', () => {
+  it('is deterministic and follows hysteresis and MCB trip with the new payload', () => {
     expect(demoReadingAt(T0 + 42)).toEqual(demoReadingAt(T0 + 42));
     const evs = demoEvents(T0, T0 + DEMO_CYCLE_S);
     const types = evs.map((e) => e.type);
     expect(types).toContain('room_hot');
     expect(types).toContain('mcb_trip');
     expect(types).toContain('mcb_restored');
-    expect(types).toContain('pzem_alarm');
+    expect(types).not.toContain('pzem_alarm');
+    const sample = demoReadingAt(T0 + 42);
+    expect([sample.p, sample.e_wh, sample.pf, sample.pzem_alarm]).toEqual([null, null, null, null]);
+    expect(sample.pm_v).toBeGreaterThan(200);
+    expect(sample.pm_i).not.toBeNull();
+    expect(sample.pm_f).toBe(0);
     expect(types).toContain('fan_blocked');
     // One room_hot per room per cycle despite noise (hysteresis).
     expect(types.filter((t) => t === 'room_hot')).toHaveLength(3);

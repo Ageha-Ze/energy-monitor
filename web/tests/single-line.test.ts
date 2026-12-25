@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { Reading } from '@/lib/contract';
-import { fanStatus, singleLineState } from '@/lib/single-line';
+import { fanStatus, plnRows, pzemRows, singleLineState } from '@/lib/single-line';
 
 const base: Reading = {
   ts: 1, ts_wib: '2026-12-20 10:00:00', v: 220, i: 0.5, p: 90, e_wh: 100, f: 50, pf: 0.9, pzem_alarm: 0,
-  t1: 30, h1: 60, t2: 31, h2: 61, t3: 32, h3: 62, k1: 0, k2: 0, k3: 0, mcb: 1, fan1: 0, fan2: 0, fan3: 0, extra: null,
+  t1: 30, h1: 60, t2: 31, h2: 61, t3: 32, h3: 62, k1: 0, k2: 0, k3: 0, mcb: 1, fan1: 0, fan2: 0, fan3: 0, extra: null, pm_v: null, pm_i: null, pm_f: null,
 };
 const ok = { stale: false, frozen: false };
 const mk = (o: Partial<Reading>): Reading => ({ ...base, ...o });
@@ -99,5 +99,19 @@ describe('fanStatus', () => {
     expect(fanStatus(false, false, true).text).toBe('Mati');
     expect(fanStatus(false, false, false).text).toBe('Mati');
     expect(fanStatus(true, false, false)).toEqual({ text: 'MCB trip', tone: 'crit' });
+  });
+});
+
+describe('meter rows', () => {
+  const fresh = { ...base, p: null, e_wh: null, pf: null, pzem_alarm: null, pm_v: 226.1, pm_i: 0, pm_f: 0 };
+  it('shows the three PLN meter values, zero frequency included', () => {
+    expect(plnRows(fresh)).toEqual([['Tegangan', '226,1', 'V'], ['Arus', '0,000', 'A'], ['Frekuensi', '0,0', 'Hz']]);
+    expect(plnRows({ ...fresh, pm_f: null }).map((r) => r[0])).toEqual(['Tegangan', 'Arus']);
+    expect(plnRows(null).map((r) => r[1])).toEqual(['-', '-']);
+  });
+  it('hides PZEM power, energy and power factor when absent', () => {
+    expect(pzemRows(fresh).map((r) => r[0])).toEqual(['Tegangan', 'Arus', 'Frekuensi']);
+    expect(pzemRows(null).map((r) => r[0])).toEqual(['Tegangan', 'Arus', 'Frekuensi']);
+    expect(pzemRows(base).map((r) => r[0])).toEqual(['Tegangan', 'Arus', 'Daya', 'Energi', 'Frekuensi', 'Faktor daya']);
   });
 });

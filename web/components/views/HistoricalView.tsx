@@ -12,6 +12,9 @@ import { EmptyState, Panel, Skeleton } from '../ui';
 
 const HEADERS: ReadonlyArray<{ label: string; num?: boolean }> = [
   { label: 'Waktu (WIB)' },
+  { label: 'PLN V', num: true },
+  { label: 'PLN A', num: true },
+  { label: 'PLN Hz', num: true },
   { label: 'Tegangan (V)', num: true },
   { label: 'Arus (A)', num: true },
   { label: 'Daya (W)', num: true },
@@ -43,6 +46,9 @@ function Row({ r }: { r: TableRow }) {
   return (
     <tr className="odd:bg-panel even:bg-panel-2">
       <th scope="row" className={`${td} text-left font-normal num`}>{r.time}</th>
+      <td className={tdNum}>{r.plnV}</td>
+      <td className={tdNum}>{r.plnI}</td>
+      <td className={tdNum}>{r.plnF}</td>
       <td className={tdNum}>{r.v}</td>
       <td className={tdNum}>{r.i}</td>
       <td className={tdNum}>{r.p}</td>
@@ -117,7 +123,7 @@ export function HistoricalView() {
         ) : (
           <>
             <div className="max-h-[70vh] overflow-auto r-card border border-line">
-              <table className="w-full min-w-[1400px] text-sm">
+              <table className="w-full min-w-[1600px] text-sm">
                 <caption className="sr-only">Tabel pembacaan historis, terbaru di atas</caption>
                 <thead className="sticky top-0 z-10">
                   <tr className="bg-head-cell text-[11px] font-bold uppercase tracking-wider text-white">

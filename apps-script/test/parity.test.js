@@ -17,6 +17,7 @@ const NOW = manifest().reference_now;
 for (const c of manifest().cases) {
   test(`parity fixture ${c.file}`, () => {
     const isText = c.file.endsWith('.txt');
+    const NOW = c.now ?? manifest().reference_now;
     const run = (m) => {
       if (c.kind === 'gateway') {
         return isText ? m.normalizeGatewayRaw(fixtureText(c.file), { nowS: NOW }) : m.normalizeGatewayPayload(fixture(c.file), { nowS: NOW });
@@ -30,6 +31,13 @@ for (const c of manifest().cases) {
     else assert.equal(a.code, c.expect);
   });
 }
+
+test('parity extra: bersarang dan melebihi batas', () => {
+  const p = fixture('valid/gateway.nested-extra.json');
+  for (const x of [p, { ...p, pm: { note: 'x'.repeat(5000) } }, { ...p, pzem: {}, pm: {} }]) {
+    assert.deepEqual(plain(G.normalizeGatewayPayload(x, { nowS: NOW })), plain(core.normalizeGatewayPayload(x, { nowS: NOW })));
+  }
+});
 
 test('parity deriveEvents fixtures (tanpa state) dan hasil yang diharapkan', () => {
   for (const c of fixture('derive/events.json').cases) {

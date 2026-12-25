@@ -1,0 +1,33 @@
+{
+  "timestamp": "2026-12-25 19:44:10",
+  "pzem": {
+    "v": 226.3,
+    "i": 0.051,
+    "f": 50
+  },
+  "pm": {
+    "v": 226.1,
+    "i": 0,
+    "f": 0
+  },
+  "md02": {
+    "1": {
+      "temperature": 31.8,
+      "humidity": 67
+    },
+    "2": {
+      "temperature": 31.9,
+      "humidity": 66
+    },
+    "3": {
+      "temperature": 31.9,
+      "humidity": 68.1
+    }
+  },
+  "control": {
+    "k1": 0,
+    "k2": 0,
+    "k3": 0
+  },
+  "mcbClosedStatus": 1
+}

@@ -6,14 +6,20 @@ export type Nullable<T> = T | null;
 
 /** Payload mentah gateway. Properti tingkat atas tak dikenal diizinkan. */
 export interface GatewayPzem {
-  v: Nullable<number>;
-  i: Nullable<number>;
-  p: Nullable<number>;
-  e_wh: Nullable<number>;
-  e_kwh: Nullable<number>;
-  f: Nullable<number>;
-  pf: Nullable<number>;
-  alarm: Nullable<Bit>;
+  v?: Nullable<number>;
+  i?: Nullable<number>;
+  p?: Nullable<number>;
+  e_wh?: Nullable<number>;
+  e_kwh?: Nullable<number>;
+  f?: Nullable<number>;
+  pf?: Nullable<number>;
+  alarm?: Nullable<Bit>;
+}
+/** Power meter PLN. */
+export interface GatewayPm {
+  v?: Nullable<number>;
+  i?: Nullable<number>;
+  f?: Nullable<number>;
 }
 export interface GatewayMd02Sensor {
   temperature: Nullable<number>;
@@ -29,6 +35,7 @@ export interface GatewayTelemetry {
   /** YYYY-MM-DD HH:mm:ss, WIB */
   timestamp: string;
   pzem: GatewayPzem;
+  pm?: GatewayPm;
   md02: { '1': GatewayMd02Sensor; '2': GatewayMd02Sensor; '3': GatewayMd02Sensor };
   control: GatewayControl;
   mcbClosedStatus: Bit | boolean;
@@ -59,8 +66,12 @@ export interface Reading {
   fan1: Bit;
   fan2: Bit;
   fan3: Bit;
-  /** JSON string properti tingkat atas tak dikenal, atau null */
+  /** JSON string properti tak dikenal (tingkat atas, serta di dalam pzem, pm, md02, control), atau null */
   extra: Nullable<string>;
+  /** Power meter PLN, null bila gateway tidak mengirim pm */
+  pm_v: Nullable<number>;
+  pm_i: Nullable<number>;
+  pm_f: Nullable<number>;
 }
 
 /** Baris sheet readings. */
@@ -100,6 +111,9 @@ export interface Reading1m {
   fan1_last: Bit;
   fan2_last: Bit;
   fan3_last: Bit;
+  pm_v_avg: Nullable<number>;
+  pm_i_avg: Nullable<number>;
+  pm_f_avg: Nullable<number>;
 }
 
 export type EventType =
@@ -227,4 +241,6 @@ export interface ExportCsvData {
 /** State histeresis suhu untuk deriveEvents. */
 export interface EventState {
   hot: [boolean, boolean, boolean];
+  /** true bila alarm PZEM terakhir yang diketahui aktif */
+  alarm?: boolean;
 }

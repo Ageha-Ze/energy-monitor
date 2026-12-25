@@ -4,7 +4,7 @@ import { formatWibStamp, newestFirst, pageSlice, tableResolution, toTableRow } f
 
 const base: ChartRow = {
   ts: 1_797_000_000, t1: 35.5, t2: 36, t3: null, t1Band: null, t2Band: null, t3Band: null,
-  h1: 50.25, h2: 51, h3: null, v: 220.5, i: 1.234, p: 271.6, e_wh: 1234, pf: 0.95,
+  h1: 50.25, h2: 51, h3: null, v: 220.5, i: 1.234, f: 50, pm_v: 226.1, pm_i: 0, pm_f: 0, p: 271.6, e_wh: 1234, pf: 0.95,
   fan1: 0, fan2: 1, fan3: null, mcb: 1,
 };
 
@@ -23,6 +23,8 @@ describe('history-table', () => {
   it('maps a row with decimal comma, hot flags and status text', () => {
     const r = toTableRow(base);
     expect(r.v).toBe('220,5');
+    expect([r.plnV, r.plnI, r.plnF, r.f]).toEqual(['226,1', '0,00', '0,0', '50,0']);
+    expect([toTableRow({ ...base, pm_v: null, p: null, pf: null }).plnV, toTableRow({ ...base, p: null }).p]).toEqual(['-', '-']);
     expect(r.i).toBe('1,23');
     expect(r.temps).toEqual(['35,5', '36,0', '-']);
     expect(r.hot).toEqual([false, true, false]);

@@ -10,7 +10,7 @@ const T0 = G.parseWibTimestamp('2026-12-20 12:00:00');
 function rd(ts, o) {
   return Object.assign({
     ts, ts_wib: G.formatWib(ts), v: 220, i: 0.05, p: 3, e_wh: 70, f: 50, pf: 0.3, pzem_alarm: 0,
-    t1: 30, h1: 60, t2: 31, h2: 61, t3: 32, h3: 62, k1: 0, k2: 0, k3: 0, mcb: 1, fan1: 0, fan2: 0, fan3: 0, extra: null,
+    t1: 30, h1: 60, t2: 31, h2: 61, t3: 32, h3: 62, k1: 0, k2: 0, k3: 0, mcb: 1, fan1: 0, fan2: 0, fan3: 0, extra: null, pm_v: null, pm_i: null, pm_f: null,
   }, o);
 }
 function gw(ts, o) {

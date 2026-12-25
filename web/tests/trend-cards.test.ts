@@ -3,6 +3,7 @@ import {
   axisIndexOf, axisUnits, canAddParam, cardTitle, defaultCards, hasTemperature, moveCard, newCardId, parseCards, sanitizeParams, toggleParam,
 } from '@/lib/trend-cards';
 import { TREND_PARAMS, getParam } from '@/lib/trend-params';
+import { emptyKeys } from '@/lib/series';
 
 describe('catalog', () => {
   it('has unique ids and colours and an accessor per param', () => {
@@ -11,6 +12,7 @@ describe('catalog', () => {
     const row = { t1: 31.5, v: 220 } as never;
     expect(getParam('temp1')?.accessor(row)).toBe(31.5);
     expect(getParam('pzem_v')?.accessor(row)).toBe(220);
+    expect(getParam('pln_v')?.accessor({ pm_v: 226 } as never)).toBe(226);
   });
 });
 
@@ -19,7 +21,7 @@ describe('default config', () => {
     for (const c of defaultCards()) {
       expect(sanitizeParams(c.params)).toEqual(c.params);
     }
-    expect(defaultCards().map((c) => c.id)).toEqual(['suhu', 'lembab', 'daya', 'tegangan', 'energi']);
+    expect(defaultCards().map((c) => c.id)).toEqual(['suhu', 'lembab', 'tegangan-banding', 'arus-banding', 'tegangan']);
   });
 });
 
@@ -77,7 +79,7 @@ describe('helpers', () => {
   it('builds titles', () => {
     expect(cardTitle({ id: 'x', title: 'Mine', params: [] })).toBe('Mine');
     expect(cardTitle({ id: 'x', params: [] })).toBe('Kartu baru');
-    expect(cardTitle({ id: 'x', params: ['pzem_v', 'pzem_i'] })).toBe('Tegangan dan Arus');
+    expect(cardTitle({ id: 'x', params: ['pzem_v', 'pzem_i'] })).toBe('Tegangan PZEM dan Arus PZEM');
     expect(cardTitle({ id: 'x', params: ['temp1', 'temp2', 'temp3'] })).toBe('3 parameter');
   });
 
@@ -90,5 +92,12 @@ describe('helpers', () => {
 
   it('generates unused ids', () => {
     expect(newCardId([{ id: 'kartu-2', params: [] }])).toBe('kartu-3');
+  });
+});
+
+describe('emptyKeys', () => {
+  it('lists series without any value in the range', () => {
+    const rows = [{ v: 1, p: null, pm_v: null }, { v: null, p: null, pm_v: 220 }] as never;
+    expect(emptyKeys(rows, ['v', 'p', 'pm_v'])).toEqual(['p']);
   });
 });

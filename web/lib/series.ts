@@ -19,8 +19,14 @@ export interface ChartRow {
   h1: number | null;
   h2: number | null;
   h3: number | null;
+  /** PZEM voltage, current, frequency. */
   v: number | null;
   i: number | null;
+  f: number | null;
+  /** PLN meter (Panel LVMDP). */
+  pm_v: number | null;
+  pm_i: number | null;
+  pm_f: number | null;
   p: number | null;
   e_wh: number | null;
   /** Effective fan state per room: 1 only if relay is on and MCB is connected. */
@@ -49,7 +55,9 @@ function fromReading(r: Reading): ChartRow {
     t1: r.t1, t2: r.t2, t3: r.t3,
     t1Band: null, t2Band: null, t3Band: null,
     h1: r.h1, h2: r.h2, h3: r.h3,
-    v: r.v, i: r.i, p: r.p, e_wh: r.e_wh, pf: r.pf,
+    v: r.v, i: r.i, f: r.f, p: r.p, e_wh: r.e_wh, pf: r.pf,
+    // `?? null`: an Apps Script deployment older than contract 2.1 omits the PLN fields.
+    pm_v: r.pm_v ?? null, pm_i: r.pm_i ?? null, pm_f: r.pm_f ?? null,
     fan1: r.fan1, fan2: r.fan2, fan3: r.fan3,
     mcb: r.mcb,
   };
@@ -61,7 +69,8 @@ function fromReading1m(r: Reading1m): ChartRow {
     t1: r.t1_avg, t2: r.t2_avg, t3: r.t3_avg,
     t1Band: band(r.t1_min, r.t1_max), t2Band: band(r.t2_min, r.t2_max), t3Band: band(r.t3_min, r.t3_max),
     h1: r.h1_avg, h2: r.h2_avg, h3: r.h3_avg,
-    v: r.v_avg, i: r.i_avg, p: r.p_avg, e_wh: r.e_wh_last, pf: r.pf_avg,
+    v: r.v_avg, i: r.i_avg, f: r.f_avg, p: r.p_avg, e_wh: r.e_wh_last, pf: r.pf_avg,
+    pm_v: r.pm_v_avg ?? null, pm_i: r.pm_i_avg ?? null, pm_f: r.pm_f_avg ?? null,
     fan1: r.fan1_last, fan2: r.fan2_last, fan3: r.fan3_last,
     // mcb_min is 0 when the MCB tripped at any moment of the minute.
     mcb: r.mcb_min === 0 ? 0 : r.mcb_last,
@@ -72,7 +81,7 @@ function emptyRow(ts: number): ChartRow {
   return {
     ts,
     t1: null, t2: null, t3: null, t1Band: null, t2Band: null, t3Band: null,
-    h1: null, h2: null, h3: null, v: null, i: null, p: null, e_wh: null, pf: null,
+    h1: null, h2: null, h3: null, v: null, i: null, f: null, pm_v: null, pm_i: null, pm_f: null, p: null, e_wh: null, pf: null,
     fan1: null, fan2: null, fan3: null, mcb: null,
   };
 }
@@ -105,6 +114,11 @@ export function normalizeRange(data: RangeData): SeriesData {
   const unique = rows.filter((r, k) => k === 0 || r.ts !== rows[k - 1].ts);
   const hasBand = unique.some((r) => r.t1Band || r.t2Band || r.t3Band);
   return { rows: unique, bucketS, hasBand };
+}
+
+/** Keys whose series has no value at all in the range. */
+export function emptyKeys<K extends keyof ChartRow>(rows: readonly ChartRow[], keys: readonly K[]): K[] {
+  return keys.filter((k) => rows.every((r) => r[k] === null));
 }
 
 // ---------- Status timelines ----------
@@ -171,7 +185,7 @@ export interface FrozenSpan {
   to: number;
 }
 
-const FROZEN_KEYS = ['v', 'i', 'p', 'e_wh', 'pf', 't1', 't2', 't3', 'h1', 'h2', 'h3'] as const;
+const FROZEN_KEYS = ['v', 'i', 'f', 'pm_v', 'pm_i', 'p', 'e_wh', 'pf', 't1', 't2', 't3', 'h1', 'h2', 'h3'] as const;
 
 function sameMeasurements(a: ChartRow, b: ChartRow): boolean {
   return FROZEN_KEYS.every((k) => a[k] === b[k]);

@@ -100,7 +100,7 @@ describe('ranges and WIB inputs', () => {
 
 const row = (ts: number, over: Partial<ChartRow> = {}): ChartRow => ({
   ts, t1: 30, t2: 31, t3: 32, t1Band: null, t2Band: null, t3Band: null, h1: 50, h2: 50, h3: 50,
-  v: 220, i: 0.1, p: 3, e_wh: 100, pf: 0.28, fan1: 0, fan2: 0, fan3: 0, mcb: 1, ...over,
+  v: 220, i: 0.1, f: 50, pm_v: 220, pm_i: 0, pm_f: 0, p: 3, e_wh: 100, pf: 0.28, fan1: 0, fan2: 0, fan3: 0, mcb: 1, ...over,
 });
 
 describe('series', () => {
@@ -161,7 +161,7 @@ describe('series', () => {
     for (let k = 40; k < 45; k++) rows.push(row(k * 5, { t1: 40 + k }));
     expect(frozenSpans(rows, 0)).toEqual([{ from: 50, to: 195 }]);
     const nulls = Array.from({ length: 40 }, (_, k) =>
-      row(k * 5, { t1: null, t2: null, t3: null, h1: null, h2: null, h3: null, v: null, i: null, p: null, e_wh: null, pf: null }));
+      row(k * 5, { t1: null, t2: null, t3: null, h1: null, h2: null, h3: null, v: null, i: null, p: null, e_wh: null, pf: null, f: null, pm_v: null, pm_i: null }));
     expect(frozenSpans(nulls, 0)).toEqual([]);
     expect(frozenSpans(Array.from({ length: 10 }, (_, k) => row(k * 5)), 0)).toEqual([]);
   });

@@ -2,6 +2,15 @@
 
 Web app Google Apps Script yang menerima payload gateway dari Node-RED Mas Danu (`doPost`) dan melayani riwayat untuk route handler server Next.js (`doGet`). Google Spreadsheet menjadi database. Format body, amplop respons, kode error, dan kolom sheet mengikuti kontrak v2 di `docs/data-contract.md` dan `schema/`.
 
+## Update 2026-12-25: payload baru (pm)
+
+Gateway kini mengirim `pzem` hanya berisi `v`, `i`, `f`, ditambah objek `pm` (power meter PLN). Script baru juga toleran: kunci tambahan disimpan di kolom `extra`, kunci `pzem`/`pm` yang hilang menjadi kosong. Script lama menolak semua pesan baru sehingga Sheet berhenti terisi. Yang perlu dilakukan:
+
+1. Tempel ulang isi `Code.gs` dan `Lib.gs` terbaru ke editor Apps Script, simpan.
+2. Deploy, Manage deployments, Edit, Version: New version, Deploy. URL `/exec` dan token tetap sama.
+
+Header bertambah otomatis pada tulisan atau agregasi berikutnya (atau jalankan `setup`): `pm_v`, `pm_i`, `pm_f` di ujung `readings` dan `pm_v_avg`, `pm_i_avg`, `pm_f_avg` di ujung `readings_1m`. Data lama tidak diubah, sel barunya terbaca `null`. Data yang ditolak selama script lama aktif tidak tersimpan, kecuali dikirim ulang dalam 7 hari.
+
 ## Isi folder
 
 | File | Isi |
@@ -111,12 +120,12 @@ Google Sheets menghitung seluruh grid (baris x kolom yang dialokasikan), bukan h
 
 | Sheet | Kolom | Retensi | Baris maksimal | Sel |
 |---|---|---|---|---|
-| `readings` | 24 | 7 hari (dihapus harian, jadi paling lama 8 hari) | 17.280 x 8 = 138.240 | 3.317.760 |
-| `readings_1m` | 30 | 45 hari (paling lama 46) | 1.440 x 46 = 66.240 | 1.987.200 |
+| `readings` | 27 | 7 hari (dihapus harian, jadi paling lama 8 hari) | 17.280 x 8 = 138.240 | 3.732.480 |
+| `readings_1m` | 33 | 45 hari (paling lama 46) | 1.440 x 46 = 66.240 | 2.185.920 |
 | `events` | 7 | 180 hari | asumsi 500 per hari = 90.000 | 630.000 |
-| Total | | | | sekitar 5,94 juta |
+| Total | | | | sekitar 6,55 juta |
 
-Bahkan bila `events` menghasilkan 2000 baris per hari (360.000 baris, 2,52 juta sel), total sekitar 7,83 juta, masih di bawah 10 juta. Jumlah sel aktual disimpan di Script Property `CELL_COUNT` tiap `setup` dan `retentionTrigger`; peringatan ditulis ke log bila lewat 8,5 juta. Retensi bisa diubah lewat Script Properties `RETENTION_RAW_DAYS`, `RETENTION_1M_DAYS`, `RETENTION_EVENTS_DAYS`.
+Bahkan bila `events` menghasilkan 2000 baris per hari (360.000 baris, 2,52 juta sel), total sekitar 8,44 juta, masih di bawah 10 juta. Jumlah sel aktual disimpan di Script Property `CELL_COUNT` tiap `setup` dan `retentionTrigger`; peringatan ditulis ke log bila lewat 8,5 juta. Retensi bisa diubah lewat Script Properties `RETENTION_RAW_DAYS`, `RETENTION_1M_DAYS`, `RETENTION_EVENTS_DAYS`.
 
 Retensi hanya menghapus awalan baris yang berurutan lebih tua dari batas (baca kolom `ts`, hapus per potongan 20000 baris dengan lock per potongan). Data backfill yang tersisip tidak berurutan baru terhapus setelah menjadi awalan. Data lebih tua dari 7 hari tidak bisa di-backfill karena POST menolaknya.
 

@@ -47,6 +47,7 @@ for (const c of manifest.cases) {
   test(`fixture ${c.file} -> ${c.expect} (ajv and manual agree)`, () => {
     const text = read(c.file);
     const isText = c.file.endsWith('.txt');
+    const NOW = c.now ?? manifest.reference_now;
     const a = isText ? validateRaw(c.kind, text, { nowS: NOW }) : validate(c.kind, JSON.parse(text), { nowS: NOW });
     let m;
     if (c.kind === 'gateway') {
@@ -108,6 +109,7 @@ test('normalizeGatewayPayload: real sample 2 gives the expected Reading', () => 
     v: 219.9, i: 0.048, p: 3, e_wh: 74, f: 50, pf: 0.28, pzem_alarm: 0,
     t1: 39.4, h1: 47.4, t2: 37.4, h2: 51.2, t3: 38.2, h3: 50.7,
     k1: 1, k2: 1, k3: 1, mcb: 0, fan1: 0, fan2: 0, fan3: 0, extra: null,
+    pm_v: null, pm_i: null, pm_f: null,
   });
 });
 
@@ -163,6 +165,62 @@ test('top-level unknown properties never invalidate', () => {
   p.anything = { nested: [1, 2, 3] };
   assert.equal(normalizeGatewayPayload(p, { nowS: NOW }).ok, true);
   assert.equal(validate('gateway', p, { nowS: NOW }).ok, true);
+});
+
+test('payload 2026-12-25: pzem ringkas dan pm', () => {
+  const c = manifest.cases.find((x) => x.file === 'valid/gateway.real-2026-12-25-pm.json');
+  const r = normalizeGatewayPayload(JSON.parse(read(c.file)), { nowS: c.now }).reading;
+  assert.deepEqual([r.v, r.i, r.f, r.p, r.e_wh, r.pf, r.pzem_alarm], [226.3, 0.051, 50, null, null, null, null]);
+  assert.deepEqual([r.pm_v, r.pm_i, r.pm_f, r.extra], [226.1, 0, 0, null]);
+  const noPm = normalizeGatewayPayload(JSON.parse(read('valid/gateway.no-pm.json')), { nowS: NOW }).reading;
+  assert.deepEqual([noPm.pm_v, noPm.pm_i, noPm.pm_f], [null, null, null]);
+});
+
+test('pzem_alarm null: tanpa event dan tanpa flapping', () => {
+  const base = { ...JSON.parse(read('derive/events.json')).cases[0].curr, pzem_alarm: 0 };
+  const seq = [0, 1, null, null, 1, null, 0, null];
+  let prev = null;
+  let state = null;
+  const got = [];
+  for (const pzem_alarm of seq) {
+    const curr = { ...base, pzem_alarm };
+    const r = deriveEvents(prev, curr, state);
+    got.push(...r.events.map((e) => e.type).filter((t) => t.startsWith('pzem')));
+    prev = curr;
+    state = r.state;
+  }
+  assert.deepEqual(got, ['pzem_alarm', 'pzem_alarm_cleared']);
+});
+
+test('isFrozen: null diabaikan, pm_v dan f ikut dihitung', () => {
+  const base = JSON.parse(read('derive/frozen.json')).cases[0].readings[0];
+  const make = (a, b) => [{ ...base, ...a, ts: 0 }, { ...base, ...b, ts: 200 }];
+  assert.equal(isFrozen(make({ p: null }, {})), true);
+  assert.equal(isFrozen(make({ pm_v: 226 }, { pm_v: 227 })), false);
+  assert.equal(isFrozen(make({ pm_i: 0 }, { pm_i: 0.1 })), false);
+  assert.equal(isFrozen(make({ f: 50 }, { f: 49.9 })), false);
+  const empty = Object.fromEntries(['v', 'i', 'p', 'e_wh', 'f', 'pf', 't1', 'h1', 't2', 'h2', 't3', 'h3'].map((k) => [k, null]));
+  assert.equal(isFrozen(make(empty, empty)), false);
+});
+
+test('kunci tak dikenal di objek bersarang disimpan di extra, kunci pzem/pm yang hilang jadi null', () => {
+  const p = JSON.parse(read('valid/gateway.nested-extra.json'));
+  const r = normalizeGatewayPayload(p, { nowS: NOW }).reading;
+  assert.deepEqual(JSON.parse(r.extra), {
+    pzem: { foo: 1 }, pm: { p: 12.5 }, md02: { 4: { temperature: 30 }, 1: { battery: 90 } }, control: { k5: 1 }, gateway_fw: '2.0',
+  });
+  const empty = normalizeGatewayPayload({ ...p, pzem: {}, pm: {} }, { nowS: NOW });
+  assert.equal(validate('gateway', { ...p, pzem: {}, pm: {} }, { nowS: NOW }).ok, true);
+  assert.deepEqual([empty.reading.v, empty.reading.i, empty.reading.f, empty.reading.pm_v, empty.reading.pm_i, empty.reading.pm_f], [null, null, null, null, null, null]);
+});
+
+test('extra yang melebihi batas dibuang tanpa menolak payload', () => {
+  const p = JSON.parse(read('valid/gateway.nested-extra.json'));
+  p.pm.note = 'x'.repeat(5000);
+  const r = normalizeGatewayPayload(p, { nowS: NOW });
+  assert.equal(r.ok, true);
+  assert.equal(r.reading.extra, null);
+  assert.equal(validate('reading', r.reading).ok, true);
 });
 
 // ---- deriveEvents ----
@@ -265,20 +323,24 @@ test('TypeScript key sets match schema properties', () => {
     if (requiredAll) assert.deepEqual([...schemaObj.required].sort(), props, `${label}: required`);
   };
   const gp = gatewayTelemetrySchema.properties;
-  sameKeys(keys.PZEM_KEYS, gp.pzem, 'pzem');
+  sameKeys(keys.PZEM_KEYS, gp.pzem, 'pzem', false);
+  sameKeys(keys.PM_KEYS, gp.pm, 'pm', false);
+  assert.equal(gp.pzem.required, undefined);
+  assert.equal(gp.pm.required, undefined);
   sameKeys(keys.MD02_KEYS, gatewayTelemetrySchema.$defs.md02Sensor, 'md02');
   sameKeys(keys.CONTROL_KEYS, gp.control, 'control', false);
   assert.deepEqual([...gp.control.required].sort(), ['k1', 'k2', 'k3']);
   sameKeys(keys.READING_KEYS, readingSchema, 'reading');
   sameKeys(keys.EVENT_KEYS, eventSchema, 'event');
   assert.equal(gatewayTelemetrySchema.additionalProperties, true);
-  for (const o of [gp.pzem, gp.md02, gp.control, gatewayTelemetrySchema.$defs.md02Sensor, readingSchema, eventSchema]) {
-    assert.equal(o.additionalProperties, false);
-  }
+  for (const o of [gp.pzem, gp.pm, gp.md02, gp.control, gatewayTelemetrySchema.$defs.md02Sensor]) assert.equal(o.additionalProperties, true);
+  for (const o of [readingSchema, eventSchema]) assert.equal(o.additionalProperties, false);
 });
 
 test('sheet columns match types', () => {
-  const stored = [...Object.keys(keys.READING_KEYS), 'received_at'];
+  // kolom pm_* ditambahkan di ujung sheet, sesudah received_at
+  const fields = Object.keys(keys.READING_KEYS).filter((k) => !k.startsWith('pm_'));
+  const stored = [...fields, 'received_at', 'pm_v', 'pm_i', 'pm_f'];
   assert.deepEqual(READING_COLUMNS, stored);
   assert.deepEqual(READING_1M_COLUMNS, Object.keys(keys.READING_1M_KEYS));
   assert.deepEqual(EVENT_COLUMNS, [...Object.keys(keys.EVENT_KEYS), 'received_at']);

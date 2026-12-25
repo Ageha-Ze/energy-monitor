@@ -34,7 +34,6 @@ import type { EventsParams, ExportParams, RangeParams } from '../params';
 
 const STEP = 5;
 const EVENT_LOOKBACK_S = 14 * 86400;
-const ENERGY_EPOCH = 1_780_000_000;
 
 export interface DemoContext {
   tripFrom: number;
@@ -90,20 +89,22 @@ export function demoReading(ts: number, ctx: DemoContext, scanStep = STEP): Read
   const k: Bit[] = [relayAt(1, m, scanStep), relayAt(2, m, scanStep), relayAt(3, m, scanStep)];
   const fan = k.map((x) => (x === 1 && mcb === 1 ? 1 : 0)) as Bit[];
   const fanCount = fan.reduce<number>((s, x) => s + x, 0);
-  const p = Math.max(0, Math.round(3 + 36 * fanCount + 1.5 * noise(Math.floor(m / STEP) + 11)));
+  const i = Math.round((0.05 + 0.13 * fanCount + 0.003 * noise(Math.floor(m / STEP) + 11)) * 1000) / 1000;
   const v = r1(219.5 + 1.2 * Math.sin(m / 700) + 0.3 * noise(Math.floor(m / STEP) + 5));
-  const pf = fanCount === 0 ? 0.28 : Math.round((0.55 + 0.1 * fanCount) * 100) / 100;
   const t = ([1, 2, 3] as const).map((n) => demoTemp(n, m));
   return {
     ts,
     ts_wib: formatWib(ts),
     v,
-    i: Math.round((p / (v * pf)) * 1000) / 1000,
-    p,
-    e_wh: Math.floor((45 * (m - ENERGY_EPOCH)) / 3600),
+    i,
     f: 50,
-    pf,
-    pzem_alarm: 0,
+    p: null,
+    e_wh: null,
+    pf: null,
+    pzem_alarm: null,
+    pm_v: r1(v - 0.2 + 0.2 * noise(Math.floor(m / STEP) + 8)),
+    pm_i: Math.round((i * 1.15 + 0.004 * noise(Math.floor(m / STEP) + 9)) * 1000) / 1000,
+    pm_f: 0,
     t1: t[0], h1: r1(50 - 2.5 * (t[0] - 35.5) + 0.3 * noise(Math.floor(m / STEP) + 21)),
     t2: t[1], h2: r1(51 - 2.5 * (t[1] - 35.5) + 0.3 * noise(Math.floor(m / STEP) + 22)),
     t3: t[2], h3: r1(50.5 - 2.5 * (t[2] - 35.5) + 0.3 * noise(Math.floor(m / STEP) + 23)),
@@ -145,7 +146,8 @@ function minuteBucket(ts: number, perMin: number, ctx: DemoContext): Reading1m {
   return {
     ts, ts_wib: formatWib(ts), count: rows.length,
     v_avg: avg(rows, 'v'), i_avg: avg(rows, 'i'), p_avg: avg(rows, 'p'), e_wh_last: last.e_wh,
-    f_avg: avg(rows, 'f'), pf_avg: avg(rows, 'pf'), pzem_alarm_max: 0,
+    f_avg: avg(rows, 'f'), pf_avg: avg(rows, 'pf'), pzem_alarm_max: null,
+    pm_v_avg: avg(rows, 'pm_v'), pm_i_avg: avg(rows, 'pm_i'), pm_f_avg: avg(rows, 'pm_f'),
     t1_avg: avg(rows, 't1'), t1_min: ext(rows, 't1', Math.min), t1_max: ext(rows, 't1', Math.max), h1_avg: avg(rows, 'h1'),
     t2_avg: avg(rows, 't2'), t2_min: ext(rows, 't2', Math.min), t2_max: ext(rows, 't2', Math.max), h2_avg: avg(rows, 'h2'),
     t3_avg: avg(rows, 't3'), t3_min: ext(rows, 't3', Math.min), t3_max: ext(rows, 't3', Math.max), h3_avg: avg(rows, 'h3'),
@@ -179,13 +181,13 @@ function ext1m(rows: readonly Reading1m[], key: keyof Reading1m, fn: (a: number,
 /** Combines minute buckets into a coarser bucket (count-weighted averages), like Apps Script does. */
 function combine(ts: number, rows: readonly Reading1m[]): Reading1m {
   const last = rows[rows.length - 1];
-  const keys = ['v_avg', 'i_avg', 'p_avg', 'f_avg', 'pf_avg', 't1_avg', 'h1_avg', 't2_avg', 'h2_avg', 't3_avg', 'h3_avg'] as const;
+  const keys = ['v_avg', 'i_avg', 'p_avg', 'f_avg', 'pf_avg', 'pm_v_avg', 'pm_i_avg', 'pm_f_avg', 't1_avg', 'h1_avg', 't2_avg', 'h2_avg', 't3_avg', 'h3_avg'] as const;
   const out: Record<string, number | null> = {};
   for (const k of keys) out[k] = wavg(rows, k);
   return {
     ...(out as Pick<Reading1m, (typeof keys)[number]>),
     ts, ts_wib: formatWib(ts), count: rows.reduce((s, r) => s + r.count, 0),
-    e_wh_last: last.e_wh_last, pzem_alarm_max: 0,
+    e_wh_last: last.e_wh_last, pzem_alarm_max: null,
     t1_min: ext1m(rows, 't1_min', Math.min), t1_max: ext1m(rows, 't1_max', Math.max),
     t2_min: ext1m(rows, 't2_min', Math.min), t2_max: ext1m(rows, 't2_max', Math.max),
     t3_min: ext1m(rows, 't3_min', Math.min), t3_max: ext1m(rows, 't3_max', Math.max),
@@ -231,7 +233,7 @@ export function demoAllEvents(now: number): PanelEvent[] {
     const t = ([1, 2, 3] as const).map((n) => demoTemp(n, m));
     for (let i = 0; i < 3; i++) relay[i] = t[i] >= FAN_ON_C ? 1 : t[i] < FAN_OFF_C ? 0 : relay[i];
     const cur = {
-      ts, ts_wib: '', t1: t[0], t2: t[1], t3: t[2], k1: relay[0], k2: relay[1], k3: relay[2], mcb, pzem_alarm: 0,
+      ts, ts_wib: '', t1: t[0], t2: t[1], t3: t[2], k1: relay[0], k2: relay[1], k3: relay[2], mcb, pzem_alarm: null,
     } as unknown as Reading;
     // Compare cheaply first; only build the timestamp text when something happens.
     cur.ts_wib = formatWib(ts);

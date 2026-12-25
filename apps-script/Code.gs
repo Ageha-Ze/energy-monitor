@@ -117,7 +117,7 @@ function readTs_(sheet) {
 function readRows_(sheet, runs, ncols) {
   var out = [];
   runs.forEach(function (run) {
-    var vals = sheet.getRange(run[0] + 2, 1, run[1], ncols).getValues();
+    var vals = sheet.getRange(run[0] + 2, 1, run[1], Math.min(ncols, sheet.getMaxColumns())).getValues();
     for (var i = 0; i < vals.length; i++) out.push(vals[i]);
   });
   return out;
@@ -127,7 +127,20 @@ function readTail_(sheet, n, ncols) {
   var last = sheet.getLastRow();
   if (last < 2) return [];
   var cnt = Math.min(n, last - 1);
-  return sheet.getRange(last - cnt + 1, 1, cnt, ncols).getValues();
+  return sheet.getRange(last - cnt + 1, 1, cnt, Math.min(ncols, sheet.getMaxColumns())).getValues();
+}
+
+/**
+ * Lengkapi sel header yang belum ada di ujung kanan (kolom baru dari versi script baru).
+ * Data dan header lama tidak diubah. Dipanggil hanya di jalur tulis, di dalam lock.
+ */
+function ensureHeaders_(sheet, header) {
+  var n = header.length;
+  if (sheet.getMaxColumns() < n) sheet.insertColumnsAfter(sheet.getMaxColumns(), n - sheet.getMaxColumns());
+  var current = sheet.getRange(1, 1, 1, n).getValues()[0];
+  var filled = n;
+  while (filled > 0 && current[filled - 1] === '') filled--;
+  if (filled < n) sheet.getRange(1, filled + 1, 1, n - filled).setValues([header.slice(filled)]);
 }
 
 /** Tambah baris di akhir. Format teks dipasang sebelum nilai agar "2026-12-20 15:54:00" tidak diubah jadi tanggal. */
@@ -213,6 +226,7 @@ function processBatch_(items, nowS) {
   var plan = planBatch(items, nowS, known, prev, state);
 
   if (plan.readings.length) {
+    ensureHeaders_(readingsSheet, READING_COLUMNS);
     appendRows_(readingsSheet, plan.readings.map(function (r) { return readingToRow(r, nowS); }), READINGS_TEXT_COLS);
   }
   if (plan.events.length) {
@@ -361,7 +375,7 @@ function readEvents_(from, to) {
   var idx = matchingIndices(readTs_(sheet), from, to);
   return readRows_(sheet, indexRuns(idx), EVENT_COLUMNS.length).map(function (row) {
     var ev = rowToEvent(row);
-    return { ev: ev, received_at: rowReceivedAt(row) };
+    return { ev: ev, received_at: eventReceivedAt(row) };
   });
 }
 
@@ -424,6 +438,8 @@ function runAggregation_(nowS) {
   var R = sheet_(ss, SHEET_NAMES.readings);
   var M = sheet_(ss, SHEET_NAMES.readings_1m);
   var props = PropertiesService.getScriptProperties();
+  ensureHeaders_(R, READING_COLUMNS);
+  ensureHeaders_(M, READING_1M_COLUMNS);
   var tsCol = readTs_(R);
   if (!tsCol.length) return { minutes: 0 };
 

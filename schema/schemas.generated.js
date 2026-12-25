@@ -4,7 +4,7 @@ export const gatewayTelemetrySchema = {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://datacenter-panel.local/schema/gateway-telemetry.schema.json",
   "title": "Payload mentah gateway panel datacenter",
-  "description": "Topik datacenter/panel/smart_edge_module/telemetry. Properti tingkat atas yang tidak dikenal diizinkan (power meter menyusul). Pemeriksaan tanggal kalender, jendela waktu (TS_MAX_FUTURE_S, POST_MAX_PAST_S), dan batas 4 KB dilakukan di kode, bukan di schema.",
+  "description": "Topik datacenter/panel/smart_edge_module/telemetry. Properti tingkat atas yang tidak dikenal diizinkan. Kunci tak dikenal di objek bersarang juga diizinkan (disimpan di Reading.extra), dan kunci pzem serta pm boleh tidak ada (null). pm (power meter PLN) opsional. Pemeriksaan tanggal kalender, jendela waktu (TS_MAX_FUTURE_S, POST_MAX_PAST_S), dan batas 4 KB dilakukan di kode, bukan di schema.",
   "type": "object",
   "required": [
     "timestamp",
@@ -21,17 +21,7 @@ export const gatewayTelemetrySchema = {
     },
     "pzem": {
       "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "v",
-        "i",
-        "p",
-        "e_wh",
-        "e_kwh",
-        "f",
-        "pf",
-        "alarm"
-      ],
+      "additionalProperties": true,
       "properties": {
         "v": {
           "description": "Tegangan, V",
@@ -104,9 +94,43 @@ export const gatewayTelemetrySchema = {
         }
       }
     },
+    "pm": {
+      "description": "Opsional, power meter PLN",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "v": {
+          "description": "Tegangan PLN, V",
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 300
+        },
+        "i": {
+          "description": "Arus PLN, A",
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 100
+        },
+        "f": {
+          "description": "Frekuensi PLN, Hz (saat ini selalu 0)",
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 70
+        }
+      }
+    },
     "md02": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "required": [
         "1",
         "2",
@@ -126,7 +150,7 @@ export const gatewayTelemetrySchema = {
     },
     "control": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "required": [
         "k1",
         "k2",
@@ -177,7 +201,7 @@ export const gatewayTelemetrySchema = {
   "$defs": {
     "md02Sensor": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "required": [
         "temperature",
         "humidity"
@@ -236,7 +260,10 @@ export const readingSchema = {
     "fan1",
     "fan2",
     "fan3",
-    "extra"
+    "extra",
+    "pm_v",
+    "pm_i",
+    "pm_f"
   ],
   "properties": {
     "ts": {
@@ -376,6 +403,24 @@ export const readingSchema = {
         "null"
       ],
       "maxLength": 4096
+    },
+    "pm_v": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "pm_i": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "pm_f": {
+      "type": [
+        "number",
+        "null"
+      ]
     }
   }
 };

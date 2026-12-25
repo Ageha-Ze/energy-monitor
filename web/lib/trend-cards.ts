@@ -7,7 +7,7 @@ export interface TrendCardConfig {
   params: string[];
 }
 
-export const TREND_CARDS_KEY = 'emon-trend-cards-v1';
+export const TREND_CARDS_KEY = 'emon-trend-cards-v2';
 export const MAX_UNITS_PER_CARD = 2;
 export const MAX_CARDS = 12;
 export const MAX_TITLE_LEN = 40;
@@ -16,9 +16,9 @@ export function defaultCards(): TrendCardConfig[] {
   return [
     { id: 'suhu', title: 'Suhu rack', params: ['temp1', 'temp2', 'temp3'] },
     { id: 'lembab', title: 'Kelembaban', params: ['hum1', 'hum2', 'hum3'] },
-    { id: 'daya', title: 'Daya PZEM', params: ['pzem_p'] },
+    { id: 'tegangan-banding', title: 'Tegangan PLN vs PZEM', params: ['pln_v', 'pzem_v'] },
+    { id: 'arus-banding', title: 'Arus PLN vs PZEM', params: ['pln_i', 'pzem_i'] },
     { id: 'tegangan', title: 'Tegangan PZEM', params: ['pzem_v'] },
-    { id: 'energi', title: 'Energi PZEM', params: ['pzem_e'] },
   ];
 }
 

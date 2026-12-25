@@ -5,7 +5,7 @@
 import type { ReactNode } from 'react';
 import type { Reading } from '@/lib/contract';
 import { formatNumber } from '@/lib/format';
-import { singleLineState, type Energy, type RoomLine, type SingleLineState, type WireKey } from '@/lib/single-line';
+import { plnRows, pzemRows, singleLineState, type Energy, type MeterRow, type RoomLine, type SingleLineState, type WireKey } from '@/lib/single-line';
 import type { Tone } from '@/lib/tone';
 import { Panel } from './ui';
 
@@ -103,15 +103,7 @@ function tempText(v: number | null): string {
   return v === null ? '-' : formatNumber(v, 1);
 }
 
-function PzemReadings({ r, x, y, dim, w = 120 }: { r: Reading | null; x: number; y: number; dim: boolean; w?: number }) {
-  const rows: [string, string, string][] = [
-    ['Tegangan', formatNumber(r?.v, 1), 'V'],
-    ['Arus', formatNumber(r?.i, 3), 'A'],
-    ['Daya', formatNumber(r?.p, 1), 'W'],
-    ['Energi', formatNumber(r?.e_wh, 0), 'Wh'],
-    ['Frekuensi', formatNumber(r?.f, 1), 'Hz'],
-    ['Faktor daya', formatNumber(r?.pf, 2), ''],
-  ];
+function MeterTable({ rows, x, y, dim, w = 120 }: { rows: MeterRow[]; x: number; y: number; dim: boolean; w?: number }) {
   return (
     <>
       {rows.map(([n, v, u], i) => (
@@ -144,7 +136,7 @@ function UpsReadings({ x, y, dim, w = 120 }: { x: number; y: number; dim: boolea
   );
 }
 
-const rackLabel =(n: number) => `Rack ${String(n).padStart(2, '0')}`;
+const rackLabel = (n: number) => `Rack ${String(n).padStart(2, '0')}`;
 
 /** Rounded outline with a bold title; draws a panel or room on the diagram. */
 function Group({ x, y, w, h, title, titleX }: { x: number; y: number; w: number; h: number; title: string; titleX?: number }) {
@@ -246,8 +238,7 @@ function WideDiagram({ r, s }: { r: Reading | null; s: SingleLineState }) {
       <Equip name="pln" x={110} y={Y - 40} size={80} on={s.pln === 'on'} />
       <Txt x={150} y={386}>PLN</Txt>
       <State x={150} y={406} tone={s.plnTone}>{s.plnText}</State>
-      {/* PLN meter not installed yet: show "-" until its data arrives. */}
-      <PzemReadings r={null} x={75} y={436} dim={s.dim} />
+      <MeterTable rows={plnRows(r)} x={75} y={436} dim={s.dim} />
 
       <Equip name="ups" x={420} y={Y - 40} size={80} on={s.pln === 'on'} />
       <Txt x={460} y={386}>UPS</Txt>
@@ -255,7 +246,7 @@ function WideDiagram({ r, s }: { r: Reading | null; s: SingleLineState }) {
 
       <Equip name="pzem" x={650} y={Y - 40} size={80} on={s.pln === 'on'} />
       <text x={646} y={386} className="fill-ink font-bold" style={{ fontSize: 14 }}>Power Meter (PZEM)</text>
-      <PzemReadings r={r} x={646} y={436} dim={s.dim} />
+      <MeterTable rows={pzemRows(r)} x={646} y={436} dim={s.dim} />
 
       <Breaker s={s} x={810} y={Y} />
       <Txt x={840} y={266}>CB01</Txt>
@@ -279,7 +270,7 @@ function PortraitDiagram({ r, s }: { r: Reading | null; s: SingleLineState }) {
   const mid = (i: number) => TOPS[i] + BH / 2;
   const R = 8;
   const paths: Record<WireKey, string> = {
-    plnUps: `M${X} 108 V276`,
+    plnUps: `M${X} 168 V276`,
     upsPzem: `M${X} 332 V544`,
     pzemCb: `M${X} 600 V676`,
     cbBus: `M${X} 736 V${mid(2) - R}`,
@@ -288,10 +279,10 @@ function PortraitDiagram({ r, s }: { r: Reading | null; s: SingleLineState }) {
     rack3: `M${X} ${mid(2) - R} Q${X} ${mid(2)} ${X + R} ${mid(2)} H${BX}`,
   };
   return (
-    <svg viewBox="0 0 460 1322" className="mx-auto h-auto w-full max-w-[460px]" role="img" aria-label={s.summary}>
+    <svg viewBox="0 60 460 1262" className="mx-auto h-auto w-full max-w-[460px]" role="img" aria-label={s.summary}>
       <title>{s.summary}</title>
 
-      <Group x={4} y={8} w={452} h={240} title="Panel LVMDP" titleX={72} />
+      <Group x={4} y={68} w={452} h={180} title="Panel LVMDP" titleX={72} />
       <Group x={4} y={262} w={452} h={230} title="Panel UPS" titleX={72} />
       <Group x={4} y={508} w={452} h={254} title="Panel PDU" titleX={72} />
       <Group x={4} y={788} w={452} h={526} title="Server Room" titleX={72} />
@@ -300,10 +291,10 @@ function PortraitDiagram({ r, s }: { r: Reading | null; s: SingleLineState }) {
         <Wire key={k} d={paths[k]} e={w[k]} flow={s.known && !s.dim} />
       ))}
 
-      <Equip name="pln" x={16} y={52} size={56} on={s.pln === 'on'} />
-      <Txt x={LX} y={76} anchor="start">PLN</Txt>
-      <State x={LX} y={98} tone={s.plnTone} anchor="start" size={15}>{s.plnText}</State>
-      <PzemReadings r={null} x={LX} y={132} dim={s.dim} w={130} />
+      <Equip name="pln" x={16} y={112} size={56} on={s.pln === 'on'} />
+      <Txt x={LX} y={136} anchor="start">PLN</Txt>
+      <State x={LX} y={158} tone={s.plnTone} anchor="start" size={15}>{s.plnText}</State>
+      <MeterTable rows={plnRows(r)} x={LX} y={192} dim={s.dim} w={130} />
 
       <Equip name="ups" x={16} y={290} size={56} on={s.pln === 'on'} />
       <Txt x={LX} y={322} anchor="start">UPS</Txt>
@@ -311,7 +302,7 @@ function PortraitDiagram({ r, s }: { r: Reading | null; s: SingleLineState }) {
 
       <Equip name="pzem" x={16} y={544} size={56} on={s.pln === 'on'} />
       <text x={LX} y={570} className="fill-ink font-bold" style={{ fontSize: 14 }}>Power Meter (PZEM)</text>
-      <PzemReadings r={r} x={LX} y={598} dim={s.dim} w={130} />
+      <MeterTable rows={pzemRows(r)} x={LX} y={598} dim={s.dim} w={130} />
 
       <Breaker s={s} x={X} y={676} vertical />
       <Txt x={LX} y={720} anchor="start">CB01</Txt>

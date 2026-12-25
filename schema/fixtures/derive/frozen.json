@@ -412,7 +412,89 @@
       "expect": false
     },
     {
-      "name": "only k and frequency change, measurements frozen",
+      "name": "only k changes, measurements frozen",
+      "minSpanS": 120,
+      "readings": [
+        {
+          "ts": 1797742800,
+          "ts_wib": "2026-12-20 12:00:00",
+          "v": 219.1,
+          "i": 0.042,
+          "p": 2.2,
+          "e_wh": 55,
+          "f": 50,
+          "pf": 0.24,
+          "pzem_alarm": 0,
+          "t1": 31,
+          "h1": 71.3,
+          "t2": 31,
+          "h2": 71.9,
+          "t3": 31,
+          "h3": 74.5,
+          "k1": 0,
+          "k2": 0,
+          "k3": 0,
+          "mcb": 1,
+          "fan1": 0,
+          "fan2": 0,
+          "fan3": 0,
+          "extra": null
+        },
+        {
+          "ts": 1797742860,
+          "ts_wib": "2026-12-20 12:01:00",
+          "v": 219.1,
+          "i": 0.042,
+          "p": 2.2,
+          "e_wh": 55,
+          "f": 50,
+          "pf": 0.24,
+          "pzem_alarm": 0,
+          "t1": 31,
+          "h1": 71.3,
+          "t2": 31,
+          "h2": 71.9,
+          "t3": 31,
+          "h3": 74.5,
+          "k1": 1,
+          "k2": 0,
+          "k3": 0,
+          "mcb": 1,
+          "fan1": 1,
+          "fan2": 0,
+          "fan3": 0,
+          "extra": null
+        },
+        {
+          "ts": 1797742925,
+          "ts_wib": "2026-12-20 12:02:05",
+          "v": 219.1,
+          "i": 0.042,
+          "p": 2.2,
+          "e_wh": 55,
+          "f": 50,
+          "pf": 0.24,
+          "pzem_alarm": 0,
+          "t1": 31,
+          "h1": 71.3,
+          "t2": 31,
+          "h2": 71.9,
+          "t3": 31,
+          "h3": 74.5,
+          "k1": 0,
+          "k2": 0,
+          "k3": 0,
+          "mcb": 1,
+          "fan1": 0,
+          "fan2": 0,
+          "fan3": 0,
+          "extra": null
+        }
+      ],
+      "expect": true
+    },
+    {
+      "name": "frequency changes",
       "minSpanS": 120,
       "readings": [
         {
@@ -491,7 +573,7 @@
           "extra": null
         }
       ],
-      "expect": true
+      "expect": false
     },
     {
       "name": "single reading",

@@ -31,12 +31,13 @@ var EVENT_SEVERITY = {
 };
 var READING_COLUMNS = [
   'ts', 'ts_wib', 'v', 'i', 'p', 'e_wh', 'f', 'pf', 'pzem_alarm',
-  't1', 'h1', 't2', 'h2', 't3', 'h3', 'k1', 'k2', 'k3', 'mcb', 'fan1', 'fan2', 'fan3', 'extra', 'received_at'
+  't1', 'h1', 't2', 'h2', 't3', 'h3', 'k1', 'k2', 'k3', 'mcb', 'fan1', 'fan2', 'fan3', 'extra', 'received_at', 'pm_v', 'pm_i', 'pm_f'
 ];
 var READING_1M_COLUMNS = [
   'ts', 'ts_wib', 'count', 'v_avg', 'i_avg', 'p_avg', 'e_wh_last', 'f_avg', 'pf_avg', 'pzem_alarm_max',
   't1_avg', 't1_min', 't1_max', 'h1_avg', 't2_avg', 't2_min', 't2_max', 'h2_avg', 't3_avg', 't3_min', 't3_max', 'h3_avg',
-  'k1_last', 'k2_last', 'k3_last', 'mcb_last', 'mcb_min', 'fan1_last', 'fan2_last', 'fan3_last'
+  'k1_last', 'k2_last', 'k3_last', 'mcb_last', 'mcb_min', 'fan1_last', 'fan2_last', 'fan3_last',
+  'pm_v_avg', 'pm_i_avg', 'pm_f_avg'
 ];
 var EVENT_COLUMNS = ['ts', 'ts_wib', 'type', 'room', 'severity', 'detail', 'received_at'];
 var SHEET_NAMES = { readings: 'readings', readings_1m: 'readings_1m', events: 'events' };
@@ -81,7 +82,8 @@ function checkTsWindow(ts, nowS, opts) {
 var PZEM_RANGES = {
   v: [0, 300], i: [0, 100], p: [0, 25000], e_wh: [0, Infinity], e_kwh: [0, Infinity], f: [0, 70], pf: [0, 1]
 };
-var KNOWN_TOP = ['timestamp', 'pzem', 'md02', 'control', 'mcbClosedStatus'];
+var KNOWN_TOP = ['timestamp', 'pzem', 'md02', 'control', 'mcbClosedStatus', 'pm'];
+var PM_KEYS = ['v', 'i', 'f'];
 
 function isObj_(x) { return x !== null && typeof x === 'object' && !Array.isArray(x); }
 function has_(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
@@ -99,10 +101,13 @@ function numOrNull_(obj, key, range, path, errors) {
   return x;
 }
 
-function checkKeys_(obj, allowed, path, errors) {
-  Object.keys(obj).forEach(function (k) {
-    if (allowed.indexOf(k) < 0) errors.push({ path: path + '/' + k, message: 'properti tidak dikenal' });
-  });
+/** Kunci tak dikenal di objek bersarang tidak membuat payload invalid: salin ke target[name] agar tersimpan di extra. */
+function keepUnknown_(obj, known, target, name) {
+  var rest = Object.keys(obj).filter(function (k) { return known.indexOf(k) < 0; });
+  if (!rest.length) return;
+  var out = Object.assign({}, target[name]);
+  rest.forEach(function (k) { out[k] = obj[k]; });
+  target[name] = out;
 }
 
 function normalizeGatewayPayload(raw, opts) {
@@ -118,24 +123,38 @@ function normalizeGatewayPayload(raw, opts) {
     if (ts === null) errors.push({ path: '/timestamp', message: 'format harus YYYY-MM-DD HH:mm:ss dan tanggal valid' });
   }
 
+  var nested = {};
   var pz = {};
   if (!isObj_(raw.pzem)) errors.push({ path: '/pzem', message: 'wajib, objek' });
   else {
-    checkKeys_(raw.pzem, ['v', 'i', 'p', 'e_wh', 'e_kwh', 'f', 'pf', 'alarm'], '/pzem', errors);
-    Object.keys(PZEM_RANGES).forEach(function (k) { pz[k] = numOrNull_(raw.pzem, k, PZEM_RANGES[k], '/pzem', errors); });
-    if (!has_(raw.pzem, 'alarm')) errors.push({ path: '/pzem/alarm', message: 'wajib ada' });
-    else if ([0, 1, null].indexOf(raw.pzem.alarm) < 0) errors.push({ path: '/pzem/alarm', message: 'harus 0, 1, atau null' });
+    keepUnknown_(raw.pzem, Object.keys(PZEM_RANGES).concat('alarm'), nested, 'pzem');
+    // kunci yang tidak dikirim = null
+    Object.keys(PZEM_RANGES).forEach(function (k) {
+      pz[k] = has_(raw.pzem, k) ? numOrNull_(raw.pzem, k, PZEM_RANGES[k], '/pzem', errors) : null;
+    });
+    if (has_(raw.pzem, 'alarm') && [0, 1, null].indexOf(raw.pzem.alarm) < 0) errors.push({ path: '/pzem/alarm', message: 'harus 0, 1, atau null' });
     pz.alarm = raw.pzem.alarm === undefined ? null : raw.pzem.alarm;
+  }
+
+  var pm = { v: null, i: null, f: null };
+  if (has_(raw, 'pm')) {
+    if (!isObj_(raw.pm)) errors.push({ path: '/pm', message: 'harus objek' });
+    else {
+      keepUnknown_(raw.pm, PM_KEYS, nested, 'pm');
+      PM_KEYS.forEach(function (k) { pm[k] = has_(raw.pm, k) ? numOrNull_(raw.pm, k, PZEM_RANGES[k], '/pm', errors) : null; });
+    }
   }
 
   var md = { 1: {}, 2: {}, 3: {} };
   if (!isObj_(raw.md02)) errors.push({ path: '/md02', message: 'wajib, objek' });
   else {
-    checkKeys_(raw.md02, ['1', '2', '3'], '/md02', errors);
+    keepUnknown_(raw.md02, ['1', '2', '3'], nested, 'md02');
     ['1', '2', '3'].forEach(function (n) {
       var p = '/md02/' + n;
       if (!has_(raw.md02, n) || !isObj_(raw.md02[n])) { errors.push({ path: p, message: 'wajib, objek' }); return; }
-      checkKeys_(raw.md02[n], ['temperature', 'humidity'], p, errors);
+      var unknown = {};
+      keepUnknown_(raw.md02[n], ['temperature', 'humidity'], unknown, n);
+      if (unknown[n]) nested.md02 = Object.assign({}, nested.md02, unknown);
       md[n].t = numOrNull_(raw.md02[n], 'temperature', [-20, 100], p, errors);
       md[n].h = numOrNull_(raw.md02[n], 'humidity', [0, 100], p, errors);
     });
@@ -144,7 +163,7 @@ function normalizeGatewayPayload(raw, opts) {
   var k = {};
   if (!isObj_(raw.control)) errors.push({ path: '/control', message: 'wajib, objek' });
   else {
-    checkKeys_(raw.control, ['k1', 'k2', 'k3', 'k4'], '/control', errors);
+    keepUnknown_(raw.control, ['k1', 'k2', 'k3', 'k4'], nested, 'control');
     ['k1', 'k2', 'k3'].forEach(function (key) {
       if (!has_(raw.control, key)) errors.push({ path: '/control/' + key, message: 'wajib ada' });
       else if (raw.control[key] !== 0 && raw.control[key] !== 1) errors.push({ path: '/control/' + key, message: 'harus 0 atau 1' });
@@ -167,11 +186,11 @@ function normalizeGatewayPayload(raw, opts) {
     if (w) return { ok: false, code: w.code, errors: [{ path: '/timestamp', message: w.message }] };
   }
 
-  var extras = {};
-  var hasExtra = false;
+  var extras = Object.assign({}, nested);
   Object.keys(raw).forEach(function (key) {
-    if (KNOWN_TOP.indexOf(key) < 0) { extras[key] = raw[key]; hasExtra = true; }
+    if (KNOWN_TOP.indexOf(key) < 0) extras[key] = raw[key];
   });
+  var extraText = Object.keys(extras).length ? JSON.stringify(extras) : null;
 
   return {
     ok: true,
@@ -181,7 +200,9 @@ function normalizeGatewayPayload(raw, opts) {
       t1: md[1].t, h1: md[1].h, t2: md[2].t, h2: md[2].h, t3: md[3].t, h3: md[3].h,
       k1: k.k1, k2: k.k2, k3: k.k3, mcb: mcb,
       fan1: effectiveFan(k.k1, mcb), fan2: effectiveFan(k.k2, mcb), fan3: effectiveFan(k.k3, mcb),
-      extra: hasExtra ? JSON.stringify(extras) : null
+      // melebihi batas reading.schema: dibuang, pengukuran tetap diterima
+      extra: extraText && extraText.length <= MAX_PAYLOAD_BYTES ? extraText : null,
+      pm_v: pm.v, pm_i: pm.i, pm_f: pm.f
     }
   };
 }
@@ -222,7 +243,8 @@ function normalizePostBody(body, opts) {
 
 // ---------- Salinan contract-core: data beku dan event ----------
 
-var MEASURE_KEYS = ['v', 'i', 'p', 'e_wh', 'pf', 't1', 'h1', 't2', 'h2', 't3', 'h3'];
+var MEASURE_KEYS = ['v', 'i', 'p', 'e_wh', 'f', 'pf', 't1', 'h1', 't2', 'h2', 't3', 'h3', 'pm_v', 'pm_i'];
+function isPresent_(x) { return x !== null && x !== undefined; }
 
 function isFrozen(readings, minSpanS) {
   if (minSpanS === undefined) minSpanS = FROZEN_MIN_SPAN_S;
@@ -230,8 +252,13 @@ function isFrozen(readings, minSpanS) {
   var lo = Infinity, hi = -Infinity;
   readings.forEach(function (r) { lo = Math.min(lo, r.ts); hi = Math.max(hi, r.ts); });
   if (hi - lo < minSpanS) return false;
-  var first = readings[0];
-  return readings.every(function (r) { return MEASURE_KEYS.every(function (key) { return r[key] === first[key]; }); });
+  var seen = false;
+  var same = MEASURE_KEYS.every(function (key) {
+    var values = readings.map(function (r) { return r[key]; }).filter(isPresent_);
+    if (values.length) seen = true;
+    return values.every(function (x) { return x === values[0]; });
+  });
+  return same && seen;
 }
 
 function mkEvent_(curr, type, room, detail) {
@@ -249,10 +276,12 @@ function deriveEvents(prev, curr, state) {
   if (curr.mcb === 0 && (!prev || prev.mcb !== 0)) out.push(mkEvent_(curr, 'mcb_trip', null, 'MCB trip, jalur kipas terputus'));
   if (prev && prev.mcb === 0 && curr.mcb === 1) out.push(mkEvent_(curr, 'mcb_restored', null, 'MCB terhubung kembali, jalur kipas tersambung'));
 
-  var alarmNow = curr.pzem_alarm === 1;
-  var alarmBefore = prev ? prev.pzem_alarm === 1 : false;
-  if (alarmNow && !alarmBefore) out.push(mkEvent_(curr, 'pzem_alarm', null, 'Alarm PZEM aktif'));
-  if (!alarmNow && alarmBefore) out.push(mkEvent_(curr, 'pzem_alarm_cleared', null, 'Alarm PZEM kembali normal'));
+  // alarm null (tidak dikirim) bukan perubahan: status terakhir yang diketahui dibawa di state.alarm
+  var prevKnown = prev && (prev.pzem_alarm === 0 || prev.pzem_alarm === 1);
+  var alarmBefore = prevKnown ? prev.pzem_alarm === 1 : !!(state && state.alarm === true);
+  if (curr.pzem_alarm === 1 && !alarmBefore) out.push(mkEvent_(curr, 'pzem_alarm', null, 'Alarm PZEM aktif'));
+  if (curr.pzem_alarm === 0 && alarmBefore) out.push(mkEvent_(curr, 'pzem_alarm_cleared', null, 'Alarm PZEM kembali normal'));
+  var alarmAfter = curr.pzem_alarm === 0 || curr.pzem_alarm === 1 ? curr.pzem_alarm === 1 : alarmBefore;
 
   var hot = state && Array.isArray(state.hot) && state.hot.length === 3
     ? state.hot.slice()
@@ -281,7 +310,7 @@ function deriveEvents(prev, curr, state) {
       }
     }
   });
-  return { events: out, state: { hot: hot } };
+  return { events: out, state: alarmAfter ? { hot: hot, alarm: true } : { hot: hot } };
 }
 
 // ---------- Salinan contract-core: rentang dan sel ----------
@@ -376,8 +405,9 @@ function readingToRow(r, receivedAt) {
 function rowToReading(row) {
   var ts = cellNum_(row[0]);
   var r = { ts: ts, ts_wib: formatWib(ts) };
-  for (var i = 2; i < READING_COLUMNS.length - 1; i++) {
+  for (var i = 2; i < READING_COLUMNS.length; i++) {
     var c = READING_COLUMNS[i];
+    if (c === 'received_at') continue;
     if (c === 'extra') {
       var x = row[i];
       r.extra = x === '' || x === null || x === undefined ? null : String(unsanitizeCell(x));
@@ -386,7 +416,10 @@ function rowToReading(row) {
   return r;
 }
 
-function rowReceivedAt(row) { return cellNum_(row[READING_COLUMNS.length - 1]); }
+function rowReceivedAt(row) { return cellNum_(row[READING_COLUMNS.indexOf('received_at')]); }
+
+/** Event: received_at tetap kolom terakhir sheet events. */
+function eventReceivedAt(row) { return cellNum_(row[EVENT_COLUMNS.length - 1]); }
 
 function eventToRow(ev, receivedAt) {
   return [ev.ts, sanitizeCell(ev.ts_wib), ev.type, ev.room === null ? '' : ev.room, ev.severity, sanitizeCell(ev.detail), receivedAt];
@@ -444,7 +477,7 @@ function buildMinuteRows(readings) {
     var g = groups[m].slice().sort(function (a, b) { return a.ts - b.ts; });
     var col = function (key) { return g.map(function (r) { return r[key]; }); };
     var o = { ts: m, ts_wib: formatWib(m), count: g.length };
-    ['v', 'i', 'p', 'f', 'pf'].forEach(function (k) { o[k + '_avg'] = stat_(col(k), 'avg'); });
+    ['v', 'i', 'p', 'f', 'pf', 'pm_v', 'pm_i', 'pm_f'].forEach(function (k) { o[k + '_avg'] = stat_(col(k), 'avg'); });
     o.e_wh_last = lastNonNull_(col('e_wh'));
     o.pzem_alarm_max = stat_(col('pzem_alarm'), 'max');
     [1, 2, 3].forEach(function (n) {

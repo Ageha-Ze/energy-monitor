@@ -40,6 +40,70 @@ function get(params, token = TOKEN) {
 }
 const sheetRows = (name) => F.active.getSheetByName(name).dataRows();
 
+// Payload gateway sejak 2026-12-25: pzem ringkas plus power meter PLN.
+const gwPm = (ts, pm, o) => gw(ts, Object.assign({ pzem: { v: 226.3, i: 0.051, f: 50 }, pm }, o));
+
+/** Ubah sheet hasil setup menjadi bentuk lama: tanpa kolom pm_*. */
+function downgrade() {
+  for (const [name, cols] of [['readings', G.READING_COLUMNS], ['readings_1m', G.READING_1M_COLUMNS]]) {
+    const sh = F.active.getSheetByName(name);
+    const old = cols.filter((c) => !c.startsWith('pm_')).length;
+    sh.cells.forEach((r) => r && r.splice(old));
+    sh.maxCols = old;
+  }
+}
+const header = (name) => {
+  const sh = F.active.getSheetByName(name);
+  return sh.getRange(1, 1, 1, sh.getMaxColumns()).getValues()[0];
+};
+
+test('payload 2026-12-25: tersimpan, latest dan range memuat pm_*', () => {
+  fresh();
+  setNow(G.parseWibTimestamp('2026-12-25 19:44:15'));
+  const r = post(fixture('valid/gateway.real-2026-12-25-pm.json'));
+  assert.deepEqual(r.data, { accepted: 1, duplicates: 0, rejected: [] });
+  const latest = get({ action: 'latest' }).data.reading;
+  assert.deepEqual([latest.v, latest.p, latest.pf, latest.pzem_alarm, latest.pm_v, latest.pm_i, latest.pm_f], [226.3, null, null, null, 226.1, 0, 0]);
+  assert.equal(sheetRows('events').length, 0);
+});
+
+test('sheet lama: dibaca sebagai null, header dilengkapi saat tulis tanpa mengubah data', () => {
+  fresh();
+  const t = T0();
+  post(gw(t));
+  G.aggregateTrigger();
+  downgrade();
+  F.cacheStore.clear();
+  const oldRow = sheetRows('readings')[0];
+  // baca sebelum ada tulisan baru
+  assert.equal(get({ action: 'latest' }).data.reading.pm_v, null);
+  const range = (resolution) => get({ action: 'range', from: String(t - 60), to: String(t + 120), resolution }).data.rows;
+  assert.equal(range('raw')[0].pm_v, null);
+  assert.equal(range('1m')[0].pm_v_avg, null);
+  assert.equal(F.active.getSheetByName('readings').getMaxColumns(), 24);
+
+  post([gwPm(t + 60, { v: 226, i: 0, f: 0 }), gwPm(t + 65, { v: 228, i: null, f: 0 })]);
+  assert.deepEqual(header('readings'), G.READING_COLUMNS);
+  assert.deepEqual(sheetRows('readings')[0].slice(0, 24), oldRow);
+  G.aggregateTrigger();
+  assert.deepEqual(header('readings_1m'), G.READING_1M_COLUMNS);
+  const rows = range('1m');
+  assert.deepEqual(rows.map((x) => [x.pm_v_avg, x.pm_i_avg, x.pm_f_avg, x.p_avg]), [[null, null, null, 3], [227, 0, 0, null]]);
+  assert.deepEqual(range('raw').map((x) => x.pm_v), [null, 226, 228]);
+  assert.equal(range('5m')[0].pm_v_avg, 227);
+});
+
+test('setup pada sheet lama menambah header tanpa menghapus data', () => {
+  fresh();
+  post(gw(T0()));
+  downgrade();
+  const before = sheetRows('readings')[0];
+  G.setup();
+  assert.deepEqual(header('readings'), G.READING_COLUMNS);
+  assert.deepEqual(header('readings_1m'), G.READING_1M_COLUMNS);
+  assert.deepEqual(sheetRows('readings')[0].slice(0, 24), before);
+});
+
 test('setup: sheet, header, trigger, tanpa sheet bawaan, idempoten', () => {
   fresh();
   const names = F.active.getSheets().map((s) => s.getName()).sort();
@@ -357,7 +421,7 @@ test('export_csv: readings raw, 5m, events', () => {
   assert.equal(lines.length, 4);
   assert.equal(lines[3], '');
   assert.ok(lines[1].startsWith(t + ',2026-12-20 12:00:00,220,'));
-  assert.ok(lines[1].endsWith(',' + NOW));
+  assert.ok(lines[1].endsWith(',' + NOW + ',,,')); // pm_* kosong di ujung
   const m = get({ action: 'export_csv', from: String(t), to: String(t + 600), resolution: '5m' });
   assert.equal(m.data.csv.split('\n')[0], G.READING_1M_COLUMNS.join(','));
   assert.equal(m.data.rows, 1);

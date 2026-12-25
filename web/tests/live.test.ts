@@ -210,3 +210,28 @@ describe('diagnostics statistics', () => {
     expect(s.readings).toHaveLength(1);
   });
 });
+
+describe('new gateway payload (PZEM v/i/f only, PLN meter in pm)', () => {
+  const next = (ts: number) =>
+    JSON.stringify({
+      timestamp: formatWib(ts),
+      pzem: { v: 226.3, i: 0.051, f: 50 },
+      pm: { v: 226.1, i: 0, f: 0 },
+      md02: { '1': { temperature: 31.8, humidity: 67 }, '2': { temperature: 31.5, humidity: 66 }, '3': { temperature: 31.2, humidity: 65 } },
+      control: { k1: 0, k2: 0, k3: 0 },
+      mcbClosedStatus: 1,
+    });
+
+  it('is accepted, carries PLN fields, and leaves removed PZEM values null without alarms', () => {
+    const s = liveReducer(initialLiveState(), { type: 'message', raw: next(T0), nowMs: nowOf(T0) });
+    expect(s.stats.invalid).toBe(0);
+    expect(s.latest).toMatchObject({ v: 226.3, i: 0.051, f: 50, pm_v: 226.1, pm_i: 0, pm_f: 0, p: null, e_wh: null, pf: null, pzem_alarm: null });
+    expect(activeAlarms(s.latest, { state: 'online' })).toEqual([]);
+  });
+
+  it('still detects a frozen gateway when values are null', () => {
+    let s = initialLiveState();
+    for (let k = 0; k <= 30; k++) s = liveReducer(s, { type: 'message', raw: next(T0 + k * 5), nowMs: nowOf(T0 + k * 5) });
+    expect(detectFrozen(s.readings)).toBe(true);
+  });
+});

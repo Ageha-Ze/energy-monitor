@@ -1,6 +1,7 @@
 // Pure state for the single-line diagram on the Panel page. No React, no DOM.
 // Topology: PLN, UPS, PZEM on one line, then breaker CB01, then a bus feeding three racks (grouped as Panel LVMDP, Panel UPS, Panel PDU, Server Room in the drawing).
 import { FAN_ON_C, type Reading } from './contract';
+import { formatNumber } from './format';
 import type { Tone } from './tone';
 
 /** on: energized (solid blue). off: not energized (dashed). unknown: no usable data (dashed grey). */
@@ -117,4 +118,31 @@ export function singleLineState(r: Reading | null, opts: { stale: boolean; froze
     : `Diagram satu garis: PLN ${plnText.toLowerCase()}, CB01 ${mcbText.toLowerCase()}, ${fans} dari 3 kipas menyala.`;
 
   return { known, dim, note, pln, plnText, plnTone, mcbClosed, mcbEnergy, mcbText, mcbTone, wires, rooms, summary };
+}
+
+/** One meter table row: name, formatted value, unit. */
+export type MeterRow = [name: string, value: string, unit: string];
+
+/** Panel LVMDP table: the PLN meter only reports voltage, current and frequency. */
+export function plnRows(r: Reading | null): MeterRow[] {
+  const rows: MeterRow[] = [
+    ['Tegangan', formatNumber(r?.pm_v, 1), 'V'],
+    ['Arus', formatNumber(r?.pm_i, 3), 'A'],
+  ];
+  // The gateway dropped pm.f on 2026-12-25; show the row only when it is sent.
+  if (isNum(r?.pm_f ?? null)) rows.push(['Frekuensi', formatNumber(r?.pm_f, 1), 'Hz']);
+  return rows;
+}
+
+/** PZEM table: power, energy and power factor only appear when the data carries them (older payloads). */
+export function pzemRows(r: Reading | null): MeterRow[] {
+  const rows: MeterRow[] = [
+    ['Tegangan', formatNumber(r?.v, 1), 'V'],
+    ['Arus', formatNumber(r?.i, 3), 'A'],
+  ];
+  if (isNum(r?.p ?? null)) rows.push(['Daya', formatNumber(r?.p, 1), 'W']);
+  if (isNum(r?.e_wh ?? null)) rows.push(['Energi', formatNumber(r?.e_wh, 0), 'Wh']);
+  rows.push(['Frekuensi', formatNumber(r?.f, 1), 'Hz']);
+  if (isNum(r?.pf ?? null)) rows.push(['Faktor daya', formatNumber(r?.pf, 2), '']);
+  return rows;
 }

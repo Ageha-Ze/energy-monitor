@@ -72,3 +72,16 @@ Mas Danu setuju menambah node HTTP request di Node-RED yang mem-POST payload yan
 
 ## Belum diketahui
 - Topik tidak acak dan broker publik tanpa autentikasi: siapa pun bisa membaca dan mengirim data palsu ke topik ini. Dashboard harus memvalidasi payload dan hanya baca.
+
+## Payload baru (2026-12-25)
+
+Contoh nyata dari `broker.emqx.io`, topik yang sama:
+
+```json
+{"timestamp":"2026-12-25 19:44:10","pzem":{"v":226.3,"i":0.051,"f":50},"pm":{"v":226.1,"i":0,"f":0},"md02":{"1":{"temperature":31.8,"humidity":67},"2":{"temperature":31.9,"humidity":66},"3":{"temperature":31.9,"humidity":68.1}},"control":{"k1":0,"k2":0,"k3":0},"mcbClosedStatus":1}
+```
+
+- `pzem` hanya berisi `v`, `i`, `f`. `p`, `e_wh`, `e_kwh`, `pf`, `alarm` tidak dikirim lagi (keterbatasan alat). Kontrak 2.1.0 menjadikannya opsional (tidak ada = `null`), payload lama tetap valid.
+- Objek baru `pm` = power meter PLN (`v`, `i`, `f`). `pm.f` saat ini selalu 0.
+
+Pembaruan 2026-12-25 20:12 WIB: gateway juga menghapus `pm.f`. `pm` kini hanya berisi `v` dan `i`; `pm_f` tersimpan kosong.

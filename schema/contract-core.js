@@ -1,7 +1,7 @@
 // Datacenter panel data contract v2: constants and pure helpers. No ajv, safe for browsers,
 // Next.js route handlers, and Google Apps Script (after bundling or copy).
 
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 2; // versi amplop API; penambahan opsional hanya menaikkan versi minor paket
 
 export const FAN_ON_C = 36;
 export const FAN_OFF_C = 35;
@@ -49,15 +49,16 @@ export const EVENT_SEVERITY = {
   pzem_alarm_cleared: 'info',
 };
 
-/** Kolom sheet, urutan tetap. */
+/** Kolom sheet, urutan tetap. Kolom baru hanya boleh ditambahkan di ujung agar baris lama tetap sejajar. */
 export const READING_COLUMNS = [
   'ts', 'ts_wib', 'v', 'i', 'p', 'e_wh', 'f', 'pf', 'pzem_alarm',
-  't1', 'h1', 't2', 'h2', 't3', 'h3', 'k1', 'k2', 'k3', 'mcb', 'fan1', 'fan2', 'fan3', 'extra', 'received_at',
+  't1', 'h1', 't2', 'h2', 't3', 'h3', 'k1', 'k2', 'k3', 'mcb', 'fan1', 'fan2', 'fan3', 'extra', 'received_at', 'pm_v', 'pm_i', 'pm_f',
 ];
 export const READING_1M_COLUMNS = [
   'ts', 'ts_wib', 'count', 'v_avg', 'i_avg', 'p_avg', 'e_wh_last', 'f_avg', 'pf_avg', 'pzem_alarm_max',
   't1_avg', 't1_min', 't1_max', 'h1_avg', 't2_avg', 't2_min', 't2_max', 'h2_avg', 't3_avg', 't3_min', 't3_max', 'h3_avg',
   'k1_last', 'k2_last', 'k3_last', 'mcb_last', 'mcb_min', 'fan1_last', 'fan2_last', 'fan3_last',
+  'pm_v_avg', 'pm_i_avg', 'pm_f_avg',
 ];
 export const EVENT_COLUMNS = ['ts', 'ts_wib', 'type', 'room', 'severity', 'detail', 'received_at'];
 export const SHEET_NAMES = { readings: 'readings', readings_1m: 'readings_1m', events: 'events' };
@@ -101,7 +102,8 @@ const PZEM_RANGES = {
 };
 const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const has = (o, k) => Object.hasOwn(o, k);
-const KNOWN_TOP = ['timestamp', 'pzem', 'md02', 'control', 'mcbClosedStatus'];
+const KNOWN_TOP = ['timestamp', 'pzem', 'md02', 'control', 'mcbClosedStatus', 'pm'];
+const PM_KEYS = ['v', 'i', 'f'];
 
 /** Kipas efektif: menyala hanya bila perintah relay 1 dan MCB terhubung. */
 export function effectiveFan(k, mcb) {
@@ -122,8 +124,10 @@ function numOrNull(obj, key, [lo, hi], path, errors) {
   return x;
 }
 
-function checkKeys(obj, allowed, path, errors) {
-  for (const k of Object.keys(obj)) if (!allowed.includes(k)) errors.push({ path: `${path}/${k}`, message: 'properti tidak dikenal' });
+/** Kunci tak dikenal di objek bersarang tidak membuat payload invalid: salin ke target[name] agar tersimpan di extra. */
+function keepUnknown(obj, known, target, name) {
+  const rest = Object.keys(obj).filter((k) => !known.includes(k));
+  if (rest.length) target[name] = { ...target[name], ...Object.fromEntries(rest.map((k) => [k, obj[k]])) };
 }
 
 /**
@@ -143,24 +147,36 @@ export function normalizeGatewayPayload(raw, { nowS, checkTs = true } = {}) {
     if (ts === null) errors.push({ path: '/timestamp', message: 'format harus YYYY-MM-DD HH:mm:ss dan tanggal valid' });
   }
 
+  const nested = {};
   const pz = {};
   if (!isObj(raw.pzem)) errors.push({ path: '/pzem', message: 'wajib, objek' });
   else {
-    checkKeys(raw.pzem, ['v', 'i', 'p', 'e_wh', 'e_kwh', 'f', 'pf', 'alarm'], '/pzem', errors);
-    for (const [k, range] of Object.entries(PZEM_RANGES)) pz[k] = numOrNull(raw.pzem, k, range, '/pzem', errors);
-    if (!has(raw.pzem, 'alarm')) errors.push({ path: '/pzem/alarm', message: 'wajib ada' });
-    else if (![0, 1, null].includes(raw.pzem.alarm)) errors.push({ path: '/pzem/alarm', message: 'harus 0, 1, atau null' });
+    keepUnknown(raw.pzem, [...Object.keys(PZEM_RANGES), 'alarm'], nested, 'pzem');
+    // kunci yang tidak dikirim = null
+    for (const [k, range] of Object.entries(PZEM_RANGES)) pz[k] = has(raw.pzem, k) ? numOrNull(raw.pzem, k, range, '/pzem', errors) : null;
+    if (has(raw.pzem, 'alarm') && ![0, 1, null].includes(raw.pzem.alarm)) errors.push({ path: '/pzem/alarm', message: 'harus 0, 1, atau null' });
     pz.alarm = raw.pzem.alarm ?? null;
+  }
+
+  const pm = { v: null, i: null, f: null };
+  if (has(raw, 'pm')) {
+    if (!isObj(raw.pm)) errors.push({ path: '/pm', message: 'harus objek' });
+    else {
+      keepUnknown(raw.pm, PM_KEYS, nested, 'pm');
+      for (const k of PM_KEYS) pm[k] = has(raw.pm, k) ? numOrNull(raw.pm, k, PZEM_RANGES[k], '/pm', errors) : null;
+    }
   }
 
   const md = { 1: {}, 2: {}, 3: {} };
   if (!isObj(raw.md02)) errors.push({ path: '/md02', message: 'wajib, objek' });
   else {
-    checkKeys(raw.md02, ['1', '2', '3'], '/md02', errors);
+    keepUnknown(raw.md02, ['1', '2', '3'], nested, 'md02');
     for (const n of ['1', '2', '3']) {
       const p = `/md02/${n}`;
       if (!has(raw.md02, n) || !isObj(raw.md02[n])) { errors.push({ path: p, message: 'wajib, objek' }); continue; }
-      checkKeys(raw.md02[n], ['temperature', 'humidity'], p, errors);
+      const unknown = {};
+      keepUnknown(raw.md02[n], ['temperature', 'humidity'], unknown, n);
+      if (unknown[n]) nested.md02 = { ...nested.md02, ...unknown };
       md[n].t = numOrNull(raw.md02[n], 'temperature', [-20, 100], p, errors);
       md[n].h = numOrNull(raw.md02[n], 'humidity', [0, 100], p, errors);
     }
@@ -169,7 +185,7 @@ export function normalizeGatewayPayload(raw, { nowS, checkTs = true } = {}) {
   const k = {};
   if (!isObj(raw.control)) errors.push({ path: '/control', message: 'wajib, objek' });
   else {
-    checkKeys(raw.control, ['k1', 'k2', 'k3', 'k4'], '/control', errors);
+    keepUnknown(raw.control, ['k1', 'k2', 'k3', 'k4'], nested, 'control');
     for (const key of ['k1', 'k2', 'k3']) {
       if (!has(raw.control, key)) errors.push({ path: `/control/${key}`, message: 'wajib ada' });
       else if (raw.control[key] !== 0 && raw.control[key] !== 1) errors.push({ path: `/control/${key}`, message: 'harus 0 atau 1' });
@@ -192,9 +208,9 @@ export function normalizeGatewayPayload(raw, { nowS, checkTs = true } = {}) {
     if (w) return { ok: false, code: w.code, errors: [{ path: '/timestamp', message: w.message }] };
   }
 
-  const extras = {};
-  let hasExtra = false;
-  for (const key of Object.keys(raw)) if (!KNOWN_TOP.includes(key)) { extras[key] = raw[key]; hasExtra = true; }
+  const extras = { ...nested };
+  for (const key of Object.keys(raw)) if (!KNOWN_TOP.includes(key)) extras[key] = raw[key];
+  const extraText = Object.keys(extras).length ? JSON.stringify(extras) : null;
 
   return {
     ok: true,
@@ -204,7 +220,9 @@ export function normalizeGatewayPayload(raw, { nowS, checkTs = true } = {}) {
       t1: md[1].t, h1: md[1].h, t2: md[2].t, h2: md[2].h, t3: md[3].t, h3: md[3].h,
       k1: k.k1, k2: k.k2, k3: k.k3, mcb,
       fan1: effectiveFan(k.k1, mcb), fan2: effectiveFan(k.k2, mcb), fan3: effectiveFan(k.k3, mcb),
-      extra: hasExtra ? JSON.stringify(extras) : null,
+      // melebihi batas reading.schema: dibuang, pengukuran tetap diterima
+      extra: extraText && extraText.length <= MAX_PAYLOAD_BYTES ? extraText : null,
+      pm_v: pm.v, pm_i: pm.i, pm_f: pm.f,
     },
   };
 }
@@ -243,19 +261,26 @@ export function normalizePostBody(body, opts = {}) {
 
 // ---------- Data beku ----------
 
-const MEASURE_KEYS = ['v', 'i', 'p', 'e_wh', 'pf', 't1', 'h1', 't2', 'h2', 't3', 'h3'];
+const MEASURE_KEYS = ['v', 'i', 'p', 'e_wh', 'f', 'pf', 't1', 'h1', 't2', 'h2', 't3', 'h3', 'pm_v', 'pm_i'];
+const isPresent = (x) => x !== null && x !== undefined;
 
 /**
  * True bila semua nilai pengukuran identik di seluruh jendela dan jendela membentang
- * setidaknya minSpanS detik (selisih ts terbesar dan terkecil). f dan status relay tidak dihitung.
+ * setidaknya minSpanS detik (selisih ts terbesar dan terkecil). Status relay tidak dihitung.
+ * Nilai null (atau field yang belum ada) diabaikan; tanpa satu pun nilai tidak dianggap beku.
  */
 export function isFrozen(readings, minSpanS = FROZEN_MIN_SPAN_S) {
   if (!Array.isArray(readings) || readings.length < 2) return false;
   let lo = Infinity, hi = -Infinity;
   for (const r of readings) { lo = Math.min(lo, r.ts); hi = Math.max(hi, r.ts); }
   if (hi - lo < minSpanS) return false;
-  const first = readings[0];
-  return readings.every((r) => MEASURE_KEYS.every((key) => r[key] === first[key]));
+  let seen = false;
+  const same = MEASURE_KEYS.every((key) => {
+    const values = readings.map((r) => r[key]).filter(isPresent);
+    if (values.length) seen = true;
+    return values.every((x) => x === values[0]);
+  });
+  return same && seen;
 }
 
 // ---------- Event ----------
@@ -285,10 +310,12 @@ export function deriveEvents(prev, curr, state = null) {
   if (curr.mcb === 0 && (!prev || prev.mcb !== 0)) out.push(mk(curr, 'mcb_trip', null, 'MCB trip, jalur kipas terputus'));
   if (prev && prev.mcb === 0 && curr.mcb === 1) out.push(mk(curr, 'mcb_restored', null, 'MCB terhubung kembali, jalur kipas tersambung'));
 
-  const alarmNow = curr.pzem_alarm === 1;
-  const alarmBefore = prev ? prev.pzem_alarm === 1 : false;
-  if (alarmNow && !alarmBefore) out.push(mk(curr, 'pzem_alarm', null, 'Alarm PZEM aktif'));
-  if (!alarmNow && alarmBefore) out.push(mk(curr, 'pzem_alarm_cleared', null, 'Alarm PZEM kembali normal'));
+  // alarm null (tidak dikirim) bukan perubahan: status terakhir yang diketahui dibawa di state.alarm
+  const prevKnown = prev && (prev.pzem_alarm === 0 || prev.pzem_alarm === 1);
+  const alarmBefore = prevKnown ? prev.pzem_alarm === 1 : state?.alarm === true;
+  if (curr.pzem_alarm === 1 && !alarmBefore) out.push(mk(curr, 'pzem_alarm', null, 'Alarm PZEM aktif'));
+  if (curr.pzem_alarm === 0 && alarmBefore) out.push(mk(curr, 'pzem_alarm_cleared', null, 'Alarm PZEM kembali normal'));
+  const alarmAfter = curr.pzem_alarm === 0 || curr.pzem_alarm === 1 ? curr.pzem_alarm === 1 : alarmBefore;
 
   const hot = state && Array.isArray(state.hot) && state.hot.length === 3
     ? [...state.hot]
@@ -317,7 +344,7 @@ export function deriveEvents(prev, curr, state = null) {
       }
     }
   }
-  return { events: out, state: { hot } };
+  return { events: out, state: alarmAfter ? { hot, alarm: true } : { hot } };
 }
 
 // ---------- Rentang dan resolusi ----------

@@ -1,5 +1,5 @@
 {
-  "description": "Daftar fixture dan hasil yang diharapkan. reference_now (2026-12-20 15:54:05 WIB) dipakai sebagai waktu terima untuk cek jendela timestamp. File .json divalidasi sebagai objek, file .txt sebagai teks mentah. expect: valid atau kode error. kind: gateway atau post-body.",
+  "description": "Daftar fixture dan hasil yang diharapkan. reference_now (2026-12-20 15:54:05 WIB) dipakai sebagai waktu terima untuk cek jendela timestamp. File .json divalidasi sebagai objek, file .txt sebagai teks mentah. expect: valid atau kode error. kind: gateway atau post-body. Field now pada sebuah kasus menggantikan reference_now.",
   "reference_now": 1797756845,
   "cases": [
     {
@@ -98,9 +98,9 @@
       "expect": "SCHEMA_INVALID"
     },
     {
-      "file": "invalid/gateway.extra-in-pzem.json",
+      "file": "valid/gateway.extra-in-pzem.json",
       "kind": "gateway",
-      "expect": "SCHEMA_INVALID"
+      "expect": "valid"
     },
     {
       "file": "invalid/gateway.md02-missing-1.json",
@@ -131,6 +131,47 @@
       "file": "invalid/post-body.not-object.json",
       "kind": "post-body",
       "expect": "SCHEMA_INVALID"
+    },
+    {
+      "file": "valid/gateway.real-2026-12-25-pm.json",
+      "kind": "gateway",
+      "expect": "valid",
+      "now": 1798202655
+    },
+    {
+      "file": "valid/gateway.no-pm.json",
+      "kind": "gateway",
+      "expect": "valid"
+    },
+    {
+      "file": "valid/gateway.pm-null-values.json",
+      "kind": "gateway",
+      "expect": "valid"
+    },
+    {
+      "file": "valid/gateway.pzem-missing-v.json",
+      "kind": "gateway",
+      "expect": "valid"
+    },
+    {
+      "file": "invalid/gateway.pm-v-out-of-range.json",
+      "kind": "gateway",
+      "expect": "SCHEMA_INVALID"
+    },
+    {
+      "file": "invalid/gateway.pm-not-object.json",
+      "kind": "gateway",
+      "expect": "SCHEMA_INVALID"
+    },
+    {
+      "file": "valid/gateway.pm-extra-p.json",
+      "kind": "gateway",
+      "expect": "valid"
+    },
+    {
+      "file": "valid/gateway.nested-extra.json",
+      "kind": "gateway",
+      "expect": "valid"
     }
   ]
 }

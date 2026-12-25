@@ -25,11 +25,13 @@ export interface FanCell {
 export interface TableRow {
   ts: number;
   time: string;
+  plnV: string;
+  plnI: string;
+  plnF: string;
   v: string;
   i: string;
   p: string;
   e: string;
-  /** Frequency is not stored in history rows; always "-". */
   f: string;
   pf: string;
   temps: [string, string, string];
@@ -50,11 +52,14 @@ export function toTableRow(r: ChartRow): TableRow {
   return {
     ts: r.ts,
     time: formatWibStamp(r.ts),
+    plnV: fmtNum(r.pm_v, 1),
+    plnI: fmtNum(r.pm_i, 2),
+    plnF: fmtNum(r.pm_f, 1),
     v: fmtNum(r.v, 1),
     i: fmtNum(r.i, 2),
     p: fmtNum(r.p, 0),
     e: fmtNum(r.e_wh, 0),
-    f: '-',
+    f: fmtNum(r.f, 1),
     pf: fmtNum(r.pf, 2),
     temps: [fmtNum(t[0]), fmtNum(t[1]), fmtNum(t[2])],
     hot: [t[0] !== null && t[0] >= HOT_TEMP_C, t[1] !== null && t[1] >= HOT_TEMP_C, t[2] !== null && t[2] >= HOT_TEMP_C],

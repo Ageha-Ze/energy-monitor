@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://datacenter-panel.local/schema/gateway-telemetry.schema.json",
   "title": "Payload mentah gateway panel datacenter",
-  "description": "Topik datacenter/panel/smart_edge_module/telemetry. Properti tingkat atas yang tidak dikenal diizinkan (power meter menyusul). Pemeriksaan tanggal kalender, jendela waktu (TS_MAX_FUTURE_S, POST_MAX_PAST_S), dan batas 4 KB dilakukan di kode, bukan di schema.",
+  "description": "Topik datacenter/panel/smart_edge_module/telemetry. Properti tingkat atas yang tidak dikenal diizinkan. Kunci tak dikenal di objek bersarang juga diizinkan (disimpan di Reading.extra), dan kunci pzem serta pm boleh tidak ada (null). pm (power meter PLN) opsional. Pemeriksaan tanggal kalender, jendela waktu (TS_MAX_FUTURE_S, POST_MAX_PAST_S), dan batas 4 KB dilakukan di kode, bukan di schema.",
   "type": "object",
   "required": ["timestamp", "pzem", "md02", "control", "mcbClosedStatus"],
   "properties": {
@@ -13,8 +13,7 @@
     },
     "pzem": {
       "type": "object",
-      "additionalProperties": false,
-      "required": ["v", "i", "p", "e_wh", "e_kwh", "f", "pf", "alarm"],
+      "additionalProperties": true,
       "properties": {
         "v": { "description": "Tegangan, V", "type": ["number", "null"], "minimum": 0, "maximum": 300 },
         "i": { "description": "Arus, A", "type": ["number", "null"], "minimum": 0, "maximum": 100 },
@@ -26,9 +25,19 @@
         "alarm": { "description": "Alarm PZEM, 0 normal 1 alarm", "enum": [0, 1, null] }
       }
     },
+    "pm": {
+      "description": "Opsional, power meter PLN",
+      "type": "object",
+      "additionalProperties": true,
+      "properties": {
+        "v": { "description": "Tegangan PLN, V", "type": ["number", "null"], "minimum": 0, "maximum": 300 },
+        "i": { "description": "Arus PLN, A", "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "f": { "description": "Frekuensi PLN, Hz (saat ini selalu 0)", "type": ["number", "null"], "minimum": 0, "maximum": 70 }
+      }
+    },
     "md02": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "required": ["1", "2", "3"],
       "properties": {
         "1": { "$ref": "#/$defs/md02Sensor" },
@@ -38,7 +47,7 @@
     },
     "control": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "required": ["k1", "k2", "k3"],
       "properties": {
         "k1": { "description": "Perintah relay kipas ruang 1", "enum": [0, 1] },
@@ -56,7 +65,7 @@
   "$defs": {
     "md02Sensor": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": true,
       "required": ["temperature", "humidity"],
       "properties": {
         "temperature": { "description": "Suhu, derajat C", "type": ["number", "null"], "minimum": -20, "maximum": 100 },
