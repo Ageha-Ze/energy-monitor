@@ -246,3 +246,5 @@ Catatan kapasitas: satu baris per 5 detik menghasilkan sekitar 17 ribu baris per
 ## Catatan 2026-12-26: PUE simulasi
 
 - Halaman Panel menampilkan "PUE (simulasi)": 1,3 saat semua kipas mati, naik 0,1 per kipas menyala (maks 1,6). Daya IT dari PZEM, daya total = daya IT x PUE. Bukan hasil ukur: arus power meter LVMDP terbaca 0 A. Aturan ada di `web/lib/pue.ts`; tidak disimpan ke Sheet.
+
+Pembaruan 2026-12-26 06:34 (Mas Girham): daya total PUE = V x I power meter LVMDP. Bila hasilnya di bawah daya IT (sekarang 0 A), dipakai simulasi di atas dan label tetap "(simulasi)"; bila cukup, label "(dari meter)".

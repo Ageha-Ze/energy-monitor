@@ -1,6 +1,6 @@
 import type { Reading } from '@/lib/contract';
 import { formatNumber } from '@/lib/format';
-import { simulatePue } from '@/lib/pue';
+import { computePue } from '@/lib/pue';
 
 function Item({ label, value, unit }: { label: string; value: string; unit: string }) {
   return (
@@ -15,12 +15,12 @@ function Item({ label, value, unit }: { label: string; value: string; unit: stri
 
 /** One-line PUE summary above the diagram. `r` is null when the data is not current. */
 export function PueCard({ r }: { r: Reading | null }) {
-  const s = simulatePue(r);
+  const s = computePue(r);
   return (
     <section aria-labelledby="pue-title" className="flex flex-wrap items-center gap-x-6 gap-y-1 r-card border border-line bg-panel px-3 py-2">
       <div className="flex items-baseline gap-2">
         <h2 id="pue-title" className="text-sm font-bold text-ink">
-          PUE <span className="font-normal text-muted">(simulasi)</span>
+          PUE{s ? <span className="font-normal text-muted"> {s.simulated ? '(simulasi)' : '(dari meter)'}</span> : null}
         </h2>
         <p className="num text-2xl font-bold leading-none text-ink">{formatNumber(s?.pue, 2)}</p>
       </div>
