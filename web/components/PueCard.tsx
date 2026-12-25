@@ -20,7 +20,7 @@ export function PueCard({ r }: { r: Reading | null }) {
     <section aria-labelledby="pue-title" className="flex flex-wrap items-center gap-x-6 gap-y-1 r-card border border-line bg-panel px-3 py-2">
       <div className="flex items-baseline gap-2">
         <h2 id="pue-title" className="text-sm font-bold text-ink">
-          PUE{s ? <span className="font-normal text-muted"> {s.simulated ? '(simulasi)' : '(dari meter)'}</span> : null}
+          PUE
         </h2>
         <p className="num text-2xl font-bold leading-none text-ink">{formatNumber(s?.pue, 2)}</p>
       </div>
