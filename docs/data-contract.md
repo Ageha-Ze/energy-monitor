@@ -233,3 +233,7 @@ Catatan kapasitas: satu baris per 5 detik menghasilkan sekitar 17 ribu baris per
 ## Catatan 2026-12-26: alarm rack mengikuti kipas (menggantikan 40/35)
 
 - Keputusan Mas Girham: 40 °C terlalu tinggi. Alarm muncul saat kipas rack efektif menyala (`kN = 1` dan `mcb = 1`) atau suhu >= 36 °C, dan hilang saat kipas mati dan suhu < 35 °C. Paket kontrak 2.3.0.
+
+## Catatan 2026-12-26: gateway di-backup UPS
+
+- Koreksi Mas Girham: saat PLN padam, UPS mengambil alih dan gateway tetap mengirim data. Ini menggantikan catatan 2026-12-25 bahwa gateway ikut mati. Alarm "PLN padam" (`pm.v` < 50 V) berlaku; belum diuji dengan pemadaman nyata.

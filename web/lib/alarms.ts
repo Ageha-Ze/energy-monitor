@@ -36,7 +36,7 @@ const list = (rooms: readonly number[]) => rooms.map((n) => `Rack 0${n}`).join('
 export function activeAlarms(r: Reading | null, link: Pick<LinkInfo, 'state'>, hot?: readonly boolean[] | null): ActiveAlarm[] {
   const out: ActiveAlarm[] = [];
   if (link.state === 'offline') {
-    out.push({ key: 'offline', severity: 'critical', title: 'Gateway offline', message: 'PLN padam atau gateway mati. Data terakhir ditampilkan.', rooms: [] });
+    out.push({ key: 'offline', severity: 'critical', title: 'Gateway offline', message: 'Tidak ada data dari gateway. Data terakhir ditampilkan.', rooms: [] });
   }
   if (link.state === 'broker-down') {
     out.push({ key: 'broker_down', severity: 'warning', title: 'Broker terputus', message: 'Broker MQTT tidak terhubung.', rooms: [] });
