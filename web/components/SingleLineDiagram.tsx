@@ -5,7 +5,7 @@
 import type { ReactNode } from 'react';
 import type { Reading } from '@/lib/contract';
 import { formatNumber } from '@/lib/format';
-import { plnRows, pzemRows, singleLineState, type Energy, type MeterRow, type RoomLine, type SingleLineState, type WireKey } from '@/lib/single-line';
+import { plnRows, pzemRows, singleLineState, upsRows, type Energy, type MeterRow, type RoomLine, type SingleLineState, type WireKey } from '@/lib/single-line';
 import type { Tone } from '@/lib/tone';
 import { Panel } from './ui';
 
@@ -108,29 +108,6 @@ function MeterTable({ rows, x, y, dim, w = 120 }: { rows: MeterRow[]; x: number;
     <>
       {rows.map(([n, v, u], i) => (
         <Metric key={n} x={x} y={y + i * 20} name={n} value={v} unit={u} w={w} dim={dim} />
-      ))}
-    </>
-  );
-}
-
-/**
- * UPS parameters. The current UPS has no data port, so every value is null and shows "-".
- * The rows are there so a smart UPS can be wired in later without a layout change.
- */
-const UPS_ROWS: [string, number | null, number, string][] = [
-  ['Tegangan in', null, 1, 'V'],
-  ['Tegangan out', null, 1, 'V'],
-  ['Beban', null, 0, '%'],
-  ['Baterai', null, 0, '%'],
-  ['Sisa waktu', null, 0, 'mnt'],
-  ['Frekuensi', null, 1, 'Hz'],
-];
-
-function UpsReadings({ x, y, dim, w = 120 }: { x: number; y: number; dim: boolean; w?: number }) {
-  return (
-    <>
-      {UPS_ROWS.map(([n, v, d, u], i) => (
-        <Metric key={n} x={x} y={y + i * 20} name={n} value={formatNumber(v, d)} unit={u} w={w} dim={dim} />
       ))}
     </>
   );
@@ -242,7 +219,7 @@ function WideDiagram({ r, s }: { r: Reading | null; s: SingleLineState }) {
 
       <Equip name="ups" x={420} y={Y - 40} size={80} on={s.load === 'on'} />
       <Txt x={460} y={386}>UPS</Txt>
-      <UpsReadings x={385} y={436} dim={s.dim} />
+      <MeterTable rows={upsRows(r)} x={370} y={436} dim={s.dim} w={150} />
 
       <Equip name="pzem" x={650} y={Y - 40} size={80} on={s.load === 'on'} />
       <text x={646} y={386} className="fill-ink font-bold" style={{ fontSize: 14 }}>Power Meter (PZEM)</text>
@@ -298,7 +275,7 @@ function PortraitDiagram({ r, s }: { r: Reading | null; s: SingleLineState }) {
 
       <Equip name="ups" x={16} y={290} size={56} on={s.load === 'on'} />
       <Txt x={LX} y={322} anchor="start">UPS</Txt>
-      <UpsReadings x={LX} y={356} dim={s.dim} w={130} />
+      <MeterTable rows={upsRows(r)} x={LX} y={356} dim={s.dim} w={160} />
 
       <Equip name="pzem" x={16} y={544} size={56} on={s.load === 'on'} />
       <text x={LX} y={570} className="fill-ink font-bold" style={{ fontSize: 14 }}>Power Meter (PZEM)</text>

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Reading } from '@/lib/contract';
-import { fanStatus, plnRows, pzemRows, singleLineState } from '@/lib/single-line';
+import { fanStatus, plnRows, pzemRows, singleLineState, upsRows } from '@/lib/single-line';
 
 const base: Reading = {
   ts: 1, ts_wib: '2026-12-20 10:00:00', v: 220, i: 0.5, p: 90, e_wh: 100, f: 50, pf: 0.9, pzem_alarm: 0,
@@ -114,13 +114,17 @@ describe('fanStatus', () => {
 describe('meter rows', () => {
   const fresh = { ...base, p: null, e_wh: null, pf: null, pzem_alarm: null, pm_v: 226.1, pm_i: 0, pm_f: 0 };
   it('shows the three PLN meter values, zero frequency included', () => {
-    expect(plnRows(fresh)).toEqual([['Tegangan', '226,1', 'V'], ['Arus', '0,000', 'A'], ['Frekuensi', '0,0', 'Hz']]);
-    expect(plnRows({ ...fresh, pm_f: null }).map((r) => r[0])).toEqual(['Tegangan', 'Arus']);
-    expect(plnRows(null).map((r) => r[1])).toEqual(['-', '-']);
+    expect(plnRows(fresh)).toEqual([['Tegangan', '226,1', 'V'], ['Arus', '0,000', 'A'], ['Daya semu', '0,0', 'VA'], ['Frekuensi', '0,0', 'Hz']]);
+    expect(plnRows({ ...fresh, pm_f: null }).map((r) => r[0])).toEqual(['Tegangan', 'Arus', 'Daya semu']);
+    expect(plnRows(null).map((r) => r[1])).toEqual(['-', '-', '-']);
+  });
+  it('UPS: input from PLN meter, output from PZEM, unknown specs stay empty', () => {
+    expect(upsRows({ ...fresh, v: 224.6, f: 50 }).map((r) => r[1])).toEqual(['226,1', '224,6', '-', '-', '-', '50,0']);
+    expect(pzemRows({ ...fresh, v: 220, i: 0.5 })[2]).toEqual(['Daya semu', '110,0', 'VA']);
   });
   it('hides PZEM power, energy and power factor when absent', () => {
-    expect(pzemRows(fresh).map((r) => r[0])).toEqual(['Tegangan', 'Arus', 'Frekuensi']);
-    expect(pzemRows(null).map((r) => r[0])).toEqual(['Tegangan', 'Arus', 'Frekuensi']);
+    expect(pzemRows(fresh).map((r) => r[0])).toEqual(['Tegangan', 'Arus', 'Daya semu', 'Frekuensi']);
+    expect(pzemRows(null).map((r) => r[0])).toEqual(['Tegangan', 'Arus', 'Daya semu', 'Frekuensi']);
     expect(pzemRows(base).map((r) => r[0])).toEqual(['Tegangan', 'Arus', 'Daya', 'Energi', 'Frekuensi', 'Faktor daya']);
   });
 });

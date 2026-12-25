@@ -132,11 +132,32 @@ export function singleLineState(r: Reading | null, opts: { stale: boolean; froze
 /** One meter table row: name, formatted value, unit. */
 export type MeterRow = [name: string, value: string, unit: string];
 
+/** Apparent power in VA (V x I). Real power (W) is not derived: the measured power factor of this load ranged from 0.12 to 0.44. */
+export function apparentPower(v: number | null | undefined, i: number | null | undefined): number | null {
+  return isNum(v ?? null) && isNum(i ?? null) ? (v as number) * (i as number) : null;
+}
+
+/**
+ * Panel UPS table. The UPS has no data port: input voltage is the PLN meter (before the UPS), output voltage and
+ * frequency are the PZEM (after it). Load, battery and runtime need the UPS rating and battery specs, so they stay null.
+ */
+export function upsRows(r: Reading | null): MeterRow[] {
+  return [
+    ['Tegangan in', formatNumber(r?.pm_v, 1), 'V'],
+    ['Tegangan out', formatNumber(r?.v, 1), 'V'],
+    ['Beban', formatNumber(null, 0), '%'],
+    ['Baterai', formatNumber(null, 0), '%'],
+    ['Sisa waktu', formatNumber(null, 0), 'mnt'],
+    ['Frekuensi', formatNumber(r?.f, 1), 'Hz'],
+  ];
+}
+
 /** Panel LVMDP table: the PLN meter only reports voltage, current and frequency. */
 export function plnRows(r: Reading | null): MeterRow[] {
   const rows: MeterRow[] = [
     ['Tegangan', formatNumber(r?.pm_v, 1), 'V'],
     ['Arus', formatNumber(r?.pm_i, 3), 'A'],
+    ['Daya semu', formatNumber(apparentPower(r?.pm_v, r?.pm_i), 1), 'VA'],
   ];
   // The gateway dropped pm.f on 2026-12-25; show the row only when it is sent.
   if (isNum(r?.pm_f ?? null)) rows.push(['Frekuensi', formatNumber(r?.pm_f, 1), 'Hz']);
@@ -150,6 +171,7 @@ export function pzemRows(r: Reading | null): MeterRow[] {
     ['Arus', formatNumber(r?.i, 3), 'A'],
   ];
   if (isNum(r?.p ?? null)) rows.push(['Daya', formatNumber(r?.p, 1), 'W']);
+  else rows.push(['Daya semu', formatNumber(apparentPower(r?.v, r?.i), 1), 'VA']);
   if (isNum(r?.e_wh ?? null)) rows.push(['Energi', formatNumber(r?.e_wh, 0), 'Wh']);
   rows.push(['Frekuensi', formatNumber(r?.f, 1), 'Hz']);
   if (isNum(r?.pf ?? null)) rows.push(['Faktor daya', formatNumber(r?.pf, 2), '']);
