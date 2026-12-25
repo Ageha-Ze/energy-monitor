@@ -31,7 +31,10 @@ export interface SingleLineState {
   dim: boolean;
   /** Caption shown with a faded picture, or null. */
   note: string | null;
+  /** PLN supply, from the PLN meter. */
   pln: Energy;
+  /** UPS output, measured by the PZEM. */
+  load: Energy;
   plnText: string;
   plnTone: Tone;
   mcbClosed: boolean;
@@ -49,6 +52,9 @@ export function fanStatus(cmd: boolean, spinning: boolean, mcbClosed: boolean): 
   if (cmd && !mcbClosed) return { text: 'MCB trip', tone: 'crit' };
   return { text: 'Mati', tone: 'idle' };
 }
+
+/** Below this a meter reading counts as no supply (stray voltage on a dead line is not zero). */
+export const LIVE_MIN_V = 50;
 
 function isNum(x: number | null): x is number {
   return x !== null && Number.isFinite(x);
@@ -71,9 +77,12 @@ export function singleLineState(r: Reading | null, opts: { stale: boolean; froze
         : null;
 
   const unk: Energy = 'unknown';
-  const pln: Energy = !known ? unk : !isNum(r.v) ? unk : r.v > 0 ? 'on' : 'off';
+  const level = (v: number | null | undefined): Energy => (!known || !isNum(v ?? null) ? unk : (v as number) >= LIVE_MIN_V ? 'on' : 'off');
+  // PLN comes from its own meter. PZEM sits after the UPS, so it stays live during a PLN outage.
+  const pln = level(r?.pm_v);
+  const load = level(r?.v);
   const mcbClosed = known && r.mcb === 1;
-  const mcbEnergy: Energy = !known ? unk : pln === 'on' && mcbClosed ? 'on' : pln === 'unknown' ? unk : 'off';
+  const mcbEnergy: Energy = !known ? unk : load === 'on' && mcbClosed ? 'on' : load === 'unknown' ? unk : 'off';
 
   const roomLine = (n: Room): RoomLine => {
     const t = known ? (r[`t${n}` as 't1'] ?? null) : null;
@@ -99,8 +108,8 @@ export function singleLineState(r: Reading | null, opts: { stale: boolean; froze
   // Rack branches are energized whenever CB01 passes power; the fan relay does not change the wiring.
   const wires: Record<WireKey, Energy> = {
     plnUps: pln,
-    upsPzem: pln,
-    pzemCb: pln,
+    upsPzem: load,
+    pzemCb: load,
     cbBus: mcbEnergy,
     rack1: mcbEnergy,
     rack2: mcbEnergy,
@@ -117,7 +126,7 @@ export function singleLineState(r: Reading | null, opts: { stale: boolean; froze
     ? 'Diagram satu garis: status tidak diketahui.'
     : `Diagram satu garis: PLN ${plnText.toLowerCase()}, CB01 ${mcbText.toLowerCase()}, ${fans} dari 3 kipas menyala.`;
 
-  return { known, dim, note, pln, plnText, plnTone, mcbClosed, mcbEnergy, mcbText, mcbTone, wires, rooms, summary };
+  return { known, dim, note, pln, load, plnText, plnTone, mcbClosed, mcbEnergy, mcbText, mcbTone, wires, rooms, summary };
 }
 
 /** One meter table row: name, formatted value, unit. */

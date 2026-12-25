@@ -240,11 +240,11 @@ function WideDiagram({ r, s }: { r: Reading | null; s: SingleLineState }) {
       <State x={150} y={406} tone={s.plnTone}>{s.plnText}</State>
       <MeterTable rows={plnRows(r)} x={75} y={436} dim={s.dim} />
 
-      <Equip name="ups" x={420} y={Y - 40} size={80} on={s.pln === 'on'} />
+      <Equip name="ups" x={420} y={Y - 40} size={80} on={s.load === 'on'} />
       <Txt x={460} y={386}>UPS</Txt>
       <UpsReadings x={385} y={436} dim={s.dim} />
 
-      <Equip name="pzem" x={650} y={Y - 40} size={80} on={s.pln === 'on'} />
+      <Equip name="pzem" x={650} y={Y - 40} size={80} on={s.load === 'on'} />
       <text x={646} y={386} className="fill-ink font-bold" style={{ fontSize: 14 }}>Power Meter (PZEM)</text>
       <MeterTable rows={pzemRows(r)} x={646} y={436} dim={s.dim} />
 
@@ -296,11 +296,11 @@ function PortraitDiagram({ r, s }: { r: Reading | null; s: SingleLineState }) {
       <State x={LX} y={158} tone={s.plnTone} anchor="start" size={15}>{s.plnText}</State>
       <MeterTable rows={plnRows(r)} x={LX} y={192} dim={s.dim} w={130} />
 
-      <Equip name="ups" x={16} y={290} size={56} on={s.pln === 'on'} />
+      <Equip name="ups" x={16} y={290} size={56} on={s.load === 'on'} />
       <Txt x={LX} y={322} anchor="start">UPS</Txt>
       <UpsReadings x={LX} y={356} dim={s.dim} w={130} />
 
-      <Equip name="pzem" x={16} y={544} size={56} on={s.pln === 'on'} />
+      <Equip name="pzem" x={16} y={544} size={56} on={s.load === 'on'} />
       <text x={LX} y={570} className="fill-ink font-bold" style={{ fontSize: 14 }}>Power Meter (PZEM)</text>
       <MeterTable rows={pzemRows(r)} x={LX} y={598} dim={s.dim} w={130} />
 

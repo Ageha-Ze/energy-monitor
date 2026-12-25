@@ -4,12 +4,21 @@ import { fanStatus, plnRows, pzemRows, singleLineState } from '@/lib/single-line
 
 const base: Reading = {
   ts: 1, ts_wib: '2026-12-20 10:00:00', v: 220, i: 0.5, p: 90, e_wh: 100, f: 50, pf: 0.9, pzem_alarm: 0,
-  t1: 30, h1: 60, t2: 31, h2: 61, t3: 32, h3: 62, k1: 0, k2: 0, k3: 0, mcb: 1, fan1: 0, fan2: 0, fan3: 0, extra: null, pm_v: null, pm_i: null, pm_f: null,
+  t1: 30, h1: 60, t2: 31, h2: 61, t3: 32, h3: 62, k1: 0, k2: 0, k3: 0, mcb: 1, fan1: 0, fan2: 0, fan3: 0, extra: null, pm_v: 221, pm_i: null, pm_f: null,
 };
 const ok = { stale: false, frozen: false };
 const mk = (o: Partial<Reading>): Reading => ({ ...base, ...o });
 
 describe('singleLineState', () => {
+  it('PLN outage on UPS power: PLN Padam, load stays energized', () => {
+    const s = singleLineState(mk({ pm_v: 3 }), ok);
+    expect([s.pln, s.plnText, s.load]).toEqual(['off', 'Padam', 'on']);
+    expect([s.wires.plnUps, s.wires.upsPzem, s.wires.cbBus]).toEqual(['off', 'on', 'on']);
+  });
+  it('no PLN meter value: PLN unknown, not guessed from PZEM', () => {
+    const s = singleLineState(mk({ pm_v: null }), ok);
+    expect([s.pln, s.load]).toEqual(['unknown', 'on']);
+  });
   it('normal: energized through CB01 and to the racks, no fan spinning', () => {
     const s = singleLineState(base, ok);
     expect(s.pln).toBe('on');
@@ -77,7 +86,7 @@ describe('singleLineState', () => {
   });
 
   it('v = 0: PLN off, every segment dead', () => {
-    const s = singleLineState(mk({ v: 0, k1: 1 }), ok);
+    const s = singleLineState(mk({ v: 0, pm_v: 0, k1: 1 }), ok);
     expect(s.pln).toBe('off');
     expect(s.plnTone).toBe('crit');
     expect(s.wires.plnUps).toBe('off');
