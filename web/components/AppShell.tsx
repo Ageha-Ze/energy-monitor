@@ -16,6 +16,7 @@ import { ThemeToggle } from './ThemeToggle';
 import { Led, TONE_DOT } from './ui';
 
 const NAV_KEY = 'emon-nav';
+const SYSTEM_NAME = 'Data Center Infrastructure Management';
 
 function subscribeNav(cb: () => void): () => void {
   const obs = new MutationObserver(cb);
@@ -126,10 +127,18 @@ function TopBar({ onMenu, menuOpen }: { onMenu: () => void; menuOpen: boolean })
       </button>
 
       <div className="flex min-w-0 items-baseline gap-3">
-        <h1 className="truncate text-base font-bold tracking-tight sm:text-lg">{navTitle(pathname)}</h1>
-        <span className="hidden truncate text-sm text-top-small lg:inline">
-          Gateway <span className="font-semibold text-top-small">Smart Edge Module</span>
-        </span>
+        {isActivePath('/', pathname) ? (
+          // The front page carries the system name; narrow screens have no room for it.
+          <h1 className="truncate text-base font-bold tracking-tight sm:text-lg">
+            <span className="lg:hidden">{navTitle(pathname)}</span>
+            <span className="hidden lg:inline">{SYSTEM_NAME}</span>
+          </h1>
+        ) : (
+          <>
+            <h1 className="truncate text-base font-bold tracking-tight sm:text-lg">{navTitle(pathname)}</h1>
+            <span className="hidden truncate text-sm text-top-small lg:inline">{SYSTEM_NAME}</span>
+          </>
+        )}
       </div>
 
       <div className="ml-auto flex items-center gap-2 sm:gap-3">
