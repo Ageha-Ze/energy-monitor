@@ -2,9 +2,9 @@
 
 Web app Google Apps Script yang menerima payload gateway dari Node-RED Mas Danu (`doPost`) dan melayani riwayat untuk route handler server Next.js (`doGet`). Google Spreadsheet menjadi database. Format body, amplop respons, kode error, dan kolom sheet mengikuti kontrak v2 di `docs/data-contract.md` dan `schema/`.
 
-## Update 2026-12-25: alarm rack panas 40/35
+## Update 2026-12-26: alarm rack mengikuti kipas
 
-Alarm "rack panas" kini aktif di 40 °C dan hilang di bawah 35 °C (relay kipas tetap 36/35). Hanya `Lib.gs` yang berubah, `Code.gs` tidak. Tempel ulang `Lib.gs` (dan `Code.gs` bila versi "payload baru" di bawah belum terpasang), lalu Deploy, Manage deployments, Edit, Version: New version, Deploy. State alarm dari script lama dibersihkan otomatis untuk suhu di bawah 40 °C tanpa menulis kejadian, jadi satu baris `room_hot` lama di sheet `events` bisa tidak punya pasangan `room_hot_cleared`.
+Alarm "rack panas" aktif saat kipas rack menyala atau suhu 36 °C, dan hilang saat kipas mati dan suhu di bawah 35 °C. Ini menggantikan versi 40/35. Hanya `Lib.gs` yang berubah, `Code.gs` tidak. Tempel ulang `Lib.gs` (dan `Code.gs` bila versi "payload baru" di bawah belum terpasang), lalu Deploy, Manage deployments, Edit, Version: New version, Deploy. State alarm dari kedua script lama terbaca tanpa langkah tambahan.
 
 ## Update 2026-12-25: payload baru (pm)
 

@@ -16,11 +16,12 @@ export interface ActiveAlarm {
   rooms: number[];
 }
 
-/** Rooms currently hot: hysteresis state when known, else temperature at or above HOT_ON_C. */
+/** Rooms currently hot: hysteresis state when known, else fan running or temperature at or above HOT_ON_C. */
 export function hotRooms(r: Reading | null, hot?: readonly boolean[] | null): boolean[] {
   if (r === null) return [false, false, false];
   const temps = [r.t1, r.t2, r.t3];
-  return temps.map((t, i) => (hot ? hot[i] === true && t !== null : t !== null && t >= HOT_ON_C));
+  const fans = [r.fan1, r.fan2, r.fan3];
+  return temps.map((t, i) => (hot ? hot[i] === true : fans[i] === 1 || (t !== null && t >= HOT_ON_C)));
 }
 
 /** Rooms whose fan is commanded on while the MCB is tripped. */
@@ -59,7 +60,8 @@ export function activeAlarms(r: Reading | null, link: Pick<LinkInfo, 'state'>, h
     const rooms = hotRooms(r, hot).flatMap((h, i) => (h ? [i + 1] : []));
     if (rooms.length > 0) {
       const temps = [r.t1, r.t2, r.t3];
-      const detail = rooms.map((n) => `Rack 0${n} ${formatNumber(temps[n - 1], 1)} °C`).join(', ');
+      const fans = [r.fan1, r.fan2, r.fan3];
+      const detail = rooms.map((n) => `Rack 0${n} ${formatNumber(temps[n - 1], 1)} °C${fans[n - 1] === 1 ? ', kipas menyala' : ''}`).join('; ');
       out.push({ key: 'room_hot', severity: 'warning', title: 'Rack panas', message: detail, rooms });
     }
     if (r.pzem_alarm === 1) {

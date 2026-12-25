@@ -97,7 +97,7 @@ test('planBatch: urut ts, dedup dalam batch dan terhadap known, penolakan per it
 
 test('planBatch: event dan state histeresis berantai, backfill tanpa event', () => {
   let state = null, prev = null;
-  const temps = [39.9, 40.2, 36, 40.1];
+  const temps = [35.5, 36.2, 35.6, 36.1];
   const evs = [];
   temps.forEach((t, i) => {
     const p = G.planBatch([gw(T0 + i * 5, { md02: { 1: { temperature: t, humidity: 60 }, 2: { temperature: 31, humidity: 61 }, 3: { temperature: 32, humidity: 62 } } })], T0 + 100, {}, prev, state);

@@ -1,4 +1,4 @@
-# Kontrak data panel datacenter (schema_version 2, paket 2.2.0)
+# Kontrak data panel datacenter (schema_version 2, paket 2.3.0)
 
 Status: beku untuk pembangunan paralel (apps-script, simulator, web). Sumber kebenaran mesin ada di `schema/`. Dokumen ini menjelaskan makna, aturan yang tidak bisa diekspresikan JSON Schema, API Apps Script, dan struktur Sheet. Bila dokumen ini dan `schema/*.schema.json` berbeda, schema yang benar dan dokumen ini harus diperbaiki. Riwayat kontrak v1 (ESP32, ATS, baterai) ada di branch `master`.
 
@@ -96,7 +96,7 @@ Di UI, bila `mcb = 0` kipas ditampilkan mati walau `kN = 1`.
 
 ## Konstanta
 
-`SCHEMA_VERSION` 2, `FAN_ON_C` 36, `FAN_OFF_C` 35 (relay kipas), `HOT_ON_C` 40, `HOT_OFF_C` 35 (alarm rack panas), `DEFAULT_TOPIC`, `DEFAULT_WS_URL`, `EXPECTED_INTERVAL_S` 5, `STALE_AFTER_S` 30 (tidak ada pesan selama itu dianggap offline), `TS_MAX_FUTURE_S` 60, `POST_MAX_PAST_S` 7 hari, `MAX_POST_ITEMS` 200, `MAX_PAYLOAD_BYTES` 4096, `MAX_POST_BODY_BYTES` 1 MiB, `FROZEN_MIN_SPAN_S` 120, `MAX_RANGE_S` 90 hari, `MAX_RANGE_ROWS` 20000, `DEFAULT_EVENT_LIMIT` 200, `MAX_EVENT_LIMIT` 500, `DOWNSAMPLE_VALUES` (`auto|raw|1m|5m|15m|1h`), `DOWNSAMPLE_BUCKET_S`, `ROOMS`, `EVENT_TYPES`, `EVENT_SEVERITY`, `READING_COLUMNS`, `READING_1M_COLUMNS`, `EVENT_COLUMNS`, `SHEET_NAMES`.
+`SCHEMA_VERSION` 2, `FAN_ON_C` 36, `FAN_OFF_C` 35 (relay kipas), `HOT_ON_C` 36, `HOT_OFF_C` 35 (alarm rack panas, juga aktif saat kipas menyala), `DEFAULT_TOPIC`, `DEFAULT_WS_URL`, `EXPECTED_INTERVAL_S` 5, `STALE_AFTER_S` 30 (tidak ada pesan selama itu dianggap offline), `TS_MAX_FUTURE_S` 60, `POST_MAX_PAST_S` 7 hari, `MAX_POST_ITEMS` 200, `MAX_PAYLOAD_BYTES` 4096, `MAX_POST_BODY_BYTES` 1 MiB, `FROZEN_MIN_SPAN_S` 120, `MAX_RANGE_S` 90 hari, `MAX_RANGE_ROWS` 20000, `DEFAULT_EVENT_LIMIT` 200, `MAX_EVENT_LIMIT` 500, `DOWNSAMPLE_VALUES` (`auto|raw|1m|5m|15m|1h`), `DOWNSAMPLE_BUCKET_S`, `ROOMS`, `EVENT_TYPES`, `EVENT_SEVERITY`, `READING_COLUMNS`, `READING_1M_COLUMNS`, `EVENT_COLUMNS`, `SHEET_NAMES`.
 
 `ROOMS`: ruang 1, 2, 3 masing-masing punya sensor MD02 dan kipas bernomor sama; ruang 4 berisi relay dan MCB (tanpa sensor dan kipas).
 
@@ -113,7 +113,7 @@ Di UI, bila `mcb = 0` kipas ditampilkan mati walau `kN = 1`.
 | `dedupKey(reading)` | `ts_wib` |
 | `isFrozen(readings, minSpanS=120)` | true bila v,i,p,e_wh,f,pf,t1..h3,pm_v,pm_i identik di seluruh jendela (null diabaikan, minimal satu nilai) dan rentang ts >= minSpanS |
 | `deriveEvents(prev, curr, state = null)` | `{events, state}`; state `{hot:[bool,bool,bool], alarm?:true}` |
-| `initialEventState(reading)` | state awal dari satu Reading (hot bila suhu >= 40) |
+| `initialEventState(reading)` | state awal dari satu Reading (hot bila kipas menyala atau suhu >= 36) |
 | `checkTsWindow`, `resolveResolution`, `alignRange`, `sanitizeCell`, `unsanitizeCell` | pembantu |
 
 `createValidator()` (ajv, hanya di `index.js`) menyediakan `validate(kind, msg, opts)` dan `validateRaw(kind, raw, opts)` untuk `gateway`, `post-body`, `reading`, `event`. Hasilnya harus sama dengan fungsi manual; schema tidak memeriksa kalender (30 Februari) tetapi `validate('gateway')` memeriksanya setelah schema.
@@ -130,8 +130,8 @@ Diturunkan dari dua Reading berurutan. `ts` dan `ts_wib` event = Reading sekaran
 | `fan_off` | info | 1..3 | kN 1 -> 0 |
 | `fan_blocked` | critical | 1..3 | kN = 1 dan mcb = 0 mulai terjadi |
 | `fan_blocked_cleared` | info | 1..3 | kondisi di atas berakhir |
-| `room_hot` | warning | 1..3 | state ruang tidak hot dan suhu >= 40 |
-| `room_hot_cleared` | info | 1..3 | state ruang hot dan suhu < 35 |
+| `room_hot` | warning | 1..3 | state ruang tidak hot, lalu kipas efektif menyala atau suhu >= 36 |
+| `room_hot_cleared` | info | 1..3 | state ruang hot, kipas mati, dan suhu < 35 |
 | `pzem_alarm` | warning | null | alarm 0 -> 1 |
 | `pzem_alarm_cleared` | info | null | alarm 1 -> 0 |
 
@@ -139,8 +139,8 @@ Alarm null (tidak dikirim) bukan perubahan: tidak ada event, status terakhir dib
 
 - `prev = null`: tidak ada event, kecuali kondisi buruk yang sudah aktif (`mcb_trip`, `fan_blocked`, `room_hot`, `pzem_alarm`) dilaporkan sekali.
 - Urutan keluaran: MCB, PZEM, lalu ruang 1..3 (kipas, terhalang, panas).
-- Suhu null tidak menerbitkan event suhu.
-- Histeresis memakai state: `deriveEvents(prev, curr, state)` mengembalikan `{events, state}` dengan `state = {hot:[r1,r2,r3]}`. Ruang jadi hot saat suhu >= 40 (event `room_hot`), kembali normal hanya saat suhu < 35 (event `room_hot_cleared`); di antara 35 dan 40 state dipertahankan, sehingga osilasi 39.9 -> 40.2 -> 36 -> 40.1 hanya menerbitkan satu `room_hot`. Suhu null mempertahankan state ruang itu.
+- Suhu null tidak menerbitkan event suhu, kecuali `room_hot` karena kipas menyala.
+- Histeresis memakai state: `deriveEvents(prev, curr, state)` mengembalikan `{events, state}` dengan `state = {hot:[r1,r2,r3]}`. Ruang jadi hot saat kipas efektif menyala atau suhu >= 36 (event `room_hot`), kembali normal hanya saat kipas mati dan suhu < 35 (event `room_hot_cleared`); selain itu state dipertahankan, sehingga osilasi 35.5 -> 36.2 -> 35.6 -> 36.1 hanya menerbitkan satu `room_hot`. Suhu null mempertahankan state ruang itu.
 - Penyimpanan state: Apps Script menyimpannya di Script Properties (baca sebelum memproses batch, tulis setelah semua item), web menyimpannya di memori. Panggilan berikutnya memberi state keluaran sebelumnya.
 - `state` null: bila `prev` ada, state diinisialisasi dari `prev` (`initialEventState`); bila `prev` null, semua false sehingga ruang yang sudah panas pada `curr` dilaporkan sekali.
 
@@ -229,3 +229,7 @@ Catatan kapasitas: satu baris per 5 detik menghasilkan sekitar 17 ribu baris per
 - Alarm "rack panas" muncul di 40 °C (kipas sudah jalan tetapi rack masih panas) dan hilang di bawah 35 °C, sama untuk ketiga rack. Tidak ada alarm suhu rendah. Relay kipas tetap 36 ON / 35 OFF. Paket kontrak 2.2.0.
 - Arus power meter (`pm.i`) lebih kecil daripada arus PZEM: wajar untuk alat tersebut.
 - Saat PLN padam, gateway ikut kehilangan daya, sehingga tidak ada data masuk dan dashboard menampilkan "Gateway offline".
+
+## Catatan 2026-12-26: alarm rack mengikuti kipas (menggantikan 40/35)
+
+- Keputusan Mas Girham: 40 °C terlalu tinggi. Alarm muncul saat kipas rack efektif menyala (`kN = 1` dan `mcb = 1`) atau suhu >= 36 °C, dan hilang saat kipas mati dan suhu < 35 °C. Paket kontrak 2.3.0.

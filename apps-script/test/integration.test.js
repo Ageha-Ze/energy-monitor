@@ -221,7 +221,7 @@ test('doPost: sanitasi formula pada sel teks (extra)', () => {
 test('event: histeresis berantai antar POST menghasilkan satu room_hot, state di Script Properties', () => {
   fresh();
   const t = T0();
-  [39.9, 40.2, 36, 40.1].forEach((v, i) => post(gw(t + i * 5, withT1(v))));
+  [35.5, 36.2, 35.6, 36.1].forEach((v, i) => post(gw(t + i * 5, withT1(v))));
   let evs = sheetRows('events');
   assert.deepEqual(evs.map((e) => e[2]), ['room_hot']);
   assert.equal(evs[0][3], 1);
@@ -232,19 +232,15 @@ test('event: histeresis berantai antar POST menghasilkan satu room_hot, state di
   assert.equal(JSON.parse(F.props.get('LAST_READING')).extra, null);
 });
 
-test('event: state script lama (hot di 36..39,9) tidak menempel; hot yang memang >= 40 bertahan', () => {
+test('event: state script 40/35 (hotOn) terbaca; kipas yang sudah menyala langsung jadi alarm', () => {
   fresh();
   const t = T0();
-  const md02 = (a, b) => ({ md02: { 1: { temperature: a, humidity: 60 }, 2: { temperature: b, humidity: 61 }, 3: { temperature: 32, humidity: 62 } } });
-  post(gw(t, md02(37, 41)));
-  F.props.set('EVENT_STATE', JSON.stringify({ hot: [true, true, false] })); // bentuk lama, tanpa hotOn
+  post(gw(t, withT1(34)));
+  F.props.set('EVENT_STATE', JSON.stringify({ hot: [false, false, false], hotOn: 40 }));
   const before = sheetRows('events').length;
-  post(gw(t + 5, md02(37, 41)));
-  assert.deepEqual(JSON.parse(F.props.get('EVENT_STATE')), { hot: [false, true, false], hotOn: 40 });
-  assert.equal(sheetRows('events').length, before);
-  post(gw(t + 10, md02(40, 36))); // ruang 1 naik lagi: alarm baru; ruang 2 tetap hot di 36
-  assert.deepEqual(sheetRows('events').slice(before).map((e) => [e[2], e[3]]), [['room_hot', 1]]);
-  assert.deepEqual(JSON.parse(F.props.get('EVENT_STATE')).hot, [true, true, false]);
+  post(gw(t + 5, { ...withT1(34), control: { k1: 1, k2: 0, k3: 0 } }));
+  assert.deepEqual(sheetRows('events').slice(before).map((e) => e[2]), ['fan_on', 'room_hot']);
+  assert.deepEqual(JSON.parse(F.props.get('EVENT_STATE')), { hot: [true, false, false] });
 });
 
 test('event: MCB trip, fan_blocked, urutan dan severity; reading pertama sudah buruk', () => {
@@ -253,9 +249,9 @@ test('event: MCB trip, fan_blocked, urutan dan severity; reading pertama sudah b
   post(gw(t, { mcbClosedStatus: 0, control: { k1: 1, k2: 0, k3: 0 } }));
   assert.deepEqual(sheetRows('events').map((e) => e[2]), ['mcb_trip', 'fan_blocked']);
   post(gw(t + 5, { mcbClosedStatus: 1, control: { k1: 1, k2: 0, k3: 0 } }));
-  assert.deepEqual(sheetRows('events').map((e) => e[2]), ['mcb_trip', 'fan_blocked', 'mcb_restored', 'fan_blocked_cleared']);
+  assert.deepEqual(sheetRows('events').map((e) => e[2]), ['mcb_trip', 'fan_blocked', 'mcb_restored', 'fan_blocked_cleared', 'room_hot']);
   const e = get({ action: 'events', from: String(t - 10), to: String(t + 100) });
-  assert.deepEqual(e.data.events.map((x) => x.type).sort(), ['fan_blocked', 'fan_blocked_cleared', 'mcb_restored', 'mcb_trip']);
+  assert.deepEqual(e.data.events.map((x) => x.type).sort(), ['fan_blocked', 'fan_blocked_cleared', 'mcb_restored', 'mcb_trip', 'room_hot']);
   assert.equal(e.data.events[0].ts >= e.data.events[3].ts, true);
 });
 
@@ -416,7 +412,7 @@ test('latest: kosong, lalu data, age_s, cache', () => {
 test('events: default 24 jam, terbaru dulu, limit', () => {
   fresh();
   const t = T0();
-  [30, 41, 34, 41, 34].forEach((v, i) => post(gw(t + i * 5, withT1(v))));
+  [30, 37, 34, 37, 34].forEach((v, i) => post(gw(t + i * 5, withT1(v))));
   const e = get({ action: 'events' });
   assert.deepEqual(e.data.events.map((x) => x.type), ['room_hot_cleared', 'room_hot', 'room_hot_cleared', 'room_hot']);
   assert.equal(e.data.to - e.data.from, 86400);
@@ -426,7 +422,7 @@ test('events: default 24 jam, terbaru dulu, limit', () => {
 test('export_csv: readings raw, 5m, events', () => {
   fresh();
   const t = T0();
-  post([gw(t, withT1(30)), gw(t + 5, withT1(41))]);
+  post([gw(t, withT1(30)), gw(t + 5, withT1(37))]);
   const r = get({ action: 'export_csv', from: String(t), to: String(t + 600), resolution: 'raw' });
   assert.equal(r.data.kind, 'readings');
   assert.equal(r.data.rows, 2);
@@ -450,7 +446,7 @@ test('export_csv: readings raw, 5m, events', () => {
 test('retensi: readings 7 hari, readings_1m 45 hari, events 180 hari', () => {
   fresh();
   const t = T0();
-  post([gw(t, withT1(30)), gw(t + 5, withT1(41))]);
+  post([gw(t, withT1(30)), gw(t + 5, withT1(37))]);
   G.aggregateTrigger();
   assert.equal(sheetRows('readings').length, 2);
   assert.equal(sheetRows('readings_1m').length, 1);

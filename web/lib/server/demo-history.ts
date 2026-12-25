@@ -1,6 +1,6 @@
 // Synthetic panel history for demo mode (APPS_SCRIPT_URL or APPS_SCRIPT_TOKEN empty).
 // Deterministic function of time, so any window can be produced without storage:
-// room temperatures oscillate around 35 to 36 C (rack 01 passes 40 C every 4 hours), relays follow the 36 on / 35 off hysteresis,
+// room temperatures oscillate around 35 to 36 C, relays follow the 36 on / 35 off hysteresis,
 // one MCB trip (yesterday) and one frozen-data period (two days ago), both anchored to WIB midnight.
 import {
   DOWNSAMPLE_BUCKET_S,
@@ -65,9 +65,7 @@ const PHASE_S = [0, 1500, 3100];
 export function demoTemp(room: 1 | 2 | 3, ts: number): number {
   const k = room - 1;
   const base = 35.5 + 2.1 * Math.sin((2 * Math.PI * (ts + PHASE_S[k])) / PERIOD_S[k]) + 0.5 * Math.sin((2 * Math.PI * ts) / 86400 + k);
-  // Rack 01 gets a short surge every 4 hours that passes the 40 C alarm.
-  const surge = room === 1 ? 3.2 * Math.max(0, Math.cos((2 * Math.PI * (ts - 1200)) / 14400)) ** 8 : 0;
-  return r1(base + surge + 0.1 * noise(Math.floor(ts / STEP) * 3 + k));
+  return r1(base + 0.1 * noise(Math.floor(ts / STEP) * 3 + k));
 }
 
 /** Relay state with 36 on / 35 off hysteresis, found by scanning back to the last crossing. */

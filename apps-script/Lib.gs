@@ -7,8 +7,9 @@
 var SCHEMA_VERSION = 2;
 var FAN_ON_C = 36;
 var FAN_OFF_C = 35;
-// Alarm "rack panas" terpisah dari relay kipas: aktif >= 40, hilang < 35 (keputusan 2026-12-25).
-var HOT_ON_C = 40;
+// Alarm "rack panas" mengikuti kipas: aktif saat kipas efektif menyala atau suhu >= 36,
+// hilang saat kipas mati dan suhu < 35 (keputusan Mas Girham 2026-12-25).
+var HOT_ON_C = 36;
 var HOT_OFF_C = 35;
 var TS_MAX_FUTURE_S = 60;
 var POST_MAX_PAST_S = 7 * 24 * 3600;
@@ -268,9 +269,13 @@ function mkEvent_(curr, type, room, detail) {
   return { ts: curr.ts, ts_wib: curr.ts_wib, type: type, room: room, severity: EVENT_SEVERITY[type], detail: detail };
 }
 
+function hotTrigger_(r, n) {
+  return effectiveFan(r['k' + n], r.mcb) === 1 || (r['t' + n] !== null && r['t' + n] >= HOT_ON_C);
+}
+
 function initialEventState(reading) {
   return {
-    hot: [1, 2, 3].map(function (n) { return reading['t' + n] !== null && reading['t' + n] >= HOT_ON_C; })
+    hot: [1, 2, 3].map(function (n) { return hotTrigger_(reading, n); })
   };
 }
 
@@ -303,14 +308,15 @@ function deriveEvents(prev, curr, state) {
     if (!blockedNow && blockedBefore) out.push(mkEvent_(curr, 'fan_blocked_cleared', room, 'Kipas ruang ' + room + ' tidak lagi terhalang MCB'));
 
     var t = curr['t' + room];
-    if (t !== null) {
-      if (!hot[room - 1] && t >= HOT_ON_C) {
-        hot[room - 1] = true;
-        out.push(mkEvent_(curr, 'room_hot', room, 'Suhu ruang ' + room + ' mencapai ' + t + ' derajat C'));
-      } else if (hot[room - 1] && t < HOT_OFF_C) {
-        hot[room - 1] = false;
-        out.push(mkEvent_(curr, 'room_hot_cleared', room, 'Suhu ruang ' + room + ' turun ke ' + t + ' derajat C'));
-      }
+    var trigger = hotTrigger_(curr, room);
+    if (trigger && !hot[room - 1]) {
+      hot[room - 1] = true;
+      out.push(mkEvent_(curr, 'room_hot', room, t !== null && t >= HOT_ON_C
+        ? 'Suhu ruang ' + room + ' mencapai ' + t + ' derajat C'
+        : 'Kipas ruang ' + room + ' menyala' + (t === null ? '' : ', suhu ' + t + ' derajat C')));
+    } else if (!trigger && hot[room - 1] && t !== null && t < HOT_OFF_C) {
+      hot[room - 1] = false;
+      out.push(mkEvent_(curr, 'room_hot_cleared', room, 'Suhu ruang ' + room + ' turun ke ' + t + ' derajat C'));
     }
   });
   return { events: out, state: alarmAfter ? { hot: hot, alarm: true } : { hot: hot } };
@@ -529,16 +535,6 @@ function rebucket(rows1m, bucketS) {
  * items: array hasil parse body. known: objek {ts_wib: true} kunci yang sudah ada. prev: Reading terakhir tersimpan atau null.
  * state: state histeresis atau null. Hasil: readings baru (urut ts), duplicates, rejected, events, prev dan state baru.
  */
-/**
- * State tersimpan tanpa penanda hotOn dibuat script lama (hot sejak 36 C). Ruang hot dipertahankan hanya bila
- * reading terakhirnya sudah >= HOT_ON_C, supaya alarm palsu 36..39,9 C tidak menempel. Tanpa event.
- */
-function upgradeEventState_(state, prev) {
-  if (!state || state.hotOn === HOT_ON_C || !Array.isArray(state.hot)) return state;
-  var hot = state.hot.map(function (h, i) { return h === true && !!prev && prev['t' + (i + 1)] >= HOT_ON_C; });
-  return state.alarm === true ? { hot: hot, alarm: true } : { hot: hot };
-}
-
 function planBatch(items, nowS, known, prev, state) {
   var rejected = [];
   var good = [];
@@ -570,7 +566,7 @@ function planBatch(items, nowS, known, prev, state) {
   var events = [];
   var evSeen = {};
   var curPrev = prev;
-  var curState = upgradeEventState_(state, prev);
+  var curState = state;
   fresh.forEach(function (r) {
     if (curPrev && r.ts <= curPrev.ts) return; // backfill: tanpa event
     var d = deriveEvents(curPrev, r, curState);
@@ -581,7 +577,7 @@ function planBatch(items, nowS, known, prev, state) {
     curPrev = r;
     curState = d.state;
   });
-  return { readings: fresh, duplicates: duplicates, rejected: rejected, events: events, prev: curPrev, state: curState && Object.assign({}, curState, { hotOn: HOT_ON_C }) };
+  return { readings: fresh, duplicates: duplicates, rejected: rejected, events: events, prev: curPrev, state: curState };
 }
 
 /** Reading ringkas untuk Script Properties (tanpa extra, batas 9 KB per properti). */

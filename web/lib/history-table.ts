@@ -43,6 +43,11 @@ function fan(v: number | null): FanCell {
   return v === 1 ? { text: 'Menyala', on: true } : { text: 'Mati', on: false };
 }
 
+/** Same trigger as the live alarm: fan running or temperature at or above HOT_ON_C. */
+function isHot(t: number | null, fanOn: number | null): boolean {
+  return fanOn === 1 || (t !== null && t >= HOT_ON_C);
+}
+
 export function toTableRow(r: ChartRow): TableRow {
   const t = [r.t1, r.t2, r.t3] as const;
   const h = [r.h1, r.h2, r.h3] as const;
@@ -58,7 +63,7 @@ export function toTableRow(r: ChartRow): TableRow {
     f: fmtNum(r.f, 1),
     pf: fmtNum(r.pf, 2),
     temps: [fmtNum(t[0]), fmtNum(t[1]), fmtNum(t[2])],
-    hot: [t[0] !== null && t[0] >= HOT_ON_C, t[1] !== null && t[1] >= HOT_ON_C, t[2] !== null && t[2] >= HOT_ON_C],
+    hot: [isHot(t[0], r.fan1), isHot(t[1], r.fan2), isHot(t[2], r.fan3)],
     hums: [fmtNum(h[0]), fmtNum(h[1]), fmtNum(h[2])],
     // ChartRow fans are already effective (relay on AND MCB closed).
     fans: [fan(r.fan1), fan(r.fan2), fan(r.fan3)],

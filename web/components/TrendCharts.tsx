@@ -14,7 +14,7 @@ import {
   YAxis,
   type TooltipContentProps,
 } from 'recharts';
-import { FAN_OFF_C, FAN_ON_C, HOT_ON_C } from 'energy-monitor-contract/core';
+import { FAN_OFF_C, FAN_ON_C } from 'energy-monitor-contract/core';
 import { findExtremes } from '@/lib/extremes';
 import { axisFormatter, fmtNum, formatWibFull, niceTicks, yAxisWidth } from '@/lib/history-format';
 import {
@@ -63,11 +63,9 @@ interface ChartDef {
   desc: string;
 }
 
-// A line outside the axis domain is not drawn, so the 40 °C alarm line never stretches the axis by itself.
 const REFS = [
-  { y: HOT_ON_C, label: `Alarm ${HOT_ON_C} °C`, color: 'var(--warn)', dash: '10 3 2 3', width: 2.5, border: 'border-t-2 border-dotted' },
-  { y: FAN_ON_C, label: `Kipas ON ${FAN_ON_C} °C`, color: 'var(--crit)', dash: '5 4', width: 1.5, border: 'border-t border-dashed' },
-  { y: FAN_OFF_C, label: `Kipas OFF ${FAN_OFF_C} °C`, color: 'var(--ok)', dash: '5 4', width: 1.5, border: 'border-t border-dashed' },
+  { y: FAN_ON_C, label: `Alarm dan kipas ON ${FAN_ON_C} °C`, color: 'var(--crit)' },
+  { y: FAN_OFF_C, label: `Kipas OFF ${FAN_OFF_C} °C`, color: 'var(--ok)' },
 ];
 
 function domainFor(hint: DomainHint): [Bound, Bound] {
@@ -291,7 +289,7 @@ const OneChart = memo(function OneChart({
           ) : null}
           {(def.tempAxis !== null ? REFS : []).map((r) => (
             <li key={r.y} className="flex items-center gap-1.5">
-              <span className={`inline-block w-4 ${r.border}`} style={{ borderColor: r.color }} aria-hidden="true" />
+              <span className="inline-block w-4 border-t border-dashed" style={{ borderColor: r.color }} aria-hidden="true" />
               {r.label}
             </li>
           ))}
@@ -344,7 +342,7 @@ const OneChart = memo(function OneChart({
               <ReferenceArea key={f.from} yAxisId={0} x1={f.from} x2={Math.max(f.to, f.from + 1)} fill="var(--warn)" fillOpacity={0.18} stroke="none" ifOverflow="hidden" />
             ))}
             {def.tempAxis !== null
-              ? REFS.map((r) => <ReferenceLine key={r.y} yAxisId={def.tempAxis!} y={r.y} stroke={r.color} strokeDasharray={r.dash} strokeWidth={r.width} />)
+              ? REFS.map((r) => <ReferenceLine key={r.y} yAxisId={def.tempAxis!} y={r.y} stroke={r.color} strokeDasharray="5 4" strokeWidth={1.5} />)
               : null}
             <Tooltip content={(p) => <ChartTooltip {...(p as TooltipContentProps<number, string>)} def={def} rows={rowsByTs} />} />
             {showBand

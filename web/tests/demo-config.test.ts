@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_TOPIC, DEFAULT_WS_URL, deriveEvents, FAN_OFF_C, FAN_ON_C, HOT_ON_C } from '@/lib/contract';
+import { DEFAULT_TOPIC, DEFAULT_WS_URL, deriveEvents, FAN_OFF_C, FAN_ON_C } from '@/lib/contract';
 import { normalizeGatewayPayload } from 'energy-monitor-contract/core';
 import { resolvePublicConfig } from '@/lib/config';
 import { DEMO_CYCLE_S, DEMO_FREEZE_FROM_S, DEMO_FREEZE_PERIOD_S, demoEvents, demoPayloadAt, demoReadingAt } from '@/lib/demo';
@@ -50,14 +50,14 @@ describe('demo generator', () => {
     expect(sample.pm_i).not.toBeNull();
     expect(sample.pm_f).toBeNull();
     expect(types).toContain('fan_blocked');
-    // Only rack 01 passes 40 C: one room_hot per cycle despite noise (hysteresis).
-    expect(evs.filter((e) => e.type === 'room_hot').map((e) => e.room)).toEqual([1]);
+    // One room_hot per room per cycle despite noise (hysteresis).
+    expect(types.filter((t) => t === 'room_hot')).toHaveLength(3);
     for (let ts = T0; ts < T0 + DEMO_CYCLE_S; ts += 5) {
       const r = demoReadingAt(ts);
       expect(r.fan1).toBe(r.k1 === 1 && r.mcb === 1 ? 1 : 0);
     }
     const peak = demoReadingAt(T0 + 100);
-    expect(peak.t1).toBeGreaterThanOrEqual(HOT_ON_C);
+    expect(peak.t1).toBeGreaterThanOrEqual(FAN_ON_C);
     expect(peak.k1).toBe(1);
     expect(demoReadingAt(T0 + 5).k1).toBe(0);
     expect(FAN_OFF_C).toBeLessThan(FAN_ON_C);

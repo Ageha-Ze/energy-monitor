@@ -5,8 +5,9 @@ export const SCHEMA_VERSION = 2; // versi amplop API; penambahan opsional hanya 
 
 export const FAN_ON_C = 36;
 export const FAN_OFF_C = 35;
-// Alarm "rack panas" terpisah dari relay kipas: aktif >= 40, hilang < 35 (keputusan 2026-12-25).
-export const HOT_ON_C = 40;
+// Alarm "rack panas" mengikuti kipas: aktif saat kipas efektif menyala atau suhu >= 36,
+// hilang saat kipas mati dan suhu < 35 (keputusan Mas Girham 2026-12-25, menggantikan 40/35).
+export const HOT_ON_C = 36;
 export const HOT_OFF_C = 35;
 export const DEFAULT_TOPIC = 'datacenter/panel/smart_edge_module/telemetry';
 export const DEFAULT_WS_URL = 'wss://broker.emqx.io:8084/mqtt';
@@ -292,9 +293,14 @@ function mk(curr, type, room, detail) {
   return { ts: curr.ts, ts_wib: curr.ts_wib, type, room, severity: EVENT_SEVERITY[type], detail };
 }
 
-/** State histeresis awal dari satu Reading: ruang dianggap hot bila suhu >= HOT_ON_C. */
+/** Syarat alarm rack muncul: kipas efektif menyala (kN = 1 dan mcb = 1) atau suhu >= HOT_ON_C. */
+function hotTrigger(r, n) {
+  return effectiveFan(r[`k${n}`], r.mcb) === 1 || (r[`t${n}`] !== null && r[`t${n}`] >= HOT_ON_C);
+}
+
+/** State histeresis awal dari satu Reading: ruang dianggap hot bila kipas menyala atau suhu >= HOT_ON_C. */
 export function initialEventState(reading) {
-  return { hot: [1, 2, 3].map((n) => reading[`t${n}`] !== null && reading[`t${n}`] >= HOT_ON_C) };
+  return { hot: [1, 2, 3].map((n) => hotTrigger(reading, n)) };
 }
 
 /**
@@ -303,8 +309,8 @@ export function initialEventState(reading) {
  * (Apps Script: Script Properties; web: memori).
  * Urutan event: MCB, PZEM, lalu ruang 1..3 (kipas, terhalang, panas).
  * prev null: tidak ada event, kecuali kondisi buruk yang sudah aktif (mcb_trip, fan_blocked, room_hot, pzem_alarm) dilaporkan sekali.
- * Histeresis: state.hot[n-1] jadi true saat suhu >= HOT_ON_C (event room_hot), kembali false hanya saat suhu < HOT_OFF_C
- * (event room_hot_cleared); di antara keduanya state dipertahankan. Suhu null mempertahankan state ruang itu.
+ * Histeresis: state.hot[n-1] jadi true saat kipas efektif menyala atau suhu >= HOT_ON_C (event room_hot), kembali false
+ * hanya saat kipas mati dan suhu < HOT_OFF_C (event room_hot_cleared); selain itu state dipertahankan, termasuk saat suhu null dan kipas mati.
  * state null: dengan prev, diinisialisasi dari prev (initialEventState); tanpa prev, semua false sehingga ruang yang sudah panas
  * di curr dilaporkan sekali.
  */
@@ -337,14 +343,15 @@ export function deriveEvents(prev, curr, state = null) {
     if (!blockedNow && blockedBefore) out.push(mk(curr, 'fan_blocked_cleared', room, `Kipas ruang ${room} tidak lagi terhalang MCB`));
 
     const t = curr[`t${room}`];
-    if (t !== null) {
-      if (!hot[room - 1] && t >= HOT_ON_C) {
-        hot[room - 1] = true;
-        out.push(mk(curr, 'room_hot', room, `Suhu ruang ${room} mencapai ${t} derajat C`));
-      } else if (hot[room - 1] && t < HOT_OFF_C) {
-        hot[room - 1] = false;
-        out.push(mk(curr, 'room_hot_cleared', room, `Suhu ruang ${room} turun ke ${t} derajat C`));
-      }
+    const trigger = hotTrigger(curr, room);
+    if (trigger && !hot[room - 1]) {
+      hot[room - 1] = true;
+      out.push(mk(curr, 'room_hot', room, t !== null && t >= HOT_ON_C
+        ? `Suhu ruang ${room} mencapai ${t} derajat C`
+        : `Kipas ruang ${room} menyala${t === null ? '' : `, suhu ${t} derajat C`}`));
+    } else if (!trigger && hot[room - 1] && t !== null && t < HOT_OFF_C) {
+      hot[room - 1] = false;
+      out.push(mk(curr, 'room_hot_cleared', room, `Suhu ruang ${room} turun ke ${t} derajat C`));
     }
   }
   return { events: out, state: alarmAfter ? { hot, alarm: true } : { hot } };

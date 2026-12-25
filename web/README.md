@@ -24,7 +24,7 @@ Bila `NEXT_PUBLIC_MQTT_WS_URL` dan `NEXT_PUBLIC_TOPIC` kosong (atau URL diisi `d
 | `/diagnostik` | Diagnostik | status broker, jumlah pesan, duplikat, invalid, interval, payload mentah terakhir, status beku |
 | `/ekspor` | Ekspor | CSV |
 
-Kipas ditampilkan menyala hanya bila relay `kN = 1` dan MCB terhubung (`fanN` dari kontrak). Bila MCB trip, kipas tampil mati dengan keterangan "Diperintah menyala, MCB trip". Indikator panas (alarm rack panas) memakai histeresis kontrak `HOT_ON_C`/`HOT_OFF_C` (aktif di 40 °C, padam di bawah 35 °C), terpisah dari relay kipas 36/35.
+Kipas ditampilkan menyala hanya bila relay `kN = 1` dan MCB terhubung (`fanN` dari kontrak). Bila MCB trip, kipas tampil mati dengan keterangan "Diperintah menyala, MCB trip". Indikator panas (alarm rack panas) memakai histeresis kontrak `HOT_ON_C`/`HOT_OFF_C` dan mengikuti kipas: aktif saat kipas menyala atau suhu 36 °C, padam saat kipas mati dan suhu di bawah 35 °C.
 
 ### Pipeline live
 

@@ -256,11 +256,11 @@ for (const c of JSON.parse(read('derive/hysteresis.json')).cases) {
 
 test('initialEventState and explicit state', () => {
   const base = JSON.parse(read('derive/events.json')).cases[0].curr;
-  const hotR = { ...base, t1: 39.9, t2: 40 };
+  const hotR = { ...base, t2: 36 };
   assert.deepEqual(initialEventState(hotR).hot, [false, true, false]);
   assert.deepEqual(initialEventState({ ...base, t1: null }).hot, [false, false, false]);
-  // state eksplisit mengalahkan prev: ruang 1 sudah hot, 39.5 -> 40.2 tidak menerbitkan event
-  const r = deriveEvents({ ...base, t1: 39.5 }, { ...base, t1: 40.2 }, { hot: [true, false, false] });
+  // state eksplisit mengalahkan prev: ruang 1 sudah hot, 35.5 -> 36.2 tidak menerbitkan event
+  const r = deriveEvents({ ...base, t1: 35.5 }, { ...base, t1: 36.2 }, { hot: [true, false, false] });
   assert.deepEqual(r.events, []);
   assert.deepEqual(r.state.hot, [true, false, false]);
 });

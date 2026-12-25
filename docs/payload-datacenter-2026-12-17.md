@@ -93,3 +93,7 @@ Konfirmasi Mas Danu 2026-12-25: power meter hanya `v` dan `i`, `f` tidak bisa di
 - Alarm "rack panas" muncul di 40 °C (kipas sudah jalan tetapi rack masih panas) dan hilang di bawah 35 °C, sama untuk ketiga rack. Tidak ada alarm suhu rendah. Relay kipas tetap 36 ON / 35 OFF. Paket kontrak 2.2.0.
 - Arus power meter (`pm.i`) lebih kecil daripada arus PZEM: wajar untuk alat tersebut.
 - Saat PLN padam, gateway ikut kehilangan daya, sehingga tidak ada data masuk dan dashboard menampilkan "Gateway offline".
+
+## Catatan 2026-12-26: alarm rack mengikuti kipas (menggantikan 40/35)
+
+- Keputusan Mas Girham: 40 °C terlalu tinggi. Alarm muncul saat kipas rack efektif menyala (`kN = 1` dan `mcb = 1`) atau suhu >= 36 °C, dan hilang saat kipas mati dan suhu < 35 °C. Paket kontrak 2.3.0.

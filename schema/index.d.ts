@@ -14,7 +14,7 @@ export declare const eventSchema: Record<string, unknown> & { $id: string };
 export declare const SCHEMA_VERSION: 2;
 export declare const FAN_ON_C: 36;
 export declare const FAN_OFF_C: 35;
-export declare const HOT_ON_C: 40;
+export declare const HOT_ON_C: 36;
 export declare const HOT_OFF_C: 35;
 export declare const DEFAULT_TOPIC: 'datacenter/panel/smart_edge_module/telemetry';
 export declare const DEFAULT_WS_URL: 'wss://broker.emqx.io:8084/mqtt';

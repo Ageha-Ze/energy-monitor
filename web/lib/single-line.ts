@@ -64,7 +64,7 @@ function isNum(x: number | null): x is number {
  * Derives the drawing state from one reading.
  * `stale` comes from the live link (offline, broker down, frozen). Frozen data is still shown, faded;
  * other stale data is treated as unknown so nothing looks energized by accident.
- * `hot` is the hysteresis state of the live feed (same as the alarm banner); without it, HOT_ON_C is used.
+ * `hot` is the hysteresis state of the live feed (same as the alarm banner); without it, a running fan or HOT_ON_C is used.
  */
 export function singleLineState(r: Reading | null, opts: { stale: boolean; frozen: boolean; hot?: readonly boolean[] | null }): SingleLineState {
   const known = r !== null && (!opts.stale || opts.frozen);
@@ -96,7 +96,7 @@ export function singleLineState(r: Reading | null, opts: { stale: boolean; froze
       n,
       temp: t,
       hum: h,
-      hot: isNum(t) && (opts.hot ? opts.hot[n - 1] === true : t >= HOT_ON_C),
+      hot: known && (opts.hot ? opts.hot[n - 1] === true : spinning || (isNum(t) && t >= HOT_ON_C)),
       cmd,
       fanSpinning: spinning,
       blocked,
