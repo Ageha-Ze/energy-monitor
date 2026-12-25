@@ -3,8 +3,9 @@ import { FAN_ON_C, type EventSeverity, type EventType, type Reading, type Stored
 import { formatNumber } from './format';
 import type { LinkInfo } from './live';
 import { eventKey } from './live';
+import { LIVE_MIN_V } from './single-line';
 
-export type AlarmKey = 'mcb_trip' | 'fan_blocked' | 'room_hot' | 'pzem_alarm' | 'frozen' | 'offline' | 'broker_down';
+export type AlarmKey = 'pln_down' | 'mcb_trip' | 'fan_blocked' | 'room_hot' | 'pzem_alarm' | 'frozen' | 'offline' | 'broker_down';
 
 export interface ActiveAlarm {
   key: AlarmKey;
@@ -43,6 +44,11 @@ export function activeAlarms(r: Reading | null, link: Pick<LinkInfo, 'state'>, h
     out.push({ key: 'frozen', severity: 'warning', title: 'Sensor tidak update', message: 'Angka sama 2 menit. Periksa gateway.', rooms: [] });
   }
   if (r !== null) {
+    // PLN meter in Panel LVMDP. A missing value is not an outage.
+    if (r.pm_v !== null && r.pm_v < LIVE_MIN_V) {
+      const onUps = r.v !== null && r.v >= LIVE_MIN_V;
+      out.push({ key: 'pln_down', severity: 'critical', title: 'PLN padam', message: `Panel LVMDP ${formatNumber(r.pm_v, 1)} V. ${onUps ? 'Beban memakai UPS.' : 'Output UPS juga mati.'}`, rooms: [] });
+    }
     if (r.mcb === 0) {
       out.push({ key: 'mcb_trip', severity: 'critical', title: 'CB01 terputus', message: 'Kipas tidak dapat daya.', rooms: [] });
     }

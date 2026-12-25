@@ -160,6 +160,14 @@ describe('active alarms and effective fan', () => {
     expect(hotRooms(read({ t: 36 }))).toEqual([true, true, true]);
     expect(activeAlarms(read({ t: 36.4 }), online, [true, true, true]).map((a) => a.key)).toContain('room_hot');
   });
+  it('flags a PLN outage from the PLN meter only', () => {
+    const r = { ...read({ k: 0, mcb: 1 }), v: 224 };
+    const pln = (o: object) => activeAlarms({ ...r, ...o }, online).find((a) => a.key === 'pln_down');
+    expect(pln({ pm_v: 0 })).toMatchObject({ severity: 'critical', message: 'Panel LVMDP 0,0 V. Beban memakai UPS.' });
+    expect(pln({ pm_v: 0, v: 0 })?.message).toBe('Panel LVMDP 0,0 V. Output UPS juga mati.');
+    expect(pln({ pm_v: 224 })).toBeUndefined();
+    expect(pln({ pm_v: null })).toBeUndefined();
+  });
   it('flags PZEM alarm, frozen, offline, broker down', () => {
     expect(activeAlarms(read({ alarm: 1 }), online).map((a) => a.key)).toContain('pzem_alarm');
     const r = read({});
