@@ -24,7 +24,9 @@ const round1 = (n: number) => Math.round(n * 10) / 10;
 
 function temperature(room: number, s: number, ts: number): number {
   const phase = PEAK_S[room] / DEMO_CYCLE_S - 0.25;
-  return round1(33.6 + 3.5 * Math.sin(2 * Math.PI * (s / DEMO_CYCLE_S - phase)) + noise(ts, room) * 0.3);
+  // Rack 01 runs hotter and passes the 40 C alarm once per cycle; the others stay below it.
+  const [base, amp] = room === 0 ? [35.8, 5] : [33.6, 3.5];
+  return round1(base + amp * Math.sin(2 * Math.PI * (s / DEMO_CYCLE_S - phase)) + noise(ts, room) * 0.3);
 }
 
 /** Relay state with hysteresis, simulated from the start of the cycle so it stays stateless. */

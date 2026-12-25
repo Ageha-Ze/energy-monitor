@@ -19,7 +19,7 @@ export interface LiveContextValue {
   frozen: boolean;
   /** True when the shown values are not fresh (offline, broker down, frozen). */
   stale: boolean;
-  /** Per room (index 0..2): hot state with hysteresis 36 / 35 C. */
+  /** Per room (index 0..2): hot state with hysteresis 40 / 35 C. */
   hot: boolean[];
   alarms: ActiveAlarm[];
   /** Live events of this session, newest first. */

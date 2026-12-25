@@ -87,3 +87,9 @@ Contoh nyata dari `broker.emqx.io`, topik yang sama:
 Pembaruan 2026-12-25 20:12 WIB: gateway juga menghapus `pm.f`. `pm` kini hanya berisi `v` dan `i`; `pm_f` tersimpan kosong.
 
 Konfirmasi Mas Danu 2026-12-25: power meter hanya `v` dan `i`, `f` tidak bisa ditarik dari alat. UI tidak menampilkan frekuensi PLN; kolom `pm_f` di Sheet tetap ada tetapi kosong.
+
+## Catatan 2026-12-25: alarm 40/35 dan jawaban Mas Danu
+
+- Alarm "rack panas" muncul di 40 °C (kipas sudah jalan tetapi rack masih panas) dan hilang di bawah 35 °C, sama untuk ketiga rack. Tidak ada alarm suhu rendah. Relay kipas tetap 36 ON / 35 OFF. Paket kontrak 2.2.0.
+- Arus power meter (`pm.i`) lebih kecil daripada arus PZEM: wajar untuk alat tersebut.
+- Saat PLN padam, gateway ikut kehilangan daya, sehingga tidak ada data masuk dan dashboard menampilkan "Gateway offline".

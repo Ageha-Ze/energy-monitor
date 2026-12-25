@@ -30,7 +30,7 @@ describe('singleLineState', () => {
   });
 
   it('fans on: fan spins, rack branches stay energized', () => {
-    const s = singleLineState(mk({ k1: 1, fan1: 1, k2: 1, fan2: 1, t1: 36.5 }), ok);
+    const s = singleLineState(mk({ k1: 1, fan1: 1, k2: 1, fan2: 1, t1: 40.5 }), ok);
     expect(s.wires.rack1).toBe('on');
     expect(s.rooms[0].fanSpinning).toBe(true);
     expect(s.rooms[0].fanText).toBe('Menyala');
@@ -95,6 +95,12 @@ describe('singleLineState', () => {
     expect(s.wires.rack1).toBe('off');
   });
 
+  it('hot: 40 C without live state; with it, follows the hysteresis like the banner', () => {
+    expect(singleLineState(mk({ t1: 39.9 }), ok).rooms[0].hot).toBe(false);
+    expect(singleLineState(mk({ t1: 40 }), ok).rooms[0].hot).toBe(true);
+    expect(singleLineState(mk({ t1: 37 }), { ...ok, hot: [true, false, false] }).rooms[0].hot).toBe(true);
+    expect(singleLineState(mk({ t1: 41 }), { ...ok, hot: [false, false, false] }).rooms[0].hot).toBe(false);
+  });
   it('unreadable sensor: hot false', () => {
     const s = singleLineState(mk({ t3: null }), ok);
     expect(s.rooms[2].temp).toBeNull();

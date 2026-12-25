@@ -1,5 +1,5 @@
 // Active alarms (from the newest reading and link state) and alarm history (from live events).
-import { FAN_ON_C, type EventSeverity, type EventType, type Reading, type StoredEvent } from './contract';
+import { HOT_ON_C, type EventSeverity, type EventType, type Reading, type StoredEvent } from './contract';
 import { formatNumber } from './format';
 import type { LinkInfo } from './live';
 import { eventKey } from './live';
@@ -16,11 +16,11 @@ export interface ActiveAlarm {
   rooms: number[];
 }
 
-/** Rooms currently hot: hysteresis state when known, else temperature at or above FAN_ON_C. */
+/** Rooms currently hot: hysteresis state when known, else temperature at or above HOT_ON_C. */
 export function hotRooms(r: Reading | null, hot?: readonly boolean[] | null): boolean[] {
   if (r === null) return [false, false, false];
   const temps = [r.t1, r.t2, r.t3];
-  return temps.map((t, i) => (hot ? hot[i] === true && t !== null : t !== null && t >= FAN_ON_C));
+  return temps.map((t, i) => (hot ? hot[i] === true && t !== null : t !== null && t >= HOT_ON_C));
 }
 
 /** Rooms whose fan is commanded on while the MCB is tripped. */
@@ -35,7 +35,7 @@ const list = (rooms: readonly number[]) => rooms.map((n) => `Rack 0${n}`).join('
 export function activeAlarms(r: Reading | null, link: Pick<LinkInfo, 'state'>, hot?: readonly boolean[] | null): ActiveAlarm[] {
   const out: ActiveAlarm[] = [];
   if (link.state === 'offline') {
-    out.push({ key: 'offline', severity: 'critical', title: 'Gateway offline', message: 'Tidak ada pesan baru. Data terakhir ditampilkan.', rooms: [] });
+    out.push({ key: 'offline', severity: 'critical', title: 'Gateway offline', message: 'PLN padam atau gateway mati. Data terakhir ditampilkan.', rooms: [] });
   }
   if (link.state === 'broker-down') {
     out.push({ key: 'broker_down', severity: 'warning', title: 'Broker terputus', message: 'Broker MQTT tidak terhubung.', rooms: [] });

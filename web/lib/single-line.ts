@@ -1,6 +1,6 @@
 // Pure state for the single-line diagram on the Panel page. No React, no DOM.
 // Topology: PLN, UPS, PZEM on one line, then breaker CB01, then a bus feeding three racks (grouped as Panel LVMDP, Panel UPS, Panel PDU, Server Room in the drawing).
-import { FAN_ON_C, type Reading } from './contract';
+import { HOT_ON_C, type Reading } from './contract';
 import { formatNumber } from './format';
 import type { Tone } from './tone';
 
@@ -64,8 +64,9 @@ function isNum(x: number | null): x is number {
  * Derives the drawing state from one reading.
  * `stale` comes from the live link (offline, broker down, frozen). Frozen data is still shown, faded;
  * other stale data is treated as unknown so nothing looks energized by accident.
+ * `hot` is the hysteresis state of the live feed (same as the alarm banner); without it, HOT_ON_C is used.
  */
-export function singleLineState(r: Reading | null, opts: { stale: boolean; frozen: boolean }): SingleLineState {
+export function singleLineState(r: Reading | null, opts: { stale: boolean; frozen: boolean; hot?: readonly boolean[] | null }): SingleLineState {
   const known = r !== null && (!opts.stale || opts.frozen);
   const dim = r === null || opts.stale || opts.frozen;
   const note = opts.frozen
@@ -95,7 +96,7 @@ export function singleLineState(r: Reading | null, opts: { stale: boolean; froze
       n,
       temp: t,
       hum: h,
-      hot: isNum(t) && t >= FAN_ON_C,
+      hot: isNum(t) && (opts.hot ? opts.hot[n - 1] === true : t >= HOT_ON_C),
       cmd,
       fanSpinning: spinning,
       blocked,

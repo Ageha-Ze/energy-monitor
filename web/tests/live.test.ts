@@ -77,9 +77,9 @@ describe('normalize + dedup + order pipeline', () => {
 });
 
 describe('live events with hysteresis', () => {
-  it('emits one room_hot for 35.5 -> 36.2 -> 35.6 -> 36.1 and clears below 35', () => {
+  it('emits one room_hot for 39.5 -> 40.2 -> 39.6 -> 40.1 and clears below 35', () => {
     let s = initialLiveState();
-    const temps = [35.5, 36.2, 35.6, 36.1, 34.9];
+    const temps = [39.5, 40.2, 39.6, 40.1, 34.9];
     temps.forEach((t, k) => (s = feed(s, T0 + k * 5, { t })));
     const types = s.events.map((e) => e.type).filter((t) => t.startsWith('room_hot'));
     expect(types.filter((t) => t === 'room_hot')).toHaveLength(3); // rooms 1..3 once each
@@ -154,10 +154,11 @@ describe('active alarms and effective fan', () => {
   it('has no alarm in the normal state', () => {
     expect(activeAlarms(read({ k: 0, mcb: 1 }), online)).toEqual([]);
   });
-  it('flags hot rooms by hysteresis state, falling back to 36 C', () => {
+  it('flags hot rooms by hysteresis state, falling back to 40 C', () => {
     const r = read({ t: 35.5 });
     expect(hotRooms(r, [true, false, false])).toEqual([true, false, false]);
-    expect(hotRooms(read({ t: 36 }))).toEqual([true, true, true]);
+    expect(hotRooms(read({ t: 39.9 }))).toEqual([false, false, false]);
+    expect(hotRooms(read({ t: 40 }))).toEqual([true, true, true]);
     expect(activeAlarms(read({ t: 36.4 }), online, [true, true, true]).map((a) => a.key)).toContain('room_hot');
   });
   it('flags a PLN outage from the PLN meter only', () => {
@@ -186,7 +187,7 @@ describe('active alarms and effective fan', () => {
 describe('alarm history', () => {
   it('pairs raise and clear per alarm and room with duration', () => {
     let s = feed(initialLiveState(), T0, { t: 30 });
-    s = feed(s, T0 + 5, { t: 37 });
+    s = feed(s, T0 + 5, { t: 41 });
     s = feed(s, T0 + 65, { t: 34 });
     const h = alarmHistory(s.events).filter((r) => r.alarm === 'room_hot' && r.room === 1);
     expect(h.map((r) => r.phase)).toEqual(['cleared', 'raised']);

@@ -1,11 +1,9 @@
 // Pure row mapping for the Historical Table page. Newest first, display strings with decimal comma.
+import { HOT_ON_C } from '@/lib/contract';
 import { fmtNum } from '@/lib/history-format';
 import type { ChartRow } from '@/lib/series';
 
 export const PAGE_SIZE = 50;
-/** Temperature (°C) at or above which a rack cell is tinted. */
-export const HOT_TEMP_C = 36;
-
 export const CB_CLOSED_LABEL = 'Terhubung';
 export const CB_OPEN_LABEL = 'Terputus';
 
@@ -60,7 +58,7 @@ export function toTableRow(r: ChartRow): TableRow {
     f: fmtNum(r.f, 1),
     pf: fmtNum(r.pf, 2),
     temps: [fmtNum(t[0]), fmtNum(t[1]), fmtNum(t[2])],
-    hot: [t[0] !== null && t[0] >= HOT_TEMP_C, t[1] !== null && t[1] >= HOT_TEMP_C, t[2] !== null && t[2] >= HOT_TEMP_C],
+    hot: [t[0] !== null && t[0] >= HOT_ON_C, t[1] !== null && t[1] >= HOT_ON_C, t[2] !== null && t[2] >= HOT_ON_C],
     hums: [fmtNum(h[0]), fmtNum(h[1]), fmtNum(h[2])],
     // ChartRow fans are already effective (relay on AND MCB closed).
     fans: [fan(r.fan1), fan(r.fan2), fan(r.fan3)],

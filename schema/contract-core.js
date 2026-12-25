@@ -5,6 +5,9 @@ export const SCHEMA_VERSION = 2; // versi amplop API; penambahan opsional hanya 
 
 export const FAN_ON_C = 36;
 export const FAN_OFF_C = 35;
+// Alarm "rack panas" terpisah dari relay kipas: aktif >= 40, hilang < 35 (keputusan 2026-12-25).
+export const HOT_ON_C = 40;
+export const HOT_OFF_C = 35;
 export const DEFAULT_TOPIC = 'datacenter/panel/smart_edge_module/telemetry';
 export const DEFAULT_WS_URL = 'wss://broker.emqx.io:8084/mqtt';
 export const EXPECTED_INTERVAL_S = 5;
@@ -289,9 +292,9 @@ function mk(curr, type, room, detail) {
   return { ts: curr.ts, ts_wib: curr.ts_wib, type, room, severity: EVENT_SEVERITY[type], detail };
 }
 
-/** State histeresis awal dari satu Reading: ruang dianggap hot bila suhu >= FAN_ON_C. */
+/** State histeresis awal dari satu Reading: ruang dianggap hot bila suhu >= HOT_ON_C. */
 export function initialEventState(reading) {
-  return { hot: [1, 2, 3].map((n) => reading[`t${n}`] !== null && reading[`t${n}`] >= FAN_ON_C) };
+  return { hot: [1, 2, 3].map((n) => reading[`t${n}`] !== null && reading[`t${n}`] >= HOT_ON_C) };
 }
 
 /**
@@ -300,7 +303,7 @@ export function initialEventState(reading) {
  * (Apps Script: Script Properties; web: memori).
  * Urutan event: MCB, PZEM, lalu ruang 1..3 (kipas, terhalang, panas).
  * prev null: tidak ada event, kecuali kondisi buruk yang sudah aktif (mcb_trip, fan_blocked, room_hot, pzem_alarm) dilaporkan sekali.
- * Histeresis: state.hot[n-1] jadi true saat suhu >= FAN_ON_C (event room_hot), kembali false hanya saat suhu < FAN_OFF_C
+ * Histeresis: state.hot[n-1] jadi true saat suhu >= HOT_ON_C (event room_hot), kembali false hanya saat suhu < HOT_OFF_C
  * (event room_hot_cleared); di antara keduanya state dipertahankan. Suhu null mempertahankan state ruang itu.
  * state null: dengan prev, diinisialisasi dari prev (initialEventState); tanpa prev, semua false sehingga ruang yang sudah panas
  * di curr dilaporkan sekali.
@@ -335,10 +338,10 @@ export function deriveEvents(prev, curr, state = null) {
 
     const t = curr[`t${room}`];
     if (t !== null) {
-      if (!hot[room - 1] && t >= FAN_ON_C) {
+      if (!hot[room - 1] && t >= HOT_ON_C) {
         hot[room - 1] = true;
         out.push(mk(curr, 'room_hot', room, `Suhu ruang ${room} mencapai ${t} derajat C`));
-      } else if (hot[room - 1] && t < FAN_OFF_C) {
+      } else if (hot[room - 1] && t < HOT_OFF_C) {
         hot[room - 1] = false;
         out.push(mk(curr, 'room_hot_cleared', room, `Suhu ruang ${room} turun ke ${t} derajat C`));
       }

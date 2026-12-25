@@ -27,7 +27,8 @@ describe('history-table', () => {
     expect([toTableRow({ ...base, pm_v: null, p: null, pf: null }).plnV, toTableRow({ ...base, p: null }).p]).toEqual(['-', '-']);
     expect(r.i).toBe('1,23');
     expect(r.temps).toEqual(['35,5', '36,0', '-']);
-    expect(r.hot).toEqual([false, true, false]);
+    expect(r.hot).toEqual([false, false, false]);
+    expect(toTableRow({ ...base, t1: 39.9, t2: 40 }).hot).toEqual([false, true, false]);
     expect(r.fans.map((f) => f.text)).toEqual(['Mati', 'Menyala', '-']);
     expect(r.mcb).toEqual({ text: 'Terhubung', open: false });
     expect(toTableRow({ ...base, mcb: 0 }).mcb).toEqual({ text: 'Terputus', open: true });

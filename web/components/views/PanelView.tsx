@@ -4,11 +4,11 @@ import { useLive } from '../LiveProvider';
 import { EmptyState } from '../ui';
 
 export function PanelView() {
-  const { current, stale, frozen, link } = useLive();
+  const { current, stale, frozen, link, hot } = useLive();
   return (
     <div className="flex flex-col gap-3 lg:min-h-0 lg:flex-1 lg:gap-2">
       {current === null ? <EmptyState>{link.state === 'broker-down' ? link.detail : 'Menunggu data'}</EmptyState> : null}
-      <SingleLineDiagram r={current} stale={stale} frozen={frozen} />
+      <SingleLineDiagram r={current} stale={stale} frozen={frozen} hot={hot} />
     </div>
   );
 }

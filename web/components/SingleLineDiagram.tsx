@@ -312,8 +312,8 @@ function Legend() {
   );
 }
 
-export function SingleLineDiagram({ r, stale, frozen }: { r: Reading | null; stale: boolean; frozen: boolean }) {
-  const s = singleLineState(r, { stale, frozen });
+export function SingleLineDiagram({ r, stale, frozen, hot }: { r: Reading | null; stale: boolean; frozen: boolean; hot?: readonly boolean[] }) {
+  const s = singleLineState(r, { stale, frozen, hot });
   return (
     <Panel title="Diagram satu garis" id="single-line" right={<Legend />} bodyClassName="p-3 lg:flex lg:min-h-0 lg:flex-col lg:p-2" className="lg:min-h-0 lg:flex-1">
       <figure className="w-full lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
