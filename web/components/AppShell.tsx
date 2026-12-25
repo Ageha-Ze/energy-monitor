@@ -127,7 +127,7 @@ function TopBar({ onMenu, menuOpen }: { onMenu: () => void; menuOpen: boolean })
 
       <div className="flex min-w-0 items-baseline gap-3">
         <h1 className="truncate text-base font-bold tracking-tight sm:text-lg">{navTitle(pathname)}</h1>
-        <span className="hidden truncate text-sm text-top-small md:inline">
+        <span className="hidden truncate text-sm text-top-small lg:inline">
           Gateway <span className="font-semibold text-top-small">Smart Edge Module</span>
         </span>
       </div>
@@ -139,19 +139,18 @@ function TopBar({ onMenu, menuOpen }: { onMenu: () => void; menuOpen: boolean })
           </span>
         ) : null}
 
-        <div role="status" aria-live="polite" className="flex items-center gap-2 r-btn bg-panel px-2 py-0.5 text-ink">
+        <div role="status" aria-live="polite" className="flex h-9 items-center gap-2 whitespace-nowrap r-btn bg-panel px-2.5 text-ink">
           <Led tone={TONE_DOT[tone]} pulse={link.state === 'online'} />
-          <div className="leading-tight">
-            <div className="text-xs font-bold uppercase tracking-wider sm:text-sm">{link.label}</div>
-            <div className="hidden text-[11px] text-muted sm:block">
-              {link.state === 'broker-down' || link.state === 'offline' || link.state === 'frozen' ? link.detail : `Data ${formatAge(link.ageS)}`}
-            </div>
-          </div>
+          <span className="text-xs font-bold uppercase tracking-wider sm:text-sm">{link.label}</span>
+          {/* Minimum width so the header does not shift as the seconds change. */}
+          <span className="hidden min-w-26 text-xs text-muted md:inline-block">
+            {link.state === 'broker-down' || link.state === 'offline' || link.state === 'frozen' ? link.detail : `Data ${formatAge(link.ageS)}`}
+          </span>
         </div>
 
-        <div className="hidden r-btn bg-panel px-2 py-0.5 text-right leading-tight text-ink sm:block">
-          <div className="num text-base font-semibold">{nowMs === null ? '--:--:--' : formatClock(Math.floor(nowMs / 1000))}</div>
-          <div className="text-[11px] text-muted">WIB</div>
+        <div className="hidden h-9 items-center gap-1.5 whitespace-nowrap r-btn bg-panel px-2.5 text-ink sm:flex">
+          <span className="num text-base font-semibold">{nowMs === null ? '--:--:--' : formatClock(Math.floor(nowMs / 1000))}</span>
+          <span className="text-xs text-muted">WIB</span>
         </div>
 
         {isActivePath('/', pathname) ? <div className="r-btn bg-panel"><KioskToggle active={false} /></div> : null}
