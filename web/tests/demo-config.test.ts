@@ -48,7 +48,7 @@ describe('demo generator', () => {
     expect([sample.p, sample.e_wh, sample.pf, sample.pzem_alarm]).toEqual([null, null, null, null]);
     expect(sample.pm_v).toBeGreaterThan(200);
     expect(sample.pm_i).not.toBeNull();
-    expect(sample.pm_f).toBe(0);
+    expect(sample.pm_f).toBeNull();
     expect(types).toContain('fan_blocked');
     // One room_hot per room per cycle despite noise (hysteresis).
     expect(types.filter((t) => t === 'room_hot')).toHaveLength(3);

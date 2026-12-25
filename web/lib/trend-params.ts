@@ -38,7 +38,6 @@ function p(def: Omit<TrendParam, 'accessor'>): TrendParam {
 export const TREND_PARAMS: readonly TrendParam[] = [
   p({ id: 'pln_v', group: 'pln', label: 'Tegangan PLN', unit: 'V', color: '#d9480f', decimals: 1, axisDecimals: 0, domain: 'auto', key: 'pm_v' }),
   p({ id: 'pln_i', group: 'pln', label: 'Arus PLN', unit: 'A', color: '#0b8fa3', decimals: 2, axisDecimals: 1, domain: 'zero', key: 'pm_i' }),
-  p({ id: 'pln_f', group: 'pln', label: 'Frekuensi PLN', unit: 'Hz', color: '#7a5c46', decimals: 1, axisDecimals: 0, domain: 'zero', key: 'pm_f' }),
   p({ id: 'pzem_v', group: 'pzem', label: 'Tegangan PZEM', unit: 'V', color: '#2fa36b', decimals: 1, axisDecimals: 0, domain: 'auto', key: 'v' }),
   p({ id: 'pzem_i', group: 'pzem', label: 'Arus PZEM', unit: 'A', color: '#3b5bdb', decimals: 2, axisDecimals: 1, domain: 'zero', key: 'i' }),
   p({ id: 'pzem_f', group: 'pzem', label: 'Frekuensi PZEM', unit: 'Hz', color: '#5c940d', decimals: 1, axisDecimals: 0, domain: 'auto', key: 'f' }),

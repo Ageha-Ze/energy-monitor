@@ -27,7 +27,6 @@ export interface TableRow {
   time: string;
   plnV: string;
   plnI: string;
-  plnF: string;
   v: string;
   i: string;
   p: string;
@@ -54,7 +53,6 @@ export function toTableRow(r: ChartRow): TableRow {
     time: formatWibStamp(r.ts),
     plnV: fmtNum(r.pm_v, 1),
     plnI: fmtNum(r.pm_i, 2),
-    plnF: fmtNum(r.pm_f, 1),
     v: fmtNum(r.v, 1),
     i: fmtNum(r.i, 2),
     p: fmtNum(r.p, 0),

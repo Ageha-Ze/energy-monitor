@@ -104,7 +104,7 @@ export function demoReading(ts: number, ctx: DemoContext, scanStep = STEP): Read
     pzem_alarm: null,
     pm_v: r1(v - 0.2 + 0.2 * noise(Math.floor(m / STEP) + 8)),
     pm_i: Math.round((i * 1.15 + 0.004 * noise(Math.floor(m / STEP) + 9)) * 1000) / 1000,
-    pm_f: 0,
+    pm_f: null,
     t1: t[0], h1: r1(50 - 2.5 * (t[0] - 35.5) + 0.3 * noise(Math.floor(m / STEP) + 21)),
     t2: t[1], h2: r1(51 - 2.5 * (t[1] - 35.5) + 0.3 * noise(Math.floor(m / STEP) + 22)),
     t3: t[2], h3: r1(50.5 - 2.5 * (t[2] - 35.5) + 0.3 * noise(Math.floor(m / STEP) + 23)),

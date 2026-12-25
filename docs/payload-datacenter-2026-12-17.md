@@ -85,3 +85,5 @@ Contoh nyata dari `broker.emqx.io`, topik yang sama:
 - Objek baru `pm` = power meter PLN (`v`, `i`, `f`). `pm.f` saat ini selalu 0.
 
 Pembaruan 2026-12-25 20:12 WIB: gateway juga menghapus `pm.f`. `pm` kini hanya berisi `v` dan `i`; `pm_f` tersimpan kosong.
+
+Konfirmasi Mas Danu 2026-12-25: power meter hanya `v` dan `i`, `f` tidak bisa ditarik dari alat. UI tidak menampilkan frekuensi PLN; kolom `pm_f` di Sheet tetap ada tetapi kosong.

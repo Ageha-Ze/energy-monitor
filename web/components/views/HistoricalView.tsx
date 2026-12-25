@@ -14,7 +14,6 @@ const HEADERS: ReadonlyArray<{ label: string; num?: boolean }> = [
   { label: 'Waktu (WIB)' },
   { label: 'PLN V', num: true },
   { label: 'PLN A', num: true },
-  { label: 'PLN Hz', num: true },
   { label: 'Tegangan (V)', num: true },
   { label: 'Arus (A)', num: true },
   { label: 'Daya (W)', num: true },
@@ -48,7 +47,6 @@ function Row({ r }: { r: TableRow }) {
       <th scope="row" className={`${td} text-left font-normal num`}>{r.time}</th>
       <td className={tdNum}>{r.plnV}</td>
       <td className={tdNum}>{r.plnI}</td>
-      <td className={tdNum}>{r.plnF}</td>
       <td className={tdNum}>{r.v}</td>
       <td className={tdNum}>{r.i}</td>
       <td className={tdNum}>{r.p}</td>

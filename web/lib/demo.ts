@@ -41,7 +41,7 @@ function relays(sCycle: number, ts: number): [0 | 1, 0 | 1, 0 | 1] {
   return on;
 }
 
-/** Current gateway payload: PZEM has v, i, f only; `pm` is the PLN meter. */
+/** Current gateway payload: PZEM has v, i, f only; `pm` is the PLN meter (v, i only). */
 function liveValues(ts: number): GatewayTelemetry {
   const sCycle = ((ts % DEMO_CYCLE_S) + DEMO_CYCLE_S) % DEMO_CYCLE_S;
   const k = relays(sCycle, ts);
@@ -51,7 +51,7 @@ function liveValues(ts: number): GatewayTelemetry {
   // PZEM current rises with the running fans. PZEM alarm, power and energy are no longer sent.
   const i = Math.round((0.05 + fans * 0.13 + noise(ts, 7) * 0.006) * 1000) / 1000;
   // PLN meter: same grid voltage, carries the UPS load on top of its own draw.
-  const pm = { v: round1(v - 0.2 + noise(ts, 8) * 0.4), i: Math.round((i * 1.15 + noise(ts, 9) * 0.008) * 1000) / 1000, f: 0 };
+  const pm = { v: round1(v - 0.2 + noise(ts, 8) * 0.4), i: Math.round((i * 1.15 + noise(ts, 9) * 0.008) * 1000) / 1000 };
   const md = (n: number) => ({
     temperature: temperature(n, sCycle, ts),
     humidity: round1(50 + (n - 1) * 3 - (temperature(n, sCycle, ts) - 33) * 1.2 + noise(ts, 10 + n)),

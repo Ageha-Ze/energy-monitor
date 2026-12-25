@@ -23,7 +23,7 @@ describe('history-table', () => {
   it('maps a row with decimal comma, hot flags and status text', () => {
     const r = toTableRow(base);
     expect(r.v).toBe('220,5');
-    expect([r.plnV, r.plnI, r.plnF, r.f]).toEqual(['226,1', '0,00', '0,0', '50,0']);
+    expect([r.plnV, r.plnI, r.f]).toEqual(['226,1', '0,00', '50,0']);
     expect([toTableRow({ ...base, pm_v: null, p: null, pf: null }).plnV, toTableRow({ ...base, p: null }).p]).toEqual(['-', '-']);
     expect(r.i).toBe('1,23');
     expect(r.temps).toEqual(['35,5', '36,0', '-']);
