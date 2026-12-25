@@ -118,7 +118,7 @@ export interface Reading1m {
 
 export type EventType =
   | 'mcb_trip' | 'mcb_restored' | 'fan_on' | 'fan_off' | 'fan_blocked' | 'fan_blocked_cleared'
-  | 'room_hot' | 'room_hot_cleared' | 'pzem_alarm' | 'pzem_alarm_cleared';
+  | 'room_hot' | 'room_hot_cleared' | 'pzem_alarm' | 'pzem_alarm_cleared' | 'pln_down' | 'pln_restored';
 export type EventSeverity = 'info' | 'warning' | 'critical';
 
 export interface PanelEvent {
@@ -243,4 +243,6 @@ export interface EventState {
   hot: [boolean, boolean, boolean];
   /** true bila alarm PZEM terakhir yang diketahui aktif */
   alarm?: boolean;
+  /** true bila PLN terakhir yang diketahui padam */
+  pln_down?: boolean;
 }

@@ -11,6 +11,8 @@ var FAN_OFF_C = 35;
 // hilang saat kipas mati dan suhu < 35 (keputusan Mas Girham 2026-12-25).
 var HOT_ON_C = 36;
 var HOT_OFF_C = 35;
+// Tegangan PLN (pm_v) di bawah ini dianggap padam.
+var PLN_MIN_V = 50;
 var TS_MAX_FUTURE_S = 60;
 var POST_MAX_PAST_S = 7 * 24 * 3600;
 var MAX_POST_ITEMS = 200;
@@ -26,12 +28,14 @@ var DEFAULT_EVENT_LIMIT = 200;
 var MAX_EVENT_LIMIT = 500;
 var EVENT_TYPES = [
   'mcb_trip', 'mcb_restored', 'fan_on', 'fan_off', 'fan_blocked', 'fan_blocked_cleared',
-  'room_hot', 'room_hot_cleared', 'pzem_alarm', 'pzem_alarm_cleared'
+  'room_hot', 'room_hot_cleared', 'pzem_alarm', 'pzem_alarm_cleared',
+  'pln_down', 'pln_restored'
 ];
 var EVENT_SEVERITY = {
   mcb_trip: 'critical', mcb_restored: 'info', fan_on: 'info', fan_off: 'info',
   fan_blocked: 'critical', fan_blocked_cleared: 'info', room_hot: 'warning', room_hot_cleared: 'info',
-  pzem_alarm: 'warning', pzem_alarm_cleared: 'info'
+  pzem_alarm: 'warning', pzem_alarm_cleared: 'info',
+  pln_down: 'critical', pln_restored: 'info'
 };
 var READING_COLUMNS = [
   'ts', 'ts_wib', 'v', 'i', 'p', 'e_wh', 'f', 'pf', 'pzem_alarm',
@@ -281,6 +285,12 @@ function initialEventState(reading) {
 
 function deriveEvents(prev, curr, state) {
   var out = [];
+  var plnKnown = function (r) { return !!r && typeof r.pm_v === 'number'; };
+  var plnBefore = plnKnown(prev) ? prev.pm_v < PLN_MIN_V : !!(state && state.pln_down === true);
+  var plnAfter = plnKnown(curr) ? curr.pm_v < PLN_MIN_V : plnBefore;
+  if (plnAfter && !plnBefore) out.push(mkEvent_(curr, 'pln_down', null, 'PLN padam, tegangan Panel LVMDP ' + curr.pm_v + ' V'));
+  if (!plnAfter && plnBefore) out.push(mkEvent_(curr, 'pln_restored', null, 'PLN kembali, tegangan Panel LVMDP ' + curr.pm_v + ' V'));
+
   if (curr.mcb === 0 && (!prev || prev.mcb !== 0)) out.push(mkEvent_(curr, 'mcb_trip', null, 'MCB trip, jalur kipas terputus'));
   if (prev && prev.mcb === 0 && curr.mcb === 1) out.push(mkEvent_(curr, 'mcb_restored', null, 'MCB terhubung kembali, jalur kipas tersambung'));
 
@@ -319,7 +329,10 @@ function deriveEvents(prev, curr, state) {
       out.push(mkEvent_(curr, 'room_hot_cleared', room, 'Suhu ruang ' + room + ' turun ke ' + t + ' derajat C'));
     }
   });
-  return { events: out, state: alarmAfter ? { hot: hot, alarm: true } : { hot: hot } };
+  var next = { hot: hot };
+  if (alarmAfter) next.alarm = true;
+  if (plnAfter) next.pln_down = true;
+  return { events: out, state: next };
 }
 
 // ---------- Salinan contract-core: rentang dan sel ----------

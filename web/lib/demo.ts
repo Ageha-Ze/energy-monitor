@@ -11,6 +11,8 @@ export const DEMO_FREEZE_FROM_S = 900;
 export const DEMO_FREEZE_TO_S = 1140;
 export const DEMO_STEP_S = 5;
 
+const PLN_OUT_FROM_S = 250;
+const PLN_OUT_TO_S = 280;
 const PEAK_S = [100, 150, 200];
 const MCB_TRIP_FROM_S = 180;
 const MCB_TRIP_TO_S = 240;
@@ -51,7 +53,9 @@ function liveValues(ts: number): GatewayTelemetry {
   // PZEM current rises with the running fans. PZEM alarm, power and energy are no longer sent.
   const i = Math.round((0.05 + fans * 0.13 + noise(ts, 7) * 0.006) * 1000) / 1000;
   // PLN meter: same grid voltage, carries the UPS load on top of its own draw.
-  const pm = { v: round1(v - 0.2 + noise(ts, 8) * 0.4), i: Math.round((i * 1.15 + noise(ts, 9) * 0.008) * 1000) / 1000 };
+  // One short PLN outage per cycle: the UPS keeps the load alive.
+  const outage = sCycle >= PLN_OUT_FROM_S && sCycle < PLN_OUT_TO_S;
+  const pm = outage ? { v: 0, i: 0 } : { v: round1(v - 0.2 + noise(ts, 8) * 0.4), i: Math.round((i * 1.15 + noise(ts, 9) * 0.008) * 1000) / 1000 };
   const md = (n: number) => ({
     temperature: temperature(n, sCycle, ts),
     humidity: round1(50 + (n - 1) * 3 - (temperature(n, sCycle, ts) - 33) * 1.2 + noise(ts, 10 + n)),

@@ -74,10 +74,12 @@ export function activeAlarms(r: Reading | null, link: Pick<LinkInfo, 'state'>, h
 
 // ---------- history ----------
 
-export type AlarmKind = 'mcb_trip' | 'fan_blocked' | 'room_hot' | 'pzem_alarm';
+export type AlarmKind = 'pln_down' | 'mcb_trip' | 'fan_blocked' | 'room_hot' | 'pzem_alarm';
 export type AlarmPhase = 'raised' | 'cleared';
 
 const ALARM_EVENTS: Partial<Record<EventType, { alarm: AlarmKind; phase: AlarmPhase }>> = {
+  pln_down: { alarm: 'pln_down', phase: 'raised' },
+  pln_restored: { alarm: 'pln_down', phase: 'cleared' },
   mcb_trip: { alarm: 'mcb_trip', phase: 'raised' },
   mcb_restored: { alarm: 'mcb_trip', phase: 'cleared' },
   fan_blocked: { alarm: 'fan_blocked', phase: 'raised' },
@@ -89,6 +91,7 @@ const ALARM_EVENTS: Partial<Record<EventType, { alarm: AlarmKind; phase: AlarmPh
 };
 
 export const ALARM_TITLE: Record<AlarmKind, string> = {
+  pln_down: 'PLN padam',
   mcb_trip: 'CB01 terputus',
   fan_blocked: 'Kipas terhalang',
   room_hot: 'Rack panas',
@@ -96,6 +99,7 @@ export const ALARM_TITLE: Record<AlarmKind, string> = {
 };
 
 export const ALARM_SEVERITY: Record<AlarmKind, EventSeverity> = {
+  pln_down: 'critical',
   mcb_trip: 'critical',
   fan_blocked: 'critical',
   room_hot: 'warning',

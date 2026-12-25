@@ -460,7 +460,9 @@ export const eventSchema = {
         "room_hot",
         "room_hot_cleared",
         "pzem_alarm",
-        "pzem_alarm_cleared"
+        "pzem_alarm_cleared",
+        "pln_down",
+        "pln_restored"
       ]
     },
     "room": {

@@ -43,6 +43,8 @@ describe('demo generator', () => {
     expect(types).toContain('room_hot');
     expect(types).toContain('mcb_trip');
     expect(types).toContain('mcb_restored');
+    expect(types).toContain('pln_down');
+    expect(types).toContain('pln_restored');
     expect(types).not.toContain('pzem_alarm');
     const sample = demoReadingAt(T0 + 42);
     expect([sample.p, sample.e_wh, sample.pf, sample.pzem_alarm]).toEqual([null, null, null, null]);

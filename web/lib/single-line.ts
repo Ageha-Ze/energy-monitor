@@ -1,6 +1,6 @@
 // Pure state for the single-line diagram on the Panel page. No React, no DOM.
 // Topology: PLN, UPS, PZEM on one line, then breaker CB01, then a bus feeding three racks (grouped as Panel LVMDP, Panel UPS, Panel PDU, Server Room in the drawing).
-import { HOT_ON_C, type Reading } from './contract';
+import { HOT_ON_C, PLN_MIN_V, type Reading } from './contract';
 import { formatNumber } from './format';
 import type { Tone } from './tone';
 
@@ -54,7 +54,7 @@ export function fanStatus(cmd: boolean, spinning: boolean, mcbClosed: boolean): 
 }
 
 /** Below this a meter reading counts as no supply (stray voltage on a dead line is not zero). */
-export const LIVE_MIN_V = 50;
+export const LIVE_MIN_V = PLN_MIN_V;
 
 function isNum(x: number | null): x is number {
   return x !== null && Number.isFinite(x);
@@ -133,7 +133,7 @@ export function singleLineState(r: Reading | null, opts: { stale: boolean; froze
 /** One meter table row: name, formatted value, unit. */
 export type MeterRow = [name: string, value: string, unit: string];
 
-/** Apparent power in VA (V x I). Real power (W) is not derived: the measured power factor of this load ranged from 0.12 to 0.44. */
+/** V x I. Shown as "Daya aktif" (W) on request, i.e. assuming power factor 1; the measured one was 0.12 to 0.44, so real watts are lower. */
 export function apparentPower(v: number | null | undefined, i: number | null | undefined): number | null {
   return isNum(v ?? null) && isNum(i ?? null) ? (v as number) * (i as number) : null;
 }
@@ -158,7 +158,7 @@ export function plnRows(r: Reading | null): MeterRow[] {
   const rows: MeterRow[] = [
     ['Tegangan', formatNumber(r?.pm_v, 1), 'V'],
     ['Arus', formatNumber(r?.pm_i, 3), 'A'],
-    ['Daya semu', formatNumber(apparentPower(r?.pm_v, r?.pm_i), 1), 'VA'],
+    ['Daya aktif', formatNumber(apparentPower(r?.pm_v, r?.pm_i), 1), 'W'],
   ];
   // The gateway dropped pm.f on 2026-12-25; show the row only when it is sent.
   if (isNum(r?.pm_f ?? null)) rows.push(['Frekuensi', formatNumber(r?.pm_f, 1), 'Hz']);
@@ -171,8 +171,8 @@ export function pzemRows(r: Reading | null): MeterRow[] {
     ['Tegangan', formatNumber(r?.v, 1), 'V'],
     ['Arus', formatNumber(r?.i, 3), 'A'],
   ];
-  if (isNum(r?.p ?? null)) rows.push(['Daya', formatNumber(r?.p, 1), 'W']);
-  else rows.push(['Daya semu', formatNumber(apparentPower(r?.v, r?.i), 1), 'VA']);
+  if (isNum(r?.p ?? null)) rows.push(['Daya aktif', formatNumber(r?.p, 1), 'W']);
+  else rows.push(['Daya aktif', formatNumber(apparentPower(r?.v, r?.i), 1), 'W']);
   if (isNum(r?.e_wh ?? null)) rows.push(['Energi', formatNumber(r?.e_wh, 0), 'Wh']);
   rows.push(['Frekuensi', formatNumber(r?.f, 1), 'Hz']);
   if (isNum(r?.pf ?? null)) rows.push(['Faktor daya', formatNumber(r?.pf, 2), '']);

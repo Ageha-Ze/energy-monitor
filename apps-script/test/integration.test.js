@@ -243,6 +243,13 @@ test('event: state script 40/35 (hotOn) terbaca; kipas yang sudah menyala langsu
   assert.deepEqual(JSON.parse(F.props.get('EVENT_STATE')), { hot: [true, false, false] });
 });
 
+test('event: PLN padam dan kembali tertulis ke sheet, juga lewat pesan tanpa pm', () => {
+  fresh();
+  const t = T0();
+  [{ v: 220, i: 0.1 }, { v: 0, i: 0 }, undefined, { v: 0, i: 0 }, { v: 219, i: 0.1 }].forEach((pm, i) => post(gw(t + i * 5, { pm })));
+  assert.deepEqual(sheetRows('events').map((e) => [e[2], e[4]]), [['pln_down', 'critical'], ['pln_restored', 'info']]);
+});
+
 test('event: MCB trip, fan_blocked, urutan dan severity; reading pertama sudah buruk', () => {
   fresh();
   const t = T0();

@@ -15,7 +15,7 @@ describe('displayDetail', () => {
   });
   it('labels use rack and fan', () => {
     expect(roomLabel(2)).toBe('Rack 2');
-    expect(EVENT_TYPE_LABEL.fan_on).toBe('Kipas ON');
+    expect(EVENT_TYPE_LABEL.fan_on).toBe('Kipas menyala');
     expect(EVENT_TYPE_LABEL.room_hot).toBe('Rack panas');
   });
 });

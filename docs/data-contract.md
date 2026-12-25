@@ -1,4 +1,4 @@
-# Kontrak data panel datacenter (schema_version 2, paket 2.3.0)
+# Kontrak data panel datacenter (schema_version 2, paket 2.4.0)
 
 Status: beku untuk pembangunan paralel (apps-script, simulator, web). Sumber kebenaran mesin ada di `schema/`. Dokumen ini menjelaskan makna, aturan yang tidak bisa diekspresikan JSON Schema, API Apps Script, dan struktur Sheet. Bila dokumen ini dan `schema/*.schema.json` berbeda, schema yang benar dan dokumen ini harus diperbaiki. Riwayat kontrak v1 (ESP32, ATS, baterai) ada di branch `master`.
 
@@ -134,11 +134,14 @@ Diturunkan dari dua Reading berurutan. `ts` dan `ts_wib` event = Reading sekaran
 | `room_hot_cleared` | info | 1..3 | state ruang hot, kipas mati, dan suhu < 35 |
 | `pzem_alarm` | warning | null | alarm 0 -> 1 |
 | `pzem_alarm_cleared` | info | null | alarm 1 -> 0 |
+| `pln_down` | critical | null | `pm_v` turun di bawah `PLN_MIN_V` (50 V) |
+| `pln_restored` | info | null | `pm_v` kembali >= 50 V |
 
 Alarm null (tidak dikirim) bukan perubahan: tidak ada event, status terakhir dibawa di `state.alarm`.
 
 - `prev = null`: tidak ada event, kecuali kondisi buruk yang sudah aktif (`mcb_trip`, `fan_blocked`, `room_hot`, `pzem_alarm`) dilaporkan sekali.
-- Urutan keluaran: MCB, PZEM, lalu ruang 1..3 (kipas, terhalang, panas).
+- `pm_v` null bukan perubahan status PLN; status terakhir dibawa di `state.pln_down`.
+- Urutan keluaran: PLN, MCB, PZEM, lalu ruang 1..3 (kipas, terhalang, panas).
 - Suhu null tidak menerbitkan event suhu, kecuali `room_hot` karena kipas menyala.
 - Histeresis memakai state: `deriveEvents(prev, curr, state)` mengembalikan `{events, state}` dengan `state = {hot:[r1,r2,r3]}`. Ruang jadi hot saat kipas efektif menyala atau suhu >= 36 (event `room_hot`), kembali normal hanya saat kipas mati dan suhu < 35 (event `room_hot_cleared`); selain itu state dipertahankan, sehingga osilasi 35.5 -> 36.2 -> 35.6 -> 36.1 hanya menerbitkan satu `room_hot`. Suhu null mempertahankan state ruang itu.
 - Penyimpanan state: Apps Script menyimpannya di Script Properties (baca sebelum memproses batch, tulis setelah semua item), web menyimpannya di memori. Panggilan berikutnya memberi state keluaran sebelumnya.
@@ -237,3 +240,5 @@ Catatan kapasitas: satu baris per 5 detik menghasilkan sekitar 17 ribu baris per
 ## Catatan 2026-12-26: gateway di-backup UPS
 
 - Koreksi Mas Girham: saat PLN padam, UPS mengambil alih dan gateway tetap mengirim data. Ini menggantikan catatan 2026-12-25 bahwa gateway ikut mati. Alarm "PLN padam" (`pm.v` < 50 V) berlaku; belum diuji dengan pemadaman nyata.
+
+- Label "Daya semu" (VA) menjadi "Daya aktif" (W) atas permintaan 2026-12-26. Nilainya V x I, yaitu anggapan faktor daya 1; watt sebenarnya lebih kecil (faktor daya terukur 0,12 sampai 0,44).

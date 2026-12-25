@@ -191,6 +191,11 @@ describe('active alarms and effective fan', () => {
 });
 
 describe('alarm history', () => {
+  it('pairs a PLN outage with its return', () => {
+    const e = (ts: number, type: 'pln_down' | 'pln_restored') => ({ ts, ts_wib: String(ts), type, room: null, severity: 'info' as const, detail: 'x', received_at: ts });
+    const h = alarmHistory([e(T0 + 60, 'pln_restored'), e(T0, 'pln_down')]);
+    expect(h.map((r) => [r.alarm, r.phase, r.durationS])).toEqual([['pln_down', 'cleared', 60], ['pln_down', 'raised', 60]]);
+  });
   it('pairs raise and clear per alarm and room with duration', () => {
     let s = feed(initialLiveState(), T0, { t: 30 });
     s = feed(s, T0 + 5, { t: 37 });

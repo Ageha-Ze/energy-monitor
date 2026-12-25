@@ -122,17 +122,17 @@ describe('fanStatus', () => {
 describe('meter rows', () => {
   const fresh = { ...base, p: null, e_wh: null, pf: null, pzem_alarm: null, pm_v: 226.1, pm_i: 0, pm_f: 0 };
   it('shows the three PLN meter values, zero frequency included', () => {
-    expect(plnRows(fresh)).toEqual([['Tegangan', '226,1', 'V'], ['Arus', '0,000', 'A'], ['Daya semu', '0,0', 'VA'], ['Frekuensi', '0,0', 'Hz']]);
-    expect(plnRows({ ...fresh, pm_f: null }).map((r) => r[0])).toEqual(['Tegangan', 'Arus', 'Daya semu']);
+    expect(plnRows(fresh)).toEqual([['Tegangan', '226,1', 'V'], ['Arus', '0,000', 'A'], ['Daya aktif', '0,0', 'W'], ['Frekuensi', '0,0', 'Hz']]);
+    expect(plnRows({ ...fresh, pm_f: null }).map((r) => r[0])).toEqual(['Tegangan', 'Arus', 'Daya aktif']);
     expect(plnRows(null).map((r) => r[1])).toEqual(['-', '-', '-']);
   });
   it('UPS: input from PLN meter, output from PZEM, unknown specs stay empty', () => {
     expect(upsRows({ ...fresh, v: 224.6, f: 50 }).map((r) => r[1])).toEqual(['226,1', '224,6', '-', '-', '-', '50,0']);
-    expect(pzemRows({ ...fresh, v: 220, i: 0.5 })[2]).toEqual(['Daya semu', '110,0', 'VA']);
+    expect(pzemRows({ ...fresh, v: 220, i: 0.5 })[2]).toEqual(['Daya aktif', '110,0', 'W']);
   });
   it('hides PZEM power, energy and power factor when absent', () => {
-    expect(pzemRows(fresh).map((r) => r[0])).toEqual(['Tegangan', 'Arus', 'Daya semu', 'Frekuensi']);
-    expect(pzemRows(null).map((r) => r[0])).toEqual(['Tegangan', 'Arus', 'Daya semu', 'Frekuensi']);
-    expect(pzemRows(base).map((r) => r[0])).toEqual(['Tegangan', 'Arus', 'Daya', 'Energi', 'Frekuensi', 'Faktor daya']);
+    expect(pzemRows(fresh).map((r) => r[0])).toEqual(['Tegangan', 'Arus', 'Daya aktif', 'Frekuensi']);
+    expect(pzemRows(null).map((r) => r[0])).toEqual(['Tegangan', 'Arus', 'Daya aktif', 'Frekuensi']);
+    expect(pzemRows(base).map((r) => r[0])).toEqual(['Tegangan', 'Arus', 'Daya aktif', 'Energi', 'Frekuensi', 'Faktor daya']);
   });
 });

@@ -254,6 +254,22 @@ for (const c of JSON.parse(read('derive/hysteresis.json')).cases) {
   });
 }
 
+test('PLN padam dan kembali: sekali per kejadian, null dan 0 dibedakan, bertahan lewat state', () => {
+  const base = JSON.parse(read('derive/events.json')).cases[0].curr;
+  let prev = null;
+  let state = null;
+  const types = [220, 0, 0, null, 0, null, 221, null, 220].map((pm_v) => {
+    const r = deriveEvents(prev, { ...base, pm_v }, state);
+    prev = { ...base, pm_v };
+    state = r.state;
+    for (const e of r.events) assert.equal(validate('event', e).ok, true, JSON.stringify(e));
+    return r.events.map((e) => e.type).filter((t) => t.startsWith('pln_')).join();
+  });
+  assert.deepEqual(types, ['', 'pln_down', '', '', '', '', 'pln_restored', '', '']);
+  assert.equal(state.pln_down, undefined);
+  assert.equal(deriveEvents(null, { ...base, pm_v: 0 }).events[0].type, 'pln_down');
+});
+
 test('initialEventState and explicit state', () => {
   const base = JSON.parse(read('derive/events.json')).cases[0].curr;
   const hotR = { ...base, t2: 36 };

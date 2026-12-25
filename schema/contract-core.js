@@ -9,6 +9,8 @@ export const FAN_OFF_C = 35;
 // hilang saat kipas mati dan suhu < 35 (keputusan Mas Girham 2026-12-25, menggantikan 40/35).
 export const HOT_ON_C = 36;
 export const HOT_OFF_C = 35;
+// Tegangan PLN (pm_v) di bawah ini dianggap padam.
+export const PLN_MIN_V = 50;
 export const DEFAULT_TOPIC = 'datacenter/panel/smart_edge_module/telemetry';
 export const DEFAULT_WS_URL = 'wss://broker.emqx.io:8084/mqtt';
 export const EXPECTED_INTERVAL_S = 5;
@@ -38,7 +40,7 @@ export const MAX_EVENT_LIMIT = 500;
 
 export const EVENT_TYPES = [
   'mcb_trip', 'mcb_restored', 'fan_on', 'fan_off', 'fan_blocked', 'fan_blocked_cleared',
-  'room_hot', 'room_hot_cleared', 'pzem_alarm', 'pzem_alarm_cleared',
+  'room_hot', 'room_hot_cleared', 'pzem_alarm', 'pzem_alarm_cleared', 'pln_down', 'pln_restored',
 ];
 export const EVENT_SEVERITY = {
   mcb_trip: 'critical',
@@ -51,6 +53,8 @@ export const EVENT_SEVERITY = {
   room_hot_cleared: 'info',
   pzem_alarm: 'warning',
   pzem_alarm_cleared: 'info',
+  pln_down: 'critical',
+  pln_restored: 'info',
 };
 
 /** Kolom sheet, urutan tetap. Kolom baru hanya boleh ditambahkan di ujung agar baris lama tetap sejajar. */
@@ -307,8 +311,9 @@ export function initialEventState(reading) {
  * Event dari dua Reading berurutan, dengan state histeresis suhu.
  * deriveEvents(prev, curr, state = null) -> { events, state }. Simpan state keluaran dan berikan lagi pada panggilan berikutnya
  * (Apps Script: Script Properties; web: memori).
- * Urutan event: MCB, PZEM, lalu ruang 1..3 (kipas, terhalang, panas).
- * prev null: tidak ada event, kecuali kondisi buruk yang sudah aktif (mcb_trip, fan_blocked, room_hot, pzem_alarm) dilaporkan sekali.
+ * PLN: pm_v < PLN_MIN_V = padam. pm_v null bukan perubahan; status terakhir yang diketahui dibawa di state.pln_down.
+ * Urutan event: PLN, MCB, PZEM, lalu ruang 1..3 (kipas, terhalang, panas).
+ * prev null: tidak ada event, kecuali kondisi buruk yang sudah aktif (pln_down, mcb_trip, fan_blocked, room_hot, pzem_alarm) dilaporkan sekali.
  * Histeresis: state.hot[n-1] jadi true saat kipas efektif menyala atau suhu >= HOT_ON_C (event room_hot), kembali false
  * hanya saat kipas mati dan suhu < HOT_OFF_C (event room_hot_cleared); selain itu state dipertahankan, termasuk saat suhu null dan kipas mati.
  * state null: dengan prev, diinisialisasi dari prev (initialEventState); tanpa prev, semua false sehingga ruang yang sudah panas
@@ -316,6 +321,12 @@ export function initialEventState(reading) {
  */
 export function deriveEvents(prev, curr, state = null) {
   const out = [];
+  const plnKnown = (r) => !!r && typeof r.pm_v === 'number';
+  const plnBefore = plnKnown(prev) ? prev.pm_v < PLN_MIN_V : state?.pln_down === true;
+  const plnAfter = plnKnown(curr) ? curr.pm_v < PLN_MIN_V : plnBefore;
+  if (plnAfter && !plnBefore) out.push(mk(curr, 'pln_down', null, `PLN padam, tegangan Panel LVMDP ${curr.pm_v} V`));
+  if (!plnAfter && plnBefore) out.push(mk(curr, 'pln_restored', null, `PLN kembali, tegangan Panel LVMDP ${curr.pm_v} V`));
+
   if (curr.mcb === 0 && (!prev || prev.mcb !== 0)) out.push(mk(curr, 'mcb_trip', null, 'MCB trip, jalur kipas terputus'));
   if (prev && prev.mcb === 0 && curr.mcb === 1) out.push(mk(curr, 'mcb_restored', null, 'MCB terhubung kembali, jalur kipas tersambung'));
 
@@ -354,7 +365,10 @@ export function deriveEvents(prev, curr, state = null) {
       out.push(mk(curr, 'room_hot_cleared', room, `Suhu ruang ${room} turun ke ${t} derajat C`));
     }
   }
-  return { events: out, state: alarmAfter ? { hot, alarm: true } : { hot } };
+  const next = { hot };
+  if (alarmAfter) next.alarm = true;
+  if (plnAfter) next.pln_down = true;
+  return { events: out, state: next };
 }
 
 // ---------- Rentang dan resolusi ----------

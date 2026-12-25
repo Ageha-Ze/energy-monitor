@@ -4,7 +4,7 @@ Web app Google Apps Script yang menerima payload gateway dari Node-RED Mas Danu 
 
 ## Update 2026-12-26: alarm rack mengikuti kipas
 
-Alarm "rack panas" aktif saat kipas rack menyala atau suhu 36 °C, dan hilang saat kipas mati dan suhu di bawah 35 °C. Ini menggantikan versi 40/35. Hanya `Lib.gs` yang berubah, `Code.gs` tidak. Tempel ulang `Lib.gs` (dan `Code.gs` bila versi "payload baru" di bawah belum terpasang), lalu Deploy, Manage deployments, Edit, Version: New version, Deploy. State alarm dari kedua script lama terbaca tanpa langkah tambahan.
+Alarm "rack panas" aktif saat kipas rack menyala atau suhu 36 °C, dan hilang saat kipas mati dan suhu di bawah 35 °C. PLN padam dan PLN kembali (`pm.v` 50 V) kini juga ditulis ke sheet `events`. Ini menggantikan versi 40/35. Hanya `Lib.gs` yang berubah, `Code.gs` tidak. Tempel ulang `Lib.gs` (dan `Code.gs` bila versi "payload baru" di bawah belum terpasang), lalu Deploy, Manage deployments, Edit, Version: New version, Deploy. State alarm dari kedua script lama terbaca tanpa langkah tambahan.
 
 ## Update 2026-12-25: payload baru (pm)
 

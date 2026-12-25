@@ -26,7 +26,7 @@ export const READING_1M_KEYS: KeySet<Reading1m> = {
 export const EVENT_KEYS: KeySet<PanelEvent> = { ts: true, ts_wib: true, type: true, room: true, severity: true, detail: true };
 export const EVENT_TYPE_SET: Record<EventType, true> = {
   mcb_trip: true, mcb_restored: true, fan_on: true, fan_off: true, fan_blocked: true, fan_blocked_cleared: true,
-  room_hot: true, room_hot_cleared: true, pzem_alarm: true, pzem_alarm_cleared: true,
+  room_hot: true, room_hot_cleared: true, pzem_alarm: true, pzem_alarm_cleared: true, pln_down: true, pln_restored: true,
 };
 export const API_ERROR_CODE_SET: Record<ApiErrorCode, true> = {
   UNAUTHORIZED: true, BAD_REQUEST: true, PAYLOAD_TOO_LARGE: true, INVALID_ACTION: true,
