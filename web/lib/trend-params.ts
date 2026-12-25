@@ -2,9 +2,9 @@
 // only needs new entries here; cards and charts read everything from this list.
 import type { ChartRow } from './series';
 
-export type NumKey = 't1' | 't2' | 't3' | 'h1' | 'h2' | 'h3' | 'v' | 'i' | 'f' | 'pm_v' | 'pm_i' | 'pm_f' | 'p' | 'e_wh' | 'pf';
+export type NumKey = 't1' | 't2' | 't3' | 'h1' | 'h2' | 'h3' | 'v' | 'i' | 'f' | 'pm_v' | 'pm_i' | 'pm_f' | 'p' | 'e_wh' | 'pf' | 'pue';
 export type BandKey = 't1Band' | 't2Band' | 't3Band';
-export type ParamGroup = 'pln' | 'pzem' | 'suhu' | 'lembab';
+export type ParamGroup = 'pue' | 'pln' | 'pzem' | 'suhu' | 'lembab';
 /** How the Y axis range is chosen for a unit. */
 export type DomainHint = 'temp' | 'zero' | 'auto';
 
@@ -25,6 +25,7 @@ export interface TrendParam {
 }
 
 export const GROUP_LABELS: Record<ParamGroup, string> = {
+  pue: 'PUE',
   pln: 'PLN',
   pzem: 'PZEM',
   suhu: 'Suhu',
@@ -36,6 +37,7 @@ function p(def: Omit<TrendParam, 'accessor'>): TrendParam {
 }
 
 export const TREND_PARAMS: readonly TrendParam[] = [
+  p({ id: 'pue', group: 'pue', label: 'PUE', unit: '', color: '#7048e8', decimals: 2, axisDecimals: 1, domain: 'auto', key: 'pue' }),
   p({ id: 'pln_v', group: 'pln', label: 'Tegangan PLN', unit: 'V', color: '#d9480f', decimals: 1, axisDecimals: 0, domain: 'auto', key: 'pm_v' }),
   p({ id: 'pln_i', group: 'pln', label: 'Arus PLN', unit: 'A', color: '#0b8fa3', decimals: 2, axisDecimals: 1, domain: 'zero', key: 'pm_i' }),
   p({ id: 'pzem_v', group: 'pzem', label: 'Tegangan PZEM', unit: 'V', color: '#2fa36b', decimals: 1, axisDecimals: 0, domain: 'auto', key: 'v' }),

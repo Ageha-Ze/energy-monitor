@@ -1,6 +1,6 @@
 // Pure state for the single-line diagram on the Panel page. No React, no DOM.
 // Topology: PLN, UPS, PZEM on one line, then breaker CB01, then a bus feeding three racks (grouped as Panel LVMDP, Panel UPS, Panel PDU, Server Room in the drawing).
-import { HOT_ON_C, PLN_MIN_V, type Reading } from './contract';
+import { HOT_ON_C, PLN_MIN_V, isSensorBad, type Reading } from './contract';
 import { formatNumber } from './format';
 import type { Tone } from './tone';
 
@@ -86,8 +86,10 @@ export function singleLineState(r: Reading | null, opts: { stale: boolean; froze
   const mcbEnergy: Energy = !known ? unk : load === 'on' && mcbClosed ? 'on' : load === 'unknown' ? unk : 'off';
 
   const roomLine = (n: Room): RoomLine => {
-    const t = known ? (r[`t${n}` as 't1'] ?? null) : null;
-    const h = known ? (r[`h${n}` as 'h1'] ?? null) : null;
+    // An unreadable sensor sends 0: show "-" rather than a false 0 °C.
+    const readable = known && !isSensorBad(r[`t${n}` as 't1']);
+    const t = readable ? (r[`t${n}` as 't1'] ?? null) : null;
+    const h = readable ? (r[`h${n}` as 'h1'] ?? null) : null;
     const cmd = known && r[`k${n}` as 'k1'] === 1;
     const spinning = known && r[`fan${n}` as 'fan1'] === 1;
     const blocked = known && cmd && !mcbClosed;

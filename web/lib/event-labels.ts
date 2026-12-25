@@ -15,6 +15,8 @@ export const EVENT_TYPE_LABEL: Record<EventType, string> = {
   pzem_alarm_cleared: 'Alarm PZEM normal',
   pln_down: 'PLN padam',
   pln_restored: 'PLN kembali',
+  sensor_fault: 'Sensor bermasalah',
+  sensor_restored: 'Sensor normal',
 };
 
 export const SEVERITY_LABEL: Record<EventSeverity, string> = { info: 'Info', warning: 'Peringatan', critical: 'Kritis' };

@@ -36,7 +36,7 @@ export function LiveProvider({ children }: { children: ReactNode }) {
   const frozen = useMemo(() => detectFrozen(live.readings), [live.readings]);
   const link = classifyLink({ broker: live.broker, latestAdvancedAtMs: live.latestAdvancedAtMs, nowMs: nowMs ?? 0, frozen });
   const hot = useMemo(() => live.eventState?.hot ?? [false, false, false], [live.eventState]);
-  const alarms = useMemo(() => activeAlarms(live.latest, link, hot), [live.latest, link, hot]);
+  const alarms = useMemo(() => activeAlarms(live.latest, link, live.eventState), [live.latest, link, live.eventState]);
 
   const value: LiveContextValue = {
     cfg,

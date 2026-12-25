@@ -43,6 +43,7 @@ describe('demo generator', () => {
     expect(types).toContain('room_hot');
     expect(types).toContain('mcb_trip');
     expect(types).toContain('mcb_restored');
+    expect(types).toContain('sensor_fault');
     expect(types).toContain('pln_down');
     expect(types).toContain('pln_restored');
     expect(types).not.toContain('pzem_alarm');

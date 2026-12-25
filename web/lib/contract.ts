@@ -47,6 +47,7 @@ export {
   HOT_OFF_C,
   HOT_ON_C,
   PLN_MIN_V,
+  isSensorBad,
   FROZEN_MIN_SPAN_S,
   MAX_PAYLOAD_BYTES,
   ROOMS,

@@ -13,6 +13,9 @@ export const DEMO_STEP_S = 5;
 
 const PLN_OUT_FROM_S = 250;
 const PLN_OUT_TO_S = 280;
+// Rack 01 sensor sends 0 for a moment, like the real gateway does.
+const SENSOR_OUT_FROM_S = 285;
+const SENSOR_OUT_TO_S = 298;
 const PEAK_S = [100, 150, 200];
 const MCB_TRIP_FROM_S = 180;
 const MCB_TRIP_TO_S = 240;
@@ -56,7 +59,8 @@ function liveValues(ts: number): GatewayTelemetry {
   // One short PLN outage per cycle: the UPS keeps the load alive.
   const outage = sCycle >= PLN_OUT_FROM_S && sCycle < PLN_OUT_TO_S;
   const pm = outage ? { v: 0, i: 0 } : { v: round1(v - 0.2 + noise(ts, 8) * 0.4), i: Math.round((i * 1.15 + noise(ts, 9) * 0.008) * 1000) / 1000 };
-  const md = (n: number) => ({
+  const sensorOut = sCycle >= SENSOR_OUT_FROM_S && sCycle < SENSOR_OUT_TO_S;
+  const md = (n: number) => (n === 0 && sensorOut ? { temperature: 0, humidity: 0 } : {
     temperature: temperature(n, sCycle, ts),
     humidity: round1(50 + (n - 1) * 3 - (temperature(n, sCycle, ts) - 33) * 1.2 + noise(ts, 10 + n)),
   });

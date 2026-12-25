@@ -158,7 +158,7 @@ describe('active alarms and effective fan', () => {
     const r = read({ t: 35.5 });
     expect(hotRooms(r, [true, false, false])).toEqual([true, false, false]);
     expect(hotRooms(read({ t: 36 }))).toEqual([true, true, true]);
-    expect(activeAlarms(read({ t: 36.4 }), online, [true, true, true]).map((a) => a.key)).toContain('room_hot');
+    expect(activeAlarms(read({ t: 36.4 }), online, { hot: [true, true, true] }).map((a) => a.key)).toContain('room_hot');
   });
   it('raises the rack alarm while the fan runs, even below 36 C', () => {
     const r = read({ t: 34, k: 1, mcb: 1 });
@@ -174,6 +174,12 @@ describe('active alarms and effective fan', () => {
     expect(pln({ pm_v: 0, v: 0 })?.message).toBe('Panel LVMDP 0,0 V. Output UPS juga mati.');
     expect(pln({ pm_v: 224 })).toBeUndefined();
     expect(pln({ pm_v: null })).toBeUndefined();
+  });
+  it('ignores one all-zero message (gateway restart), alarms on the second', () => {
+    const zero = { ...read({ k: 0, mcb: 1, t: 0 }), pm_v: 0 };
+    const keys = (s: Parameters<typeof activeAlarms>[2]) => activeAlarms(zero, online, s).map((a) => a.key);
+    expect(keys({ hot: [false, false, false] })).toEqual([]);
+    expect(keys({ hot: [false, false, false], pln_down: true, fault: [true, false, false] })).toEqual(['pln_down', 'sensor_fault']);
   });
   it('flags PZEM alarm, frozen, offline, broker down', () => {
     expect(activeAlarms(read({ alarm: 1 }), online).map((a) => a.key)).toContain('pzem_alarm');

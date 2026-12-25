@@ -246,8 +246,19 @@ test('event: state script 40/35 (hotOn) terbaca; kipas yang sudah menyala langsu
 test('event: PLN padam dan kembali tertulis ke sheet, juga lewat pesan tanpa pm', () => {
   fresh();
   const t = T0();
-  [{ v: 220, i: 0.1 }, { v: 0, i: 0 }, undefined, { v: 0, i: 0 }, { v: 219, i: 0.1 }].forEach((pm, i) => post(gw(t + i * 5, { pm })));
+  [{ v: 220, i: 0.1 }, { v: 0, i: 0 }, { v: 0, i: 0 }, undefined, { v: 0, i: 0 }, { v: 219, i: 0.1 }].forEach((pm, i) => post(gw(t + i * 5, { pm })));
   assert.deepEqual(sheetRows('events').map((e) => [e[2], e[4]]), [['pln_down', 'critical'], ['pln_restored', 'info']]);
+});
+
+test('event: pesan pertama gateway yang serba 0 tidak tertulis; sensor mati dua pesan tertulis', () => {
+  fresh();
+  const t = T0();
+  const md = (x) => ({ md02: { 1: { temperature: x, humidity: x }, 2: { temperature: 31, humidity: 61 }, 3: { temperature: 32, humidity: 62 } } });
+  const seq = [{ ...md(31), pm: { v: 226, i: 0 } }, { ...md(0), pm: { v: 0, i: 0 } }, { ...md(31), pm: { v: 226, i: 0 } }];
+  seq.forEach((o, i) => post(gw(t + i * 5, o)));
+  assert.equal(sheetRows('events').length, 0);
+  [0, 0, 31].forEach((x, i) => post(gw(t + 20 + i * 5, md(x))));
+  assert.deepEqual(sheetRows('events').map((e) => [e[2], e[3]]), [['sensor_fault', 1], ['sensor_restored', 1]]);
 });
 
 test('event: MCB trip, fan_blocked, urutan dan severity; reading pertama sudah buruk', () => {

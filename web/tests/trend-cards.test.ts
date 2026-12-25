@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  axisIndexOf, axisUnits, canAddParam, cardTitle, defaultCards, hasTemperature, moveCard, newCardId, parseCards, sanitizeParams, toggleParam,
+  axisIndexOf, axisUnits, canAddParam, cardTitle, defaultCards, hasTemperature, loadCards, moveCard, newCardId, parseCards, sanitizeParams, toggleParam,
 } from '@/lib/trend-cards';
 import { TREND_PARAMS, getParam } from '@/lib/trend-params';
 import { emptyKeys } from '@/lib/series';
@@ -21,7 +21,7 @@ describe('default config', () => {
     for (const c of defaultCards()) {
       expect(sanitizeParams(c.params)).toEqual(c.params);
     }
-    expect(defaultCards().map((c) => c.id)).toEqual(['suhu', 'lembab', 'tegangan-banding', 'arus-banding', 'tegangan']);
+    expect(defaultCards().map((c) => c.id)).toEqual(['pue', 'suhu', 'lembab', 'tegangan-banding', 'arus-banding']);
   });
 });
 
@@ -72,6 +72,17 @@ describe('parseCards', () => {
 
   it('keeps an intentionally empty list', () => {
     expect(parseCards('[]')).toEqual([]);
+  });
+});
+
+describe('loadCards', () => {
+  const mine = JSON.stringify([{ id: 'a', title: 'Punyaku', params: ['temp1'] }]);
+  it('keeps an older saved layout and puts PUE in front', () => {
+    expect(loadCards(null, mine).map((c) => c.id)).toEqual(['pue', 'a']);
+  });
+  it('uses the current layout as is, also without PUE', () => {
+    expect(loadCards(mine, mine).map((c) => c.id)).toEqual(['a']);
+    expect(loadCards(null, null)).toEqual(defaultCards());
   });
 });
 

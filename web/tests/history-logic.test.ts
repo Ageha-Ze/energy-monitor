@@ -98,9 +98,18 @@ describe('ranges and WIB inputs', () => {
   });
 });
 
+describe('chart rows', () => {
+  const raw = { ts_wib: '', v: 220, i: 0.05, f: 50, p: null, e_wh: null, pf: null, pm_v: 220, pm_i: 0, pm_f: null, t1: 31, h1: 60, t2: 31, h2: 60, t3: 31, h3: 60, fan1: 1, fan2: 0, fan3: 0, mcb: 1 };
+  it('blanks sensors sent as 0 and adds PUE', () => {
+    const data = { resolution: 'raw', rows: [{ ...raw, ts: 1 }, { ...raw, ts: 6, t1: 0, h1: 0, i: 0 }] } as unknown as Parameters<typeof normalizeRange>[0];
+    const { rows } = normalizeRange(data);
+    expect(rows.map((r) => [r.t1, r.h1, r.t2, r.pue])).toEqual([[31, 60, 31, 1.4], [null, null, 31, null]]);
+  });
+});
+
 const row = (ts: number, over: Partial<ChartRow> = {}): ChartRow => ({
   ts, t1: 30, t2: 31, t3: 32, t1Band: null, t2Band: null, t3Band: null, h1: 50, h2: 50, h3: 50,
-  v: 220, i: 0.1, f: 50, pm_v: 220, pm_i: 0, pm_f: 0, p: 3, e_wh: 100, pf: 0.28, fan1: 0, fan2: 0, fan3: 0, mcb: 1, ...over,
+  v: 220, i: 0.1, f: 50, pm_v: 220, pm_i: 0, pm_f: 0, p: 3, e_wh: 100, pf: 0.28, pue: null, fan1: 0, fan2: 0, fan3: 0, mcb: 1, ...over,
 });
 
 describe('series', () => {

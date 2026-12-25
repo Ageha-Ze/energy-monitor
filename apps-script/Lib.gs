@@ -13,6 +13,8 @@ var HOT_ON_C = 36;
 var HOT_OFF_C = 35;
 // Tegangan PLN (pm_v) di bawah ini dianggap padam.
 var PLN_MIN_V = 50;
+// Suhu di bawah ini (atau null) berarti sensor tidak terbaca, bukan rack dingin.
+var SENSOR_MIN_C = 10;
 var TS_MAX_FUTURE_S = 60;
 var POST_MAX_PAST_S = 7 * 24 * 3600;
 var MAX_POST_ITEMS = 200;
@@ -29,13 +31,13 @@ var MAX_EVENT_LIMIT = 500;
 var EVENT_TYPES = [
   'mcb_trip', 'mcb_restored', 'fan_on', 'fan_off', 'fan_blocked', 'fan_blocked_cleared',
   'room_hot', 'room_hot_cleared', 'pzem_alarm', 'pzem_alarm_cleared',
-  'pln_down', 'pln_restored'
+  'pln_down', 'pln_restored', 'sensor_fault', 'sensor_restored'
 ];
 var EVENT_SEVERITY = {
   mcb_trip: 'critical', mcb_restored: 'info', fan_on: 'info', fan_off: 'info',
   fan_blocked: 'critical', fan_blocked_cleared: 'info', room_hot: 'warning', room_hot_cleared: 'info',
   pzem_alarm: 'warning', pzem_alarm_cleared: 'info',
-  pln_down: 'critical', pln_restored: 'info'
+  pln_down: 'critical', pln_restored: 'info', sensor_fault: 'warning', sensor_restored: 'info'
 };
 var READING_COLUMNS = [
   'ts', 'ts_wib', 'v', 'i', 'p', 'e_wh', 'f', 'pf', 'pzem_alarm',
@@ -273,6 +275,8 @@ function mkEvent_(curr, type, room, detail) {
   return { ts: curr.ts, ts_wib: curr.ts_wib, type: type, room: room, severity: EVENT_SEVERITY[type], detail: detail };
 }
 
+function isSensorBad(t) { return t === null || t === undefined || t < SENSOR_MIN_C; }
+
 function hotTrigger_(r, n) {
   return effectiveFan(r['k' + n], r.mcb) === 1 || (r['t' + n] !== null && r['t' + n] >= HOT_ON_C);
 }
@@ -286,8 +290,10 @@ function initialEventState(reading) {
 function deriveEvents(prev, curr, state) {
   var out = [];
   var plnKnown = function (r) { return !!r && typeof r.pm_v === 'number'; };
-  var plnBefore = plnKnown(prev) ? prev.pm_v < PLN_MIN_V : !!(state && state.pln_down === true);
-  var plnAfter = plnKnown(curr) ? curr.pm_v < PLN_MIN_V : plnBefore;
+  // Dua reading berurutan: gateway mengirim satu pesan berisi 0 saat baru menyala.
+  var plnLow = function (r) { return plnKnown(r) && r.pm_v < PLN_MIN_V; };
+  var plnBefore = state ? state.pln_down === true : plnLow(prev);
+  var plnAfter = plnKnown(curr) ? plnLow(curr) && (plnBefore || plnLow(prev)) : plnBefore;
   if (plnAfter && !plnBefore) out.push(mkEvent_(curr, 'pln_down', null, 'PLN padam, tegangan Panel LVMDP ' + curr.pm_v + ' V'));
   if (!plnAfter && plnBefore) out.push(mkEvent_(curr, 'pln_restored', null, 'PLN kembali, tegangan Panel LVMDP ' + curr.pm_v + ' V'));
 
@@ -305,6 +311,10 @@ function deriveEvents(prev, curr, state) {
     ? state.hot.slice()
     : prev ? initialEventState(prev).hot : [false, false, false];
 
+  var fault = [1, 2, 3].map(function (n) {
+    return state ? !!(state.fault && state.fault[n - 1] === true) : !!prev && isSensorBad(prev['t' + n]);
+  });
+
   [1, 2, 3].forEach(function (room) {
     var k = curr['k' + room];
     if (prev && prev['k' + room] !== k) {
@@ -318,13 +328,21 @@ function deriveEvents(prev, curr, state) {
     if (!blockedNow && blockedBefore) out.push(mkEvent_(curr, 'fan_blocked_cleared', room, 'Kipas ruang ' + room + ' tidak lagi terhalang MCB'));
 
     var t = curr['t' + room];
+    var bad = isSensorBad(t);
+    if (bad && !fault[room - 1] && prev && isSensorBad(prev['t' + room])) {
+      fault[room - 1] = true;
+      out.push(mkEvent_(curr, 'sensor_fault', room, 'Sensor ruang ' + room + ' tidak terbaca' + (t === null ? '' : ', suhu ' + t + ' derajat C')));
+    } else if (!bad && fault[room - 1]) {
+      fault[room - 1] = false;
+      out.push(mkEvent_(curr, 'sensor_restored', room, 'Sensor ruang ' + room + ' terbaca lagi, suhu ' + t + ' derajat C'));
+    }
     var trigger = hotTrigger_(curr, room);
     if (trigger && !hot[room - 1]) {
       hot[room - 1] = true;
       out.push(mkEvent_(curr, 'room_hot', room, t !== null && t >= HOT_ON_C
         ? 'Suhu ruang ' + room + ' mencapai ' + t + ' derajat C'
         : 'Kipas ruang ' + room + ' menyala' + (t === null ? '' : ', suhu ' + t + ' derajat C')));
-    } else if (!trigger && hot[room - 1] && t !== null && t < HOT_OFF_C) {
+    } else if (!trigger && hot[room - 1] && !bad && t < HOT_OFF_C) {
       hot[room - 1] = false;
       out.push(mkEvent_(curr, 'room_hot_cleared', room, 'Suhu ruang ' + room + ' turun ke ' + t + ' derajat C'));
     }
@@ -332,6 +350,7 @@ function deriveEvents(prev, curr, state) {
   var next = { hot: hot };
   if (alarmAfter) next.alarm = true;
   if (plnAfter) next.pln_down = true;
+  if (fault.indexOf(true) >= 0) next.fault = fault;
   return { events: out, state: next };
 }
 

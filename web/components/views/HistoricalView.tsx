@@ -5,21 +5,25 @@ import { useRangeWindow } from '@/hooks/useRangeWindow';
 import { useRemote } from '@/hooks/useRemote';
 import { fmtNum, formatWibFull, resolutionLabel } from '@/lib/history-format';
 import { PAGE_SIZE, newestFirst, pageSlice, tableResolution, toTableRow, type TableRow } from '@/lib/history-table';
-import { normalizeRange } from '@/lib/series';
+import { emptyKeys, normalizeRange } from '@/lib/series';
 import { ExportButtons } from '../ExportButtons';
 import { RangePicker, SourceNote } from '../RangePicker';
 import { EmptyState, Panel, Skeleton } from '../ui';
 
-const HEADERS: ReadonlyArray<{ label: string; num?: boolean }> = [
+// Columns the current gateway does not send; hidden when the whole range has no value.
+const OPTIONAL_KEYS = ['p', 'e_wh', 'pf'] as const;
+type OptionalKey = (typeof OPTIONAL_KEYS)[number];
+
+const HEADERS: ReadonlyArray<{ label: string; num?: boolean; optional?: OptionalKey }> = [
   { label: 'Waktu (WIB)' },
   { label: 'PLN V', num: true },
   { label: 'PLN A', num: true },
   { label: 'Tegangan (V)', num: true },
   { label: 'Arus (A)', num: true },
-  { label: 'Daya (W)', num: true },
-  { label: 'Energi (Wh)', num: true },
+  { label: 'Daya (W)', num: true, optional: 'p' },
+  { label: 'Energi (Wh)', num: true, optional: 'e_wh' },
   { label: 'Frek. (Hz)', num: true },
-  { label: 'PF', num: true },
+  { label: 'PF', num: true, optional: 'pf' },
   { label: 'Rack 01 °C', num: true },
   { label: 'Rack 01 %RH', num: true },
   { label: 'Rack 02 °C', num: true },
@@ -35,7 +39,7 @@ const HEADERS: ReadonlyArray<{ label: string; num?: boolean }> = [
 const td = 'whitespace-nowrap px-2 py-1.5';
 const tdNum = `${td} text-right num`;
 
-function Row({ r }: { r: TableRow }) {
+function Row({ r, hidden }: { r: TableRow; hidden: readonly OptionalKey[] }) {
   const rack = (k: 0 | 1 | 2) => (
     <>
       <td className={`${tdNum} ${r.hot[k] ? 'room-hot font-semibold text-warn' : ''}`}>{r.temps[k]}</td>
@@ -49,10 +53,10 @@ function Row({ r }: { r: TableRow }) {
       <td className={tdNum}>{r.plnI}</td>
       <td className={tdNum}>{r.v}</td>
       <td className={tdNum}>{r.i}</td>
-      <td className={tdNum}>{r.p}</td>
-      <td className={tdNum}>{r.e}</td>
+      {hidden.includes('p') ? null : <td className={tdNum}>{r.p}</td>}
+      {hidden.includes('e_wh') ? null : <td className={tdNum}>{r.e}</td>}
       <td className={tdNum}>{r.f}</td>
-      <td className={tdNum}>{r.pf}</td>
+      {hidden.includes('pf') ? null : <td className={tdNum}>{r.pf}</td>}
       {rack(0)}
       {rack(1)}
       {rack(2)}
@@ -87,6 +91,7 @@ export function HistoricalView() {
   const data = remote.dataKey === url ? remote.data : null;
   const stale = remote.data !== null && remote.dataKey !== url;
   const rows = useMemo(() => (data ? newestFirst(normalizeRange(data).rows) : null), [data]);
+  const hidden = useMemo(() => (rows ? emptyKeys(rows, OPTIONAL_KEYS) : []), [rows]);
   // Page belongs to a range; a new range starts at page 1.
   const [pageState, setPageState] = useState<{ url: string | null; page: number }>({ url: null, page: 1 });
   const page = pageState.url === url ? pageState.page : 1;
@@ -121,11 +126,11 @@ export function HistoricalView() {
         ) : (
           <>
             <div className="max-h-[70vh] overflow-auto r-card border border-line">
-              <table className="w-full min-w-[1600px] text-sm">
+              <table className={`w-full text-sm ${hidden.length === OPTIONAL_KEYS.length ? 'min-w-[1350px]' : 'min-w-[1600px]'}`}>
                 <caption className="sr-only">Tabel pembacaan historis, terbaru di atas</caption>
                 <thead className="sticky top-0 z-10">
                   <tr className="bg-head-cell text-[11px] font-bold uppercase tracking-wider text-white">
-                    {HEADERS.map((h) => (
+                    {HEADERS.filter((h) => !h.optional || !hidden.includes(h.optional)).map((h) => (
                       <th key={h.label} scope="col" className={`whitespace-nowrap bg-head-cell px-2 py-1.5 ${h.num ? 'text-right' : 'text-left'}`}>
                         {h.label}
                       </th>
@@ -134,7 +139,7 @@ export function HistoricalView() {
                 </thead>
                 <tbody className="divide-y divide-line">
                   {items.map((r) => (
-                    <Row key={r.ts} r={r} />
+                    <Row key={r.ts} r={r} hidden={hidden} />
                   ))}
                 </tbody>
               </table>

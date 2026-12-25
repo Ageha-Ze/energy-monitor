@@ -227,7 +227,7 @@ test('extra yang melebihi batas dibuang tanpa menolak payload', () => {
 const derive = JSON.parse(read('derive/events.json'));
 for (const c of derive.cases) {
   test(`deriveEvents: ${c.name}`, () => {
-    const { events: got, state } = deriveEvents(c.prev, c.curr);
+    const { events: got, state } = deriveEvents(c.prev, c.curr, c.state ?? null);
     assert.equal(state.hot.length, 3);
     assert.deepEqual(got.map(({ type, room, severity }) => ({ type, room, severity })), c.expect);
     for (const e of got) {
@@ -265,9 +265,33 @@ test('PLN padam dan kembali: sekali per kejadian, null dan 0 dibedakan, bertahan
     for (const e of r.events) assert.equal(validate('event', e).ok, true, JSON.stringify(e));
     return r.events.map((e) => e.type).filter((t) => t.startsWith('pln_')).join();
   });
-  assert.deepEqual(types, ['', 'pln_down', '', '', '', '', 'pln_restored', '', '']);
+  assert.deepEqual(types, ['', '', 'pln_down', '', '', '', 'pln_restored', '', '']);
   assert.equal(state.pln_down, undefined);
-  assert.equal(deriveEvents(null, { ...base, pm_v: 0 }).events[0].type, 'pln_down');
+});
+
+test('gateway baru menyala: satu pesan serba 0 tidak memicu alarm dan tidak menghapus alarm panas', () => {
+  const base = { ...JSON.parse(read('derive/events.json')).cases[0].curr, k1: 0, k2: 0, k3: 0, mcb: 1, pm_v: 226, t1: 35.5, t2: 31, t3: 31 };
+  const zero = { ...base, pm_v: 0, t1: 0, h1: 0, t2: 0, h2: 0, t3: 0, h3: 0 };
+  const a = deriveEvents(base, zero, { hot: [true, false, false] });
+  assert.deepEqual(a.events, []);
+  assert.deepEqual(a.state, { hot: [true, false, false] });
+  assert.deepEqual(deriveEvents(zero, base, a.state).events, []);
+});
+
+test('sensor bermasalah: muncul setelah dua reading, hilang saat terbaca lagi', () => {
+  const base = { ...JSON.parse(read('derive/events.json')).cases[0].curr, k1: 0, k2: 0, k3: 0, mcb: 1, t1: 31, t2: 31, t3: 31 };
+  let prev = null;
+  let state = null;
+  const got = [31, 0, 0, null, 9.9, 10, 31].map((t2) => {
+    const curr = { ...base, t2 };
+    const r = deriveEvents(prev, curr, state);
+    prev = curr;
+    state = r.state;
+    for (const e of r.events) assert.equal(validate('event', e).ok, true, JSON.stringify(e));
+    return r.events.map((e) => `${e.type}${e.room}`).join();
+  });
+  assert.deepEqual(got, ['', '', 'sensor_fault2', '', '', 'sensor_restored2', '']);
+  assert.equal(state.fault, undefined);
 });
 
 test('initialEventState and explicit state', () => {

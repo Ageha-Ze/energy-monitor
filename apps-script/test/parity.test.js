@@ -39,10 +39,10 @@ test('parity extra: bersarang dan melebihi batas', () => {
   }
 });
 
-test('parity deriveEvents fixtures (tanpa state) dan hasil yang diharapkan', () => {
+test('parity deriveEvents fixtures dan hasil yang diharapkan', () => {
   for (const c of fixture('derive/events.json').cases) {
-    const a = plain(G.deriveEvents(c.prev, c.curr));
-    const b = plain(core.deriveEvents(c.prev, c.curr));
+    const a = plain(G.deriveEvents(c.prev, c.curr, c.state || null));
+    const b = plain(core.deriveEvents(c.prev, c.curr, c.state || null));
     assert.deepEqual(a, b, c.name);
     assert.deepEqual(a.events.map((e) => ({ type: e.type, room: e.room, severity: e.severity })), c.expect, c.name);
   }
@@ -93,7 +93,7 @@ test('parity pembantu: waktu, resolusi, rentang, sanitasi, kunci dedup', () => {
 });
 
 test('parity konstanta dan kolom', () => {
-  const names = ['SCHEMA_VERSION', 'FAN_ON_C', 'FAN_OFF_C', 'HOT_ON_C', 'HOT_OFF_C', 'PLN_MIN_V', 'TS_MAX_FUTURE_S', 'POST_MAX_PAST_S', 'MAX_POST_ITEMS', 'MAX_PAYLOAD_BYTES',
+  const names = ['SCHEMA_VERSION', 'FAN_ON_C', 'FAN_OFF_C', 'HOT_ON_C', 'HOT_OFF_C', 'PLN_MIN_V', 'SENSOR_MIN_C', 'TS_MAX_FUTURE_S', 'POST_MAX_PAST_S', 'MAX_POST_ITEMS', 'MAX_PAYLOAD_BYTES',
     'MAX_POST_BODY_BYTES', 'FROZEN_MIN_SPAN_S', 'WIB_OFFSET_S', 'DOWNSAMPLE_VALUES', 'DOWNSAMPLE_BUCKET_S', 'MAX_RANGE_S',
     'MAX_RANGE_ROWS', 'DEFAULT_EVENT_LIMIT', 'MAX_EVENT_LIMIT', 'EVENT_TYPES', 'EVENT_SEVERITY', 'READING_COLUMNS',
     'READING_1M_COLUMNS', 'EVENT_COLUMNS', 'SHEET_NAMES', 'API_ERROR_RETRYABLE'];

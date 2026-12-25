@@ -1,11 +1,11 @@
 // Active alarms (from the newest reading and link state) and alarm history (from live events).
-import { HOT_ON_C, type EventSeverity, type EventType, type Reading, type StoredEvent } from './contract';
+import { HOT_ON_C, isSensorBad, type EventSeverity, type EventState, type EventType, type Reading, type StoredEvent } from './contract';
 import { formatNumber } from './format';
 import type { LinkInfo } from './live';
 import { eventKey } from './live';
 import { LIVE_MIN_V } from './single-line';
 
-export type AlarmKey = 'pln_down' | 'mcb_trip' | 'fan_blocked' | 'room_hot' | 'pzem_alarm' | 'frozen' | 'offline' | 'broker_down';
+export type AlarmKey = 'pln_down' | 'mcb_trip' | 'fan_blocked' | 'room_hot' | 'sensor_fault' | 'pzem_alarm' | 'frozen' | 'offline' | 'broker_down';
 
 export interface ActiveAlarm {
   key: AlarmKey;
@@ -32,8 +32,12 @@ export function blockedFans(r: Reading | null): number[] {
 
 const list = (rooms: readonly number[]) => rooms.map((n) => `Rack 0${n}`).join(', ');
 
-/** Alarms most severe first. `hot` is the hysteresis state of the live feed (optional). */
-export function activeAlarms(r: Reading | null, link: Pick<LinkInfo, 'state'>, hot?: readonly boolean[] | null): ActiveAlarm[] {
+/**
+ * Alarms most severe first. `state` is the event state of the live feed: with it, PLN and sensor alarms wait for
+ * two readings in a row, so the all-zero first message of a restarting gateway raises nothing.
+ */
+export function activeAlarms(r: Reading | null, link: Pick<LinkInfo, 'state'>, state?: EventState | null): ActiveAlarm[] {
+  const hot = state?.hot;
   const out: ActiveAlarm[] = [];
   if (link.state === 'offline') {
     out.push({ key: 'offline', severity: 'critical', title: 'Gateway offline', message: 'Tidak ada data dari gateway. Data terakhir ditampilkan.', rooms: [] });
@@ -46,7 +50,7 @@ export function activeAlarms(r: Reading | null, link: Pick<LinkInfo, 'state'>, h
   }
   if (r !== null) {
     // PLN meter in Panel LVMDP. A missing value is not an outage.
-    if (r.pm_v !== null && r.pm_v < LIVE_MIN_V) {
+    if (r.pm_v !== null && r.pm_v < LIVE_MIN_V && (!state || state.pln_down === true)) {
       const onUps = r.v !== null && r.v >= LIVE_MIN_V;
       out.push({ key: 'pln_down', severity: 'critical', title: 'PLN padam', message: `Panel LVMDP ${formatNumber(r.pm_v, 1)} V. ${onUps ? 'Beban memakai UPS.' : 'Output UPS juga mati.'}`, rooms: [] });
     }
@@ -64,6 +68,10 @@ export function activeAlarms(r: Reading | null, link: Pick<LinkInfo, 'state'>, h
       const detail = rooms.map((n) => `Rack 0${n} ${formatNumber(temps[n - 1], 1)} °C${fans[n - 1] === 1 ? ', kipas menyala' : ''}`).join('; ');
       out.push({ key: 'room_hot', severity: 'warning', title: 'Rack panas', message: detail, rooms });
     }
+    const faulty = [r.t1, r.t2, r.t3].flatMap((t, i) => ((state ? state.fault?.[i] === true : isSensorBad(t)) ? [i + 1] : []));
+    if (faulty.length > 0) {
+      out.push({ key: 'sensor_fault', severity: 'warning', title: 'Sensor bermasalah', message: `Suhu tidak terbaca: ${list(faulty)}.`, rooms: faulty });
+    }
     if (r.pzem_alarm === 1) {
       out.push({ key: 'pzem_alarm', severity: 'warning', title: 'Alarm PZEM', message: 'Alarm dari power meter.', rooms: [] });
     }
@@ -74,7 +82,7 @@ export function activeAlarms(r: Reading | null, link: Pick<LinkInfo, 'state'>, h
 
 // ---------- history ----------
 
-export type AlarmKind = 'pln_down' | 'mcb_trip' | 'fan_blocked' | 'room_hot' | 'pzem_alarm';
+export type AlarmKind = 'pln_down' | 'mcb_trip' | 'fan_blocked' | 'room_hot' | 'sensor_fault' | 'pzem_alarm';
 export type AlarmPhase = 'raised' | 'cleared';
 
 const ALARM_EVENTS: Partial<Record<EventType, { alarm: AlarmKind; phase: AlarmPhase }>> = {
@@ -86,6 +94,8 @@ const ALARM_EVENTS: Partial<Record<EventType, { alarm: AlarmKind; phase: AlarmPh
   fan_blocked_cleared: { alarm: 'fan_blocked', phase: 'cleared' },
   room_hot: { alarm: 'room_hot', phase: 'raised' },
   room_hot_cleared: { alarm: 'room_hot', phase: 'cleared' },
+  sensor_fault: { alarm: 'sensor_fault', phase: 'raised' },
+  sensor_restored: { alarm: 'sensor_fault', phase: 'cleared' },
   pzem_alarm: { alarm: 'pzem_alarm', phase: 'raised' },
   pzem_alarm_cleared: { alarm: 'pzem_alarm', phase: 'cleared' },
 };
@@ -95,6 +105,7 @@ export const ALARM_TITLE: Record<AlarmKind, string> = {
   mcb_trip: 'CB01 terputus',
   fan_blocked: 'Kipas terhalang',
   room_hot: 'Rack panas',
+  sensor_fault: 'Sensor bermasalah',
   pzem_alarm: 'Alarm PZEM',
 };
 
@@ -103,6 +114,7 @@ export const ALARM_SEVERITY: Record<AlarmKind, EventSeverity> = {
   mcb_trip: 'critical',
   fan_blocked: 'critical',
   room_hot: 'warning',
+  sensor_fault: 'warning',
   pzem_alarm: 'warning',
 };
 

@@ -11,6 +11,8 @@ export const HOT_ON_C = 36;
 export const HOT_OFF_C = 35;
 // Tegangan PLN (pm_v) di bawah ini dianggap padam.
 export const PLN_MIN_V = 50;
+// Suhu di bawah ini (atau null) berarti sensor tidak terbaca, bukan rack dingin.
+export const SENSOR_MIN_C = 10;
 export const DEFAULT_TOPIC = 'datacenter/panel/smart_edge_module/telemetry';
 export const DEFAULT_WS_URL = 'wss://broker.emqx.io:8084/mqtt';
 export const EXPECTED_INTERVAL_S = 5;
@@ -40,7 +42,7 @@ export const MAX_EVENT_LIMIT = 500;
 
 export const EVENT_TYPES = [
   'mcb_trip', 'mcb_restored', 'fan_on', 'fan_off', 'fan_blocked', 'fan_blocked_cleared',
-  'room_hot', 'room_hot_cleared', 'pzem_alarm', 'pzem_alarm_cleared', 'pln_down', 'pln_restored',
+  'room_hot', 'room_hot_cleared', 'pzem_alarm', 'pzem_alarm_cleared', 'pln_down', 'pln_restored', 'sensor_fault', 'sensor_restored',
 ];
 export const EVENT_SEVERITY = {
   mcb_trip: 'critical',
@@ -55,6 +57,8 @@ export const EVENT_SEVERITY = {
   pzem_alarm_cleared: 'info',
   pln_down: 'critical',
   pln_restored: 'info',
+  sensor_fault: 'warning',
+  sensor_restored: 'info',
 };
 
 /** Kolom sheet, urutan tetap. Kolom baru hanya boleh ditambahkan di ujung agar baris lama tetap sejajar. */
@@ -297,6 +301,11 @@ function mk(curr, type, room, detail) {
   return { ts: curr.ts, ts_wib: curr.ts_wib, type, room, severity: EVENT_SEVERITY[type], detail };
 }
 
+/** Sensor suhu tidak terbaca: null atau di bawah SENSOR_MIN_C. */
+export function isSensorBad(t) {
+  return t === null || t === undefined || t < SENSOR_MIN_C;
+}
+
 /** Syarat alarm rack muncul: kipas efektif menyala (kN = 1 dan mcb = 1) atau suhu >= HOT_ON_C. */
 function hotTrigger(r, n) {
   return effectiveFan(r[`k${n}`], r.mcb) === 1 || (r[`t${n}`] !== null && r[`t${n}`] >= HOT_ON_C);
@@ -311,8 +320,10 @@ export function initialEventState(reading) {
  * Event dari dua Reading berurutan, dengan state histeresis suhu.
  * deriveEvents(prev, curr, state = null) -> { events, state }. Simpan state keluaran dan berikan lagi pada panggilan berikutnya
  * (Apps Script: Script Properties; web: memori).
+ * PLN padam dan sensor bermasalah baru dilaporkan setelah dua reading berurutan, karena gateway mengirim satu pesan berisi 0
+ * saat baru menyala. Sensor bermasalah tidak menghapus alarm panas.
  * PLN: pm_v < PLN_MIN_V = padam. pm_v null bukan perubahan; status terakhir yang diketahui dibawa di state.pln_down.
- * Urutan event: PLN, MCB, PZEM, lalu ruang 1..3 (kipas, terhalang, panas).
+ * Urutan event: PLN, MCB, PZEM, lalu ruang 1..3 (kipas, terhalang, sensor, panas).
  * prev null: tidak ada event, kecuali kondisi buruk yang sudah aktif (pln_down, mcb_trip, fan_blocked, room_hot, pzem_alarm) dilaporkan sekali.
  * Histeresis: state.hot[n-1] jadi true saat kipas efektif menyala atau suhu >= HOT_ON_C (event room_hot), kembali false
  * hanya saat kipas mati dan suhu < HOT_OFF_C (event room_hot_cleared); selain itu state dipertahankan, termasuk saat suhu null dan kipas mati.
@@ -322,8 +333,9 @@ export function initialEventState(reading) {
 export function deriveEvents(prev, curr, state = null) {
   const out = [];
   const plnKnown = (r) => !!r && typeof r.pm_v === 'number';
-  const plnBefore = plnKnown(prev) ? prev.pm_v < PLN_MIN_V : state?.pln_down === true;
-  const plnAfter = plnKnown(curr) ? curr.pm_v < PLN_MIN_V : plnBefore;
+  const plnLow = (r) => plnKnown(r) && r.pm_v < PLN_MIN_V;
+  const plnBefore = state ? state.pln_down === true : plnLow(prev);
+  const plnAfter = plnKnown(curr) ? plnLow(curr) && (plnBefore || plnLow(prev)) : plnBefore;
   if (plnAfter && !plnBefore) out.push(mk(curr, 'pln_down', null, `PLN padam, tegangan Panel LVMDP ${curr.pm_v} V`));
   if (!plnAfter && plnBefore) out.push(mk(curr, 'pln_restored', null, `PLN kembali, tegangan Panel LVMDP ${curr.pm_v} V`));
 
@@ -341,6 +353,8 @@ export function deriveEvents(prev, curr, state = null) {
     ? [...state.hot]
     : prev ? initialEventState(prev).hot : [false, false, false];
 
+  const fault = [1, 2, 3].map((n) => (state ? state.fault?.[n - 1] === true : !!prev && isSensorBad(prev[`t${n}`])));
+
   for (const room of [1, 2, 3]) {
     const k = curr[`k${room}`];
     if (prev && prev[`k${room}`] !== k) {
@@ -354,13 +368,21 @@ export function deriveEvents(prev, curr, state = null) {
     if (!blockedNow && blockedBefore) out.push(mk(curr, 'fan_blocked_cleared', room, `Kipas ruang ${room} tidak lagi terhalang MCB`));
 
     const t = curr[`t${room}`];
+    const bad = isSensorBad(t);
+    if (bad && !fault[room - 1] && prev && isSensorBad(prev[`t${room}`])) {
+      fault[room - 1] = true;
+      out.push(mk(curr, 'sensor_fault', room, `Sensor ruang ${room} tidak terbaca${t === null ? '' : `, suhu ${t} derajat C`}`));
+    } else if (!bad && fault[room - 1]) {
+      fault[room - 1] = false;
+      out.push(mk(curr, 'sensor_restored', room, `Sensor ruang ${room} terbaca lagi, suhu ${t} derajat C`));
+    }
     const trigger = hotTrigger(curr, room);
     if (trigger && !hot[room - 1]) {
       hot[room - 1] = true;
       out.push(mk(curr, 'room_hot', room, t !== null && t >= HOT_ON_C
         ? `Suhu ruang ${room} mencapai ${t} derajat C`
         : `Kipas ruang ${room} menyala${t === null ? '' : `, suhu ${t} derajat C`}`));
-    } else if (!trigger && hot[room - 1] && t !== null && t < HOT_OFF_C) {
+    } else if (!trigger && hot[room - 1] && !bad && t < HOT_OFF_C) {
       hot[room - 1] = false;
       out.push(mk(curr, 'room_hot_cleared', room, `Suhu ruang ${room} turun ke ${t} derajat C`));
     }
@@ -368,6 +390,7 @@ export function deriveEvents(prev, curr, state = null) {
   const next = { hot };
   if (alarmAfter) next.alarm = true;
   if (plnAfter) next.pln_down = true;
+  if (fault.includes(true)) next.fault = fault;
   return { events: out, state: next };
 }
 

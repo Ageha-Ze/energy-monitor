@@ -7,18 +7,22 @@ export interface TrendCardConfig {
   params: string[];
 }
 
-export const TREND_CARDS_KEY = 'emon-trend-cards-v2';
+export const TREND_CARDS_KEY = 'emon-trend-cards-v3';
+/** Layout saved before the PUE card existed; read once and extended with it. */
+export const TREND_CARDS_KEY_V2 = 'emon-trend-cards-v2';
 export const MAX_UNITS_PER_CARD = 2;
 export const MAX_CARDS = 12;
 export const MAX_TITLE_LEN = 40;
 
+const pueCard = (): TrendCardConfig => ({ id: 'pue', title: 'PUE', params: ['pue'] });
+
 export function defaultCards(): TrendCardConfig[] {
   return [
+    pueCard(),
     { id: 'suhu', title: 'Suhu rack', params: ['temp1', 'temp2', 'temp3'] },
     { id: 'lembab', title: 'Kelembaban', params: ['hum1', 'hum2', 'hum3'] },
     { id: 'tegangan-banding', title: 'Tegangan PLN vs PZEM', params: ['pln_v', 'pzem_v'] },
     { id: 'arus-banding', title: 'Arus PLN vs PZEM', params: ['pln_i', 'pzem_i'] },
-    { id: 'tegangan', title: 'Tegangan PZEM', params: ['pzem_v'] },
   ];
 }
 
@@ -83,6 +87,14 @@ export function parseCards(json: string | null): TrendCardConfig[] | null {
   // An empty list is a valid choice (user deleted every card) only if it was stored as such.
   if (out.length === 0 && data.length > 0) return null;
   return out;
+}
+
+/** Cards to show: saved layout, else an older saved layout with the PUE card in front, else the default. */
+export function loadCards(json: string | null, jsonV2: string | null): TrendCardConfig[] {
+  const saved = parseCards(json);
+  if (saved) return saved;
+  const old = json === null ? parseCards(jsonV2) : null;
+  return old ? [pueCard(), ...old.filter((c) => c.id !== 'pue')].slice(0, MAX_CARDS) : defaultCards();
 }
 
 export function newCardId(existing: readonly TrendCardConfig[]): string {

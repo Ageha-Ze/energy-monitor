@@ -17,7 +17,9 @@ export interface Pue {
 }
 
 /** Null when there is no IT load to compare with (no data, or PZEM at 0). */
-export function computePue(r: Reading | null): Pue | null {
+export type PueInput = Pick<Reading, 'v' | 'i' | 'p' | 'pm_v' | 'pm_i'> & Record<'fan1' | 'fan2' | 'fan3', number | null>;
+
+export function computePue(r: PueInput | null): Pue | null {
   if (r === null) return null;
   const itW = r.p ?? apparentPower(r.v, r.i);
   if (itW === null || itW <= 0) return null;

@@ -5,11 +5,12 @@ export const APP_TITLE = 'Panel Datacenter';
 export const ALARM_TITLE_SUFFIX = 'Panel Datacenter';
 
 const RANK: Record<ActiveAlarm['key'], number> = {
-  offline: 8,
-  pln_down: 7,
-  mcb_trip: 6,
-  fan_blocked: 5,
-  room_hot: 4,
+  offline: 9,
+  pln_down: 8,
+  mcb_trip: 7,
+  fan_blocked: 6,
+  room_hot: 5,
+  sensor_fault: 4,
   pzem_alarm: 3,
   frozen: 2,
   broker_down: 1,

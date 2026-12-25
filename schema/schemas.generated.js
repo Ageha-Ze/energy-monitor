@@ -462,7 +462,9 @@ export const eventSchema = {
         "pzem_alarm",
         "pzem_alarm_cleared",
         "pln_down",
-        "pln_restored"
+        "pln_restored",
+        "sensor_fault",
+        "sensor_restored"
       ]
     },
     "room": {

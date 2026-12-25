@@ -17,6 +17,8 @@ export declare const FAN_OFF_C: 35;
 export declare const HOT_ON_C: 36;
 export declare const HOT_OFF_C: 35;
 export declare const PLN_MIN_V: 50;
+export declare const SENSOR_MIN_C: 10;
+export declare function isSensorBad(t: number | null | undefined): boolean;
 export declare const DEFAULT_TOPIC: 'datacenter/panel/smart_edge_module/telemetry';
 export declare const DEFAULT_WS_URL: 'wss://broker.emqx.io:8084/mqtt';
 export declare const EXPECTED_INTERVAL_S: 5;

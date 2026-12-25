@@ -1,6 +1,7 @@
 // Pure chart-series logic for the history pages: normalize raw and bucketed rows into one shape,
 // break lines at data gaps, build status timelines (effective fan, MCB), and find frozen spans.
-import { DOWNSAMPLE_BUCKET_S, FROZEN_MIN_SPAN_S, STALE_AFTER_S } from 'energy-monitor-contract/core';
+import { DOWNSAMPLE_BUCKET_S, FROZEN_MIN_SPAN_S, STALE_AFTER_S, isSensorBad } from 'energy-monitor-contract/core';
+import { computePue } from './pue';
 import type { Bit, RangeData, Reading, Reading1m } from 'energy-monitor-contract';
 
 export type RoomNo = 1 | 2 | 3;
@@ -36,6 +37,8 @@ export interface ChartRow {
   /** 1 connected, 0 tripped (a trip at any time inside a bucket counts as 0). */
   mcb: Bit | null;
   pf: number | null;
+  /** Derived, see lib/pue.ts. */
+  pue: number | null;
 }
 
 export interface SeriesData {
@@ -49,8 +52,22 @@ function band(lo: number | null, hi: number | null): [number, number] | null {
   return lo !== null && hi !== null ? [lo, hi] : null;
 }
 
+/** Blanks unreadable sensors (sent as 0) and adds PUE. */
+function finish(row: Omit<ChartRow, 'pue'>): ChartRow {
+  const out: ChartRow = { ...row, pue: computePue(row)?.pue ?? null };
+  for (const n of ROOM_NUMBERS) {
+    const b = out[`t${n}Band`];
+    if (b && isSensorBad(b[0])) out[`t${n}Band`] = null;
+    if (isSensorBad(out[`t${n}`])) {
+      out[`t${n}`] = null;
+      out[`h${n}`] = null;
+    }
+  }
+  return out;
+}
+
 function fromReading(r: Reading): ChartRow {
-  return {
+  return finish({
     ts: r.ts,
     t1: r.t1, t2: r.t2, t3: r.t3,
     t1Band: null, t2Band: null, t3Band: null,
@@ -60,11 +77,11 @@ function fromReading(r: Reading): ChartRow {
     pm_v: r.pm_v ?? null, pm_i: r.pm_i ?? null, pm_f: r.pm_f ?? null,
     fan1: r.fan1, fan2: r.fan2, fan3: r.fan3,
     mcb: r.mcb,
-  };
+  });
 }
 
 function fromReading1m(r: Reading1m): ChartRow {
-  return {
+  return finish({
     ts: r.ts,
     t1: r.t1_avg, t2: r.t2_avg, t3: r.t3_avg,
     t1Band: band(r.t1_min, r.t1_max), t2Band: band(r.t2_min, r.t2_max), t3Band: band(r.t3_min, r.t3_max),
@@ -74,14 +91,14 @@ function fromReading1m(r: Reading1m): ChartRow {
     fan1: r.fan1_last, fan2: r.fan2_last, fan3: r.fan3_last,
     // mcb_min is 0 when the MCB tripped at any moment of the minute.
     mcb: r.mcb_min === 0 ? 0 : r.mcb_last,
-  };
+  });
 }
 
 function emptyRow(ts: number): ChartRow {
   return {
     ts,
     t1: null, t2: null, t3: null, t1Band: null, t2Band: null, t3Band: null,
-    h1: null, h2: null, h3: null, v: null, i: null, f: null, pm_v: null, pm_i: null, pm_f: null, p: null, e_wh: null, pf: null,
+    h1: null, h2: null, h3: null, v: null, i: null, f: null, pm_v: null, pm_i: null, pm_f: null, p: null, e_wh: null, pf: null, pue: null,
     fan1: null, fan2: null, fan3: null, mcb: null,
   };
 }

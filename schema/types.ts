@@ -118,7 +118,8 @@ export interface Reading1m {
 
 export type EventType =
   | 'mcb_trip' | 'mcb_restored' | 'fan_on' | 'fan_off' | 'fan_blocked' | 'fan_blocked_cleared'
-  | 'room_hot' | 'room_hot_cleared' | 'pzem_alarm' | 'pzem_alarm_cleared' | 'pln_down' | 'pln_restored';
+  | 'room_hot' | 'room_hot_cleared' | 'pzem_alarm' | 'pzem_alarm_cleared' | 'pln_down' | 'pln_restored'
+  | 'sensor_fault' | 'sensor_restored';
 export type EventSeverity = 'info' | 'warning' | 'critical';
 
 export interface PanelEvent {
@@ -245,4 +246,6 @@ export interface EventState {
   alarm?: boolean;
   /** true bila PLN terakhir yang diketahui padam */
   pln_down?: boolean;
+  /** Sensor suhu ruang 1..3 bermasalah; tidak ada bila semua normal */
+  fault?: [boolean, boolean, boolean];
 }

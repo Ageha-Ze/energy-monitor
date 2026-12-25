@@ -1,4 +1,4 @@
-# Kontrak data panel datacenter (schema_version 2, paket 2.4.0)
+# Kontrak data panel datacenter (schema_version 2, paket 2.5.0)
 
 Status: beku untuk pembangunan paralel (apps-script, simulator, web). Sumber kebenaran mesin ada di `schema/`. Dokumen ini menjelaskan makna, aturan yang tidak bisa diekspresikan JSON Schema, API Apps Script, dan struktur Sheet. Bila dokumen ini dan `schema/*.schema.json` berbeda, schema yang benar dan dokumen ini harus diperbaiki. Riwayat kontrak v1 (ESP32, ATS, baterai) ada di branch `master`.
 
@@ -134,8 +134,10 @@ Diturunkan dari dua Reading berurutan. `ts` dan `ts_wib` event = Reading sekaran
 | `room_hot_cleared` | info | 1..3 | state ruang hot, kipas mati, dan suhu < 35 |
 | `pzem_alarm` | warning | null | alarm 0 -> 1 |
 | `pzem_alarm_cleared` | info | null | alarm 1 -> 0 |
-| `pln_down` | critical | null | `pm_v` turun di bawah `PLN_MIN_V` (50 V) |
+| `pln_down` | critical | null | `pm_v` di bawah `PLN_MIN_V` (50 V) dua reading berurutan |
 | `pln_restored` | info | null | `pm_v` kembali >= 50 V |
+| `sensor_fault` | warning | 1..3 | suhu null atau < `SENSOR_MIN_C` (10 °C) dua reading berurutan |
+| `sensor_restored` | info | 1..3 | sensor terbaca lagi |
 
 Alarm null (tidak dikirim) bukan perubahan: tidak ada event, status terakhir dibawa di `state.alarm`.
 
@@ -250,3 +252,8 @@ Catatan kapasitas: satu baris per 5 detik menghasilkan sekitar 17 ribu baris per
 Pembaruan 2026-12-26 06:34 (Mas Girham): daya total PUE = V x I power meter LVMDP. Bila hasilnya di bawah daya IT (sekarang 0 A), dipakai simulasi di atas dan label tetap "(simulasi)"; bila cukup, label "(dari meter)".
 
 Pembaruan 2026-12-26: label "(simulasi)" dan "(dari meter)" dihapus dari tampilan atas permintaan. Aturan hitungnya tetap.
+
+## Catatan 2026-12-26: pesan pertama gateway serba 0
+
+- Pada 2026-12-25 21:44:37 gateway mengirim satu pesan dengan `pm.v`, semua suhu, kelembaban, dan `kN` bernilai 0; pesan berikutnya (7 detik) normal. Dugaan: gateway baru menyala dan belum membaca alat. Karena itu PLN padam dan sensor bermasalah menunggu dua reading berurutan, dan sensor yang tidak terbaca tidak menghapus alarm panas.
+- Grafik dan Historical Table mengosongkan suhu/kelembaban sensor yang tidak terbaca; Sheet dan CSV tetap menyimpan angka asli. Tren punya kartu PUE yang dihitung dari baris data (`web/lib/pue.ts`), tidak disimpan ke Sheet.
