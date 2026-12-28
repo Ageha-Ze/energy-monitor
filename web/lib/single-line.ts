@@ -37,6 +37,8 @@ export interface SingleLineState {
   load: Energy;
   plnText: string;
   plnTone: Tone;
+  /** "Backup" while the PLN alarm is on and the UPS still feeds the load, else null. */
+  upsText: string | null;
   mcbClosed: boolean;
   mcbEnergy: Energy;
   mcbText: string;
@@ -64,9 +66,10 @@ function isNum(x: number | null): x is number {
  * Derives the drawing state from one reading.
  * `stale` comes from the live link (offline, broker down, frozen). Frozen data is still shown, faded;
  * other stale data is treated as unknown so nothing looks energized by accident.
+ * `plnDown` is the live PLN alarm, so "Backup" appears together with the banner; without it, the PLN voltage is used.
  * `hot` is the hysteresis state of the live feed (same as the alarm banner); without it, a running fan or HOT_ON_C is used.
  */
-export function singleLineState(r: Reading | null, opts: { stale: boolean; frozen: boolean; hot?: readonly boolean[] | null }): SingleLineState {
+export function singleLineState(r: Reading | null, opts: { stale: boolean; frozen: boolean; hot?: readonly boolean[] | null; plnDown?: boolean }): SingleLineState {
   const known = r !== null && (!opts.stale || opts.frozen);
   const dim = r === null || opts.stale || opts.frozen;
   const note = opts.frozen
@@ -121,15 +124,16 @@ export function singleLineState(r: Reading | null, opts: { stale: boolean; froze
 
   const plnText = pln === 'on' ? 'Tersedia' : pln === 'off' ? 'Padam' : 'Tidak diketahui';
   const plnTone: Tone = pln === 'on' ? 'ok' : pln === 'off' ? 'crit' : 'idle';
+  const upsText = known && (opts.plnDown ?? pln === 'off') && load === 'on' ? 'Backup' : null;
   const mcbText = !known ? 'Tidak diketahui' : mcbClosed ? 'Terhubung' : 'Terputus';
   const mcbTone: Tone = !known ? 'idle' : mcbClosed ? 'ok' : 'crit';
 
   const fans = rooms.filter((x) => x.fanSpinning).length;
   const summary = !known
     ? 'Diagram satu garis: status tidak diketahui.'
-    : `Diagram satu garis: PLN ${plnText.toLowerCase()}, CB01 ${mcbText.toLowerCase()}, ${fans} dari 3 kipas menyala.`;
+    : `Diagram satu garis: PLN ${plnText.toLowerCase()}, ${upsText ? 'UPS backup, ' : ''}CB01 ${mcbText.toLowerCase()}, ${fans} dari 3 kipas menyala.`;
 
-  return { known, dim, note, pln, load, plnText, plnTone, mcbClosed, mcbEnergy, mcbText, mcbTone, wires, rooms, summary };
+  return { known, dim, note, pln, load, plnText, plnTone, upsText, mcbClosed, mcbEnergy, mcbText, mcbTone, wires, rooms, summary };
 }
 
 /** One meter table row: name, formatted value, unit. */

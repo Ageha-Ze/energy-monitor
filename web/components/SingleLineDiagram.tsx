@@ -219,6 +219,7 @@ function WideDiagram({ r, s }: { r: Reading | null; s: SingleLineState }) {
 
       <Equip name="ups" x={420} y={Y - 40} size={80} on={s.load === 'on'} />
       <Txt x={460} y={386}>UPS</Txt>
+      {s.upsText ? <State x={460} y={406} tone="warn">{s.upsText}</State> : null}
       <MeterTable rows={upsRows(r)} x={370} y={436} dim={s.dim} w={150} />
 
       <Equip name="pzem" x={650} y={Y - 40} size={80} on={s.load === 'on'} />
@@ -274,7 +275,8 @@ function PortraitDiagram({ r, s }: { r: Reading | null; s: SingleLineState }) {
       <MeterTable rows={plnRows(r)} x={LX} y={192} dim={s.dim} w={130} />
 
       <Equip name="ups" x={16} y={290} size={56} on={s.load === 'on'} />
-      <Txt x={LX} y={322} anchor="start">UPS</Txt>
+      <Txt x={LX} y={s.upsText ? 310 : 322} anchor="start">UPS</Txt>
+      {s.upsText ? <State x={LX} y={331} tone="warn" anchor="start" size={15}>{s.upsText}</State> : null}
       <MeterTable rows={upsRows(r)} x={LX} y={356} dim={s.dim} w={160} />
 
       <Equip name="pzem" x={16} y={544} size={56} on={s.load === 'on'} />
@@ -312,8 +314,8 @@ function Legend() {
   );
 }
 
-export function SingleLineDiagram({ r, stale, frozen, hot }: { r: Reading | null; stale: boolean; frozen: boolean; hot?: readonly boolean[] }) {
-  const s = singleLineState(r, { stale, frozen, hot });
+export function SingleLineDiagram({ r, stale, frozen, hot, plnDown }: { r: Reading | null; stale: boolean; frozen: boolean; hot?: readonly boolean[]; plnDown?: boolean }) {
+  const s = singleLineState(r, { stale, frozen, hot, plnDown });
   return (
     <Panel title="Diagram satu garis" id="single-line" right={<Legend />} bodyClassName="p-3 lg:flex lg:min-h-0 lg:flex-col lg:p-2" className="lg:min-h-0 lg:flex-1">
       <figure className="w-full lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">

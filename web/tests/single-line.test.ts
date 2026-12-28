@@ -15,6 +15,14 @@ describe('singleLineState', () => {
     expect([s.pln, s.plnText, s.load]).toEqual(['off', 'Padam', 'on']);
     expect([s.wires.plnUps, s.wires.upsPzem, s.wires.cbBus]).toEqual(['off', 'on', 'on']);
   });
+  it('UPS shows Backup with the PLN alarm, only while it feeds the load', () => {
+    const out = mk({ pm_v: 0 });
+    expect(singleLineState(out, { ...ok, plnDown: true }).upsText).toBe('Backup');
+    expect(singleLineState(out, { ...ok, plnDown: false }).upsText).toBeNull();
+    expect(singleLineState(mk({}), { ...ok, plnDown: false }).upsText).toBeNull();
+    expect(singleLineState(mk({ pm_v: 0, v: 0 }), { ...ok, plnDown: true }).upsText).toBeNull();
+    expect(singleLineState(out, { stale: true, frozen: false, plnDown: true }).upsText).toBeNull();
+  });
   it('no PLN meter value: PLN unknown, not guessed from PZEM', () => {
     const s = singleLineState(mk({ pm_v: null }), ok);
     expect([s.pln, s.load]).toEqual(['unknown', 'on']);
