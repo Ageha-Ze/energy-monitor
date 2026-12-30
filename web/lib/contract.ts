@@ -46,6 +46,7 @@ export {
   FAN_ON_C,
   HOT_OFF_C,
   HOT_ON_C,
+  PLN_DOWN_READINGS,
   PLN_MIN_V,
   isSensorBad,
   FROZEN_MIN_SPAN_S,

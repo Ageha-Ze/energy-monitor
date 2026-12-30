@@ -17,6 +17,7 @@ export declare const FAN_OFF_C: 35;
 export declare const HOT_ON_C: 36;
 export declare const HOT_OFF_C: 35;
 export declare const PLN_MIN_V: 50;
+export declare const PLN_DOWN_READINGS: 5;
 export declare const SENSOR_MIN_C: 10;
 export declare function isSensorBad(t: number | null | undefined): boolean;
 export declare const DEFAULT_TOPIC: 'datacenter/panel/smart_edge_module/telemetry';

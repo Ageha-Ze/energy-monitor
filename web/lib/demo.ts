@@ -11,8 +11,8 @@ export const DEMO_FREEZE_FROM_S = 900;
 export const DEMO_FREEZE_TO_S = 1140;
 export const DEMO_STEP_S = 5;
 
-const PLN_OUT_FROM_S = 250;
-const PLN_OUT_TO_S = 280;
+const PLN_OUT_FROM_S = 240;
+const PLN_OUT_TO_S = 284;
 // Rack 01 sensor sends 0 for a moment, like the real gateway does.
 const SENSOR_OUT_FROM_S = 285;
 const SENSOR_OUT_TO_S = 298;

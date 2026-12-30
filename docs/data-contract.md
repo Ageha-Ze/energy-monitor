@@ -1,4 +1,4 @@
-# Kontrak data panel datacenter (schema_version 2, paket 2.5.0)
+# Kontrak data panel datacenter (schema_version 2, paket 2.6.0)
 
 Status: beku untuk pembangunan paralel (apps-script, simulator, web). Sumber kebenaran mesin ada di `schema/`. Dokumen ini menjelaskan makna, aturan yang tidak bisa diekspresikan JSON Schema, API Apps Script, dan struktur Sheet. Bila dokumen ini dan `schema/*.schema.json` berbeda, schema yang benar dan dokumen ini harus diperbaiki. Riwayat kontrak v1 (ESP32, ATS, baterai) ada di branch `master`.
 
@@ -134,7 +134,7 @@ Diturunkan dari dua Reading berurutan. `ts` dan `ts_wib` event = Reading sekaran
 | `room_hot_cleared` | info | 1..3 | state ruang hot, kipas mati, dan suhu < 35 |
 | `pzem_alarm` | warning | null | alarm 0 -> 1 |
 | `pzem_alarm_cleared` | info | null | alarm 1 -> 0 |
-| `pln_down` | critical | null | `pm_v` di bawah `PLN_MIN_V` (50 V) dua reading berurutan |
+| `pln_down` | critical | null | `pm_v` di bawah `PLN_MIN_V` (50 V) sebanyak `PLN_DOWN_READINGS` (5) reading berurutan, sekitar 35 detik |
 | `pln_restored` | info | null | `pm_v` kembali >= 50 V |
 | `sensor_fault` | warning | 1..3 | suhu null atau < `SENSOR_MIN_C` (10 °C) dua reading berurutan |
 | `sensor_restored` | info | 1..3 | sensor terbaca lagi |
@@ -142,7 +142,8 @@ Diturunkan dari dua Reading berurutan. `ts` dan `ts_wib` event = Reading sekaran
 Alarm null (tidak dikirim) bukan perubahan: tidak ada event, status terakhir dibawa di `state.alarm`.
 
 - `prev = null`: tidak ada event, kecuali kondisi buruk yang sudah aktif (`mcb_trip`, `fan_blocked`, `room_hot`, `pzem_alarm`) dilaporkan sekali.
-- `pm_v` null bukan perubahan status PLN; status terakhir dibawa di `state.pln_down`.
+- `pm_v` null bukan perubahan status PLN; status terakhir dibawa di `state.pln_down`, hitungan reading rendah di `state.pln_low`.
+- 2026-12-30: PLN padam menunggu 5 reading (sebelumnya 2), permintaan Mas Girham. Kabel power meter LVMDP yang longgar memberi 0 V sesaat, paling lama 4 reading berurutan, dan memicu 16 alarm palsu dalam satu hari.
 - Urutan keluaran: PLN, MCB, PZEM, lalu ruang 1..3 (kipas, terhalang, panas).
 - Suhu null tidak menerbitkan event suhu, kecuali `room_hot` karena kipas menyala.
 - Histeresis memakai state: `deriveEvents(prev, curr, state)` mengembalikan `{events, state}` dengan `state = {hot:[r1,r2,r3]}`. Ruang jadi hot saat kipas efektif menyala atau suhu >= 36 (event `room_hot`), kembali normal hanya saat kipas mati dan suhu < 35 (event `room_hot_cleared`); selain itu state dipertahankan, sehingga osilasi 35.5 -> 36.2 -> 35.6 -> 36.1 hanya menerbitkan satu `room_hot`. Suhu null mempertahankan state ruang itu.

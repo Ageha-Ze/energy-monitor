@@ -246,7 +246,11 @@ test('event: state script 40/35 (hotOn) terbaca; kipas yang sudah menyala langsu
 test('event: PLN padam dan kembali tertulis ke sheet, juga lewat pesan tanpa pm', () => {
   fresh();
   const t = T0();
-  [{ v: 220, i: 0.1 }, { v: 0, i: 0 }, { v: 0, i: 0 }, undefined, { v: 0, i: 0 }, { v: 219, i: 0.1 }].forEach((pm, i) => post(gw(t + i * 5, { pm })));
+  const on = { v: 220, i: 0.1 };
+  const off = { v: 0, i: 0 };
+  [on, off, off, off, off, on].forEach((pm, i) => post(gw(t + i * 5, { pm })));
+  assert.deepEqual(sheetRows('events'), []); // empat kali 0 V: kabel longgar, bukan padam
+  [off, off, off, undefined, off, off, off, on].forEach((pm, i) => post(gw(t + 100 + i * 5, { pm })));
   assert.deepEqual(sheetRows('events').map((e) => [e[2], e[4]]), [['pln_down', 'critical'], ['pln_restored', 'info']]);
 });
 

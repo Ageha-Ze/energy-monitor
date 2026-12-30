@@ -258,15 +258,16 @@ test('PLN padam dan kembali: sekali per kejadian, null dan 0 dibedakan, bertahan
   const base = JSON.parse(read('derive/events.json')).cases[0].curr;
   let prev = null;
   let state = null;
-  const types = [220, 0, 0, null, 0, null, 221, null, 220].map((pm_v) => {
+  const types = [220, 0, 0, null, 0, 0, 220, 0, 0, 0, null, 0, 0, null, 0, 221, null, 220].map((pm_v) => {
     const r = deriveEvents(prev, { ...base, pm_v }, state);
     prev = { ...base, pm_v };
     state = r.state;
     for (const e of r.events) assert.equal(validate('event', e).ok, true, JSON.stringify(e));
     return r.events.map((e) => e.type).filter((t) => t.startsWith('pln_')).join();
   });
-  assert.deepEqual(types, ['', '', 'pln_down', '', '', '', 'pln_restored', '', '']);
-  assert.equal(state.pln_down, undefined);
+  // empat kali 0 tidak cukup; yang kelima berurutan baru padam, reading tanpa pm tidak memutus hitungan
+  assert.deepEqual(types, ['', '', '', '', '', '', '', '', '', '', '', '', 'pln_down', '', '', 'pln_restored', '', '']);
+  assert.deepEqual([state.pln_down, state.pln_low], [undefined, undefined]);
 });
 
 test('gateway baru menyala: satu pesan serba 0 tidak memicu alarm dan tidak menghapus alarm panas', () => {
@@ -274,8 +275,9 @@ test('gateway baru menyala: satu pesan serba 0 tidak memicu alarm dan tidak meng
   const zero = { ...base, pm_v: 0, t1: 0, h1: 0, t2: 0, h2: 0, t3: 0, h3: 0 };
   const a = deriveEvents(base, zero, { hot: [true, false, false] });
   assert.deepEqual(a.events, []);
-  assert.deepEqual(a.state, { hot: [true, false, false] });
-  assert.deepEqual(deriveEvents(zero, base, a.state).events, []);
+  assert.deepEqual(a.state, { hot: [true, false, false], pln_low: 1 });
+  const b = deriveEvents(zero, base, a.state);
+  assert.deepEqual(b, { events: [], state: { hot: [true, false, false] } });
 });
 
 test('sensor bermasalah: muncul setelah dua reading, hilang saat terbaca lagi', () => {

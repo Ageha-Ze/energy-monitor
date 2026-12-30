@@ -13,6 +13,8 @@ var HOT_ON_C = 36;
 var HOT_OFF_C = 35;
 // Tegangan PLN (pm_v) di bawah ini dianggap padam.
 var PLN_MIN_V = 50;
+// Jumlah reading berurutan di bawah PLN_MIN_V sebelum PLN dilaporkan padam (sekitar 35 detik pada interval 7 detik).
+var PLN_DOWN_READINGS = 5;
 // Suhu di bawah ini (atau null) berarti sensor tidak terbaca, bukan rack dingin.
 var SENSOR_MIN_C = 10;
 var TS_MAX_FUTURE_S = 60;
@@ -290,10 +292,12 @@ function initialEventState(reading) {
 function deriveEvents(prev, curr, state) {
   var out = [];
   var plnKnown = function (r) { return !!r && typeof r.pm_v === 'number'; };
-  // Dua reading berurutan: gateway mengirim satu pesan berisi 0 saat baru menyala.
+  // Beberapa reading berurutan: kabel power meter yang longgar dan gateway yang baru menyala memberi 0 V sesaat.
   var plnLow = function (r) { return plnKnown(r) && r.pm_v < PLN_MIN_V; };
-  var plnBefore = state ? state.pln_down === true : plnLow(prev);
-  var plnAfter = plnKnown(curr) ? plnLow(curr) && (plnBefore || plnLow(prev)) : plnBefore;
+  var plnBefore = !!state && state.pln_down === true;
+  var lowBefore = state ? state.pln_low || 0 : plnLow(prev) ? 1 : 0;
+  var lowCount = !plnKnown(curr) ? lowBefore : plnLow(curr) ? lowBefore + 1 : 0;
+  var plnAfter = plnKnown(curr) ? plnLow(curr) && (plnBefore || lowCount >= PLN_DOWN_READINGS) : plnBefore;
   if (plnAfter && !plnBefore) out.push(mkEvent_(curr, 'pln_down', null, 'PLN padam, tegangan Panel LVMDP ' + curr.pm_v + ' V'));
   if (!plnAfter && plnBefore) out.push(mkEvent_(curr, 'pln_restored', null, 'PLN kembali, tegangan Panel LVMDP ' + curr.pm_v + ' V'));
 
@@ -350,6 +354,7 @@ function deriveEvents(prev, curr, state) {
   var next = { hot: hot };
   if (alarmAfter) next.alarm = true;
   if (plnAfter) next.pln_down = true;
+  else if (lowCount > 0) next.pln_low = lowCount;
   if (fault.indexOf(true) >= 0) next.fault = fault;
   return { events: out, state: next };
 }

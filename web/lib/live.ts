@@ -2,6 +2,7 @@
 import {
   FROZEN_MIN_SPAN_S,
   HOT_OFF_C,
+  PLN_MIN_V,
   STALE_AFTER_S,
   deriveEvents,
   isFrozen,
@@ -154,6 +155,20 @@ export function openHotRooms(events: readonly StoredEvent[], readings: readonly 
   });
 }
 
+/** True when the log ends with a PLN outage and no reading since then shows the voltage back. */
+export function openPlnOutage(events: readonly StoredEvent[], readings: readonly Reading[]): boolean {
+  const last = events.find((e) => e.type === 'pln_down' || e.type === 'pln_restored');
+  if (last?.type !== 'pln_down') return false;
+  return !readings.some((r) => r.ts > last.ts && r.pm_v !== null && r.pm_v >= PLN_MIN_V);
+}
+
+/** Event state for the first live reading, continued from the stored events. */
+function seedState(events: readonly StoredEvent[]): EventState {
+  const seed: EventState = { hot: openHotRooms(events, []) as EventState['hot'] };
+  if (openPlnOutage(events, [])) seed.pln_down = true;
+  return seed;
+}
+
 export function liveReducer(state: LiveState, action: LiveAction): LiveState {
   switch (action.type) {
     case 'reset':
@@ -168,7 +183,9 @@ export function liveReducer(state: LiveState, action: LiveAction): LiveState {
       if (state.eventState === null) return { ...state, events, history: 'ready' };
       const open = openHotRooms(events, state.readings);
       const hot = state.eventState.hot.map((h, i) => h || open[i]) as EventState['hot'];
-      return { ...state, events, history: 'ready', eventState: { ...state.eventState, hot } };
+      const eventState: EventState = { ...state.eventState, hot };
+      if (openPlnOutage(events, state.readings)) eventState.pln_down = true;
+      return { ...state, events, history: 'ready', eventState };
     }
     case 'message':
       return reduceMessage(state, action);
@@ -205,7 +222,7 @@ function reduceMessage(state: LiveState, action: Extract<LiveAction, { type: 'me
   let eventState = state.eventState;
   if (advances) {
     // First reading after the stored events: continue the alarms that are still open there.
-    const seed = state.eventState ?? (state.history === 'ready' ? { hot: openHotRooms(state.events, []) as EventState['hot'] } : null);
+    const seed = state.eventState ?? (state.history === 'ready' ? seedState(state.events) : null);
     const d = deriveEvents(state.latest, reading, seed);
     eventState = d.state;
     if (d.events.length > 0) {

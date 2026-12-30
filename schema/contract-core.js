@@ -11,6 +11,8 @@ export const HOT_ON_C = 36;
 export const HOT_OFF_C = 35;
 // Tegangan PLN (pm_v) di bawah ini dianggap padam.
 export const PLN_MIN_V = 50;
+// Jumlah reading berurutan di bawah PLN_MIN_V sebelum PLN dilaporkan padam (sekitar 35 detik pada interval 7 detik).
+export const PLN_DOWN_READINGS = 5;
 // Suhu di bawah ini (atau null) berarti sensor tidak terbaca, bukan rack dingin.
 export const SENSOR_MIN_C = 10;
 export const DEFAULT_TOPIC = 'datacenter/panel/smart_edge_module/telemetry';
@@ -320,8 +322,9 @@ export function initialEventState(reading) {
  * Event dari dua Reading berurutan, dengan state histeresis suhu.
  * deriveEvents(prev, curr, state = null) -> { events, state }. Simpan state keluaran dan berikan lagi pada panggilan berikutnya
  * (Apps Script: Script Properties; web: memori).
- * PLN padam dan sensor bermasalah baru dilaporkan setelah dua reading berurutan, karena gateway mengirim satu pesan berisi 0
- * saat baru menyala. Sensor bermasalah tidak menghapus alarm panas.
+ * Sensor bermasalah baru dilaporkan setelah dua reading berurutan, karena gateway mengirim satu pesan berisi 0 saat baru menyala.
+ * PLN padam menunggu PLN_DOWN_READINGS reading berurutan (dihitung di state.pln_low), karena kabel power meter yang longgar
+ * memberi 0 V sesaat. Sensor bermasalah tidak menghapus alarm panas.
  * PLN: pm_v < PLN_MIN_V = padam. pm_v null bukan perubahan; status terakhir yang diketahui dibawa di state.pln_down.
  * Urutan event: PLN, MCB, PZEM, lalu ruang 1..3 (kipas, terhalang, sensor, panas).
  * prev null: tidak ada event, kecuali kondisi buruk yang sudah aktif (pln_down, mcb_trip, fan_blocked, room_hot, pzem_alarm) dilaporkan sekali.
@@ -334,8 +337,10 @@ export function deriveEvents(prev, curr, state = null) {
   const out = [];
   const plnKnown = (r) => !!r && typeof r.pm_v === 'number';
   const plnLow = (r) => plnKnown(r) && r.pm_v < PLN_MIN_V;
-  const plnBefore = state ? state.pln_down === true : plnLow(prev);
-  const plnAfter = plnKnown(curr) ? plnLow(curr) && (plnBefore || plnLow(prev)) : plnBefore;
+  const plnBefore = state?.pln_down === true;
+  const lowBefore = state ? state.pln_low ?? 0 : plnLow(prev) ? 1 : 0;
+  const lowCount = !plnKnown(curr) ? lowBefore : plnLow(curr) ? lowBefore + 1 : 0;
+  const plnAfter = plnKnown(curr) ? plnLow(curr) && (plnBefore || lowCount >= PLN_DOWN_READINGS) : plnBefore;
   if (plnAfter && !plnBefore) out.push(mk(curr, 'pln_down', null, `PLN padam, tegangan Panel LVMDP ${curr.pm_v} V`));
   if (!plnAfter && plnBefore) out.push(mk(curr, 'pln_restored', null, `PLN kembali, tegangan Panel LVMDP ${curr.pm_v} V`));
 
@@ -390,6 +395,7 @@ export function deriveEvents(prev, curr, state = null) {
   const next = { hot };
   if (alarmAfter) next.alarm = true;
   if (plnAfter) next.pln_down = true;
+  else if (lowCount > 0) next.pln_low = lowCount;
   if (fault.includes(true)) next.fault = fault;
   return { events: out, state: next };
 }

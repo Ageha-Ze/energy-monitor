@@ -1284,16 +1284,25 @@
           "room": null,
           "severity": "info"
         }
-      ]
-    },
-    {
-      "name": "PLN outage confirmed by the second low reading",
+      ],
       "state": {
         "hot": [
           false,
           false,
           false
-        ]
+        ],
+        "pln_down": true
+      }
+    },
+    {
+      "name": "PLN low for the fifth reading in a row",
+      "state": {
+        "hot": [
+          false,
+          false,
+          false
+        ],
+        "pln_low": 4
       },
       "prev": {
         "ts": 1797742800,

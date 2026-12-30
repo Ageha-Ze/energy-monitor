@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatWib, type GatewayTelemetry } from '@/lib/contract';
 import { activeAlarms, alarmHistory, blockedFans, hotRooms } from '@/lib/alarms';
-import { classifyLink, detectFrozen, initialLiveState, insertReading, intervalStats, liveReducer, openHotRooms, type LiveAction, type LiveState } from '@/lib/live';
+import { classifyLink, detectFrozen, initialLiveState, insertReading, intervalStats, liveReducer, openHotRooms, openPlnOutage, type LiveAction, type LiveState } from '@/lib/live';
 import { demoReadingAt } from '@/lib/demo';
 
 const T0 = 1_794_700_000;
@@ -238,6 +238,20 @@ describe('stored events at page load', () => {
   it('an unreadable sensor does not close the alarm', () => {
     const s = feed(initialLiveState(), T0, { t: 0 });
     expect(openHotRooms([ev(T0 - 60, 'room_hot')], s.readings)).toEqual([true, false, false]);
+  });
+  it('PLN: a fifth low reading in a row raises the alarm; an outage in the log shows at once', () => {
+    const pm = (s: LiveState, ts: number, v: number) => liveReducer(s, { type: 'message', raw: JSON.stringify({ ...payload(ts), pm: { v, i: 0 } }), nowMs: nowOf(ts) });
+    const down = (s: LiveState) => activeAlarms(s.latest, { state: 'online' }, s.eventState).some((a) => a.key === 'pln_down');
+    let s = pm(initialLiveState(), T0, 224);
+    const seen = [0, 0, 0, 0, 224, 0, 0, 0, 0, 0, 224].map((v, i) => { s = pm(s, T0 + 7 * (i + 1), v); return down(s); });
+    expect(seen).toEqual([false, false, false, false, false, false, false, false, false, true, false]);
+
+    const stored = [ev(T0 - 60, 'pln_down', null as never)];
+    expect(down(pm(load(initialLiveState(), stored), T0, 0))).toBe(true);
+    expect(down(load(pm(initialLiveState(), T0, 0), stored))).toBe(true);
+    const back = pm(load(initialLiveState(), stored), T0, 224);
+    expect([down(back), back.events[0].type]).toEqual([false, 'pln_restored']);
+    expect(openPlnOutage(stored, back.readings)).toBe(false);
   });
   it('raises on a running fan or 36 C without stored events, also when loading failed', () => {
     const failed = liveReducer(initialLiveState(), { type: 'history', events: null });

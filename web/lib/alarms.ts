@@ -33,8 +33,9 @@ export function blockedFans(r: Reading | null): number[] {
 const list = (rooms: readonly number[]) => rooms.map((n) => `Rack 0${n}`).join(', ');
 
 /**
- * Alarms most severe first. `state` is the event state of the live feed: with it, PLN and sensor alarms wait for
- * two readings in a row, so the all-zero first message of a restarting gateway raises nothing.
+ * Alarms most severe first. `state` is the event state of the live feed: with it, the PLN alarm waits for
+ * PLN_DOWN_READINGS readings in a row and the sensor alarm for two, so a loose meter wire or the all-zero first
+ * message of a restarting gateway raises nothing.
  */
 export function activeAlarms(r: Reading | null, link: Pick<LinkInfo, 'state'>, state?: EventState | null): ActiveAlarm[] {
   const hot = state?.hot;

@@ -246,6 +246,8 @@ export interface EventState {
   alarm?: boolean;
   /** true bila PLN terakhir yang diketahui padam */
   pln_down?: boolean;
+  /** Jumlah reading berurutan dengan tegangan PLN rendah sebelum dinyatakan padam; tidak ada bila 0 */
+  pln_low?: number;
   /** Sensor suhu ruang 1..3 bermasalah; tidak ada bila semua normal */
   fault?: [boolean, boolean, boolean];
 }
