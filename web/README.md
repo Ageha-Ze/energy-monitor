@@ -20,7 +20,7 @@ Bila `NEXT_PUBLIC_MQTT_WS_URL` dan `NEXT_PUBLIC_TOPIC` kosong (atau URL diisi `d
 | `/` | Panel | panel 4 ruang dari kiri (suhu, kelembaban, kipas efektif, indikator panas; relay K1 sampai K3 dan MCB di ruang 4), kartu PZEM dengan sparkline 5 menit |
 | `/tren` | Tren | grafik riwayat |
 | `/kejadian` | Kejadian | log kejadian dengan saringan |
-| `/alarm` | Alarm | alarm aktif dan riwayat alarm live sesi ini |
+| `/alarm` | Alarm | alarm aktif dan riwayat alarm 24 jam terakhir (catatan tersimpan dari `/api/events` ditambah kejadian live). Catatan itu juga meneruskan alarm rack yang belum normal saat halaman baru dibuka |
 | `/diagnostik` | Diagnostik | status broker, jumlah pesan, duplikat, invalid, interval, payload mentah terakhir, status beku |
 | `/ekspor` | Ekspor | CSV |
 

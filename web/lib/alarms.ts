@@ -154,6 +154,8 @@ export function alarmHistory(events: readonly StoredEvent[]): AlarmRecord[] {
     };
     const slot = `${m.alarm}|${e.room ?? ''}`;
     if (m.phase === 'raised') {
+      // The browser raises an alarm again when it opens during one that the server already logged: keep the first.
+      if (open.has(slot)) continue;
       open.set(slot, rec);
     } else {
       const raise = open.get(slot);

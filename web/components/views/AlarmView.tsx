@@ -10,7 +10,7 @@ import { Cell, EmptyState, Panel, SeverityCell } from '../ui';
 const th = 'bg-head-cell px-2 py-1.5 text-left text-[11px] font-bold uppercase tracking-wider text-white';
 
 export function AlarmView() {
-  const { alarms, events, stale, current } = useLive();
+  const { alarms, events, live, stale, current } = useLive();
   const history = useMemo(() => alarmHistory(events), [events]);
 
   return (
@@ -56,20 +56,22 @@ export function AlarmView() {
       </Panel>
 
       <Panel
-        title="Riwayat alarm sesi ini"
+        title="Riwayat alarm"
         id="history"
         right={
           <span className="text-xs text-muted">
-            Sesi ini. Arsip: <Link href="/kejadian" className="underline">Kejadian</Link>
+            24 jam terakhir. Arsip: <Link href="/kejadian" className="underline">Kejadian</Link>
           </span>
         }
       >
         {history.length === 0 ? (
-          <EmptyState className="r-card border border-line bg-panel-2">Belum ada alarm</EmptyState>
+          <EmptyState className="r-card border border-line bg-panel-2">
+            {live.history === 'loading' ? 'Memuat riwayat' : live.history === 'failed' ? 'Riwayat belum bisa dimuat' : 'Belum ada alarm'}
+          </EmptyState>
         ) : (
           <div className="max-h-[60vh] overflow-auto r-card border border-line">
             <table className="w-full min-w-[680px] text-sm">
-              <caption className="sr-only">Riwayat alarm sesi ini, terbaru di atas</caption>
+              <caption className="sr-only">Riwayat alarm 24 jam terakhir, terbaru di atas</caption>
               <thead>
                 <tr>
                   <th scope="col" className={`${th} sticky top-0`}>Waktu (WIB)</th>

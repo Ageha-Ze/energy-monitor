@@ -22,7 +22,7 @@ export interface LiveContextValue {
   /** Per room (index 0..2): hot state, raised by a running fan or 36 C, cleared below 35 C with the fan off. */
   hot: boolean[];
   alarms: ActiveAlarm[];
-  /** Live events of this session, newest first. */
+  /** Events of the last 24 hours (stored and live), newest first. */
   events: StoredEvent[];
 }
 

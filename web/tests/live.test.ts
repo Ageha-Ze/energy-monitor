@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { formatWib, type GatewayTelemetry } from '@/lib/contract';
 import { activeAlarms, alarmHistory, blockedFans, hotRooms } from '@/lib/alarms';
-import { classifyLink, detectFrozen, initialLiveState, insertReading, intervalStats, liveReducer, type LiveAction, type LiveState } from '@/lib/live';
+import { classifyLink, detectFrozen, initialLiveState, insertReading, intervalStats, liveReducer, openHotRooms, type LiveAction, type LiveState } from '@/lib/live';
 import { demoReadingAt } from '@/lib/demo';
 
 const T0 = 1_794_700_000;
@@ -210,6 +210,47 @@ describe('alarm history', () => {
     expect(h.map((r) => r.phase)).toEqual(['cleared', 'raised']);
     expect(h[0].durationS).toBe(60);
     expect(h[1].durationS).toBe(60);
+  });
+});
+
+describe('stored events at page load', () => {
+  const ev = (ts: number, type: string, room = 1) => ({ ts, ts_wib: formatWib(ts), type, room, severity: 'warning', detail: '', received_at: ts }) as never;
+  const rack1 = (s: LiveState) => [s.eventState?.hot[0], activeAlarms(s.latest, { state: 'online' }, s.eventState).find((a) => a.key === 'room_hot')?.rooms ?? []];
+  const load = (s: LiveState, events: never[]) => liveReducer(s, { type: 'history', events });
+
+  it('keeps an open rack alarm while the rack is between 35 and 36 C, until below 35 C', () => {
+    const stored = [ev(T0 - 60, 'room_hot')];
+    const first = load(feed(initialLiveState(), T0, { t: 35.3 }), stored);
+    const second = feed(load(initialLiveState(), stored), T0, { t: 35.3 });
+    for (let s of [first, second]) {
+      expect(rack1(s)).toEqual([true, [1]]);
+      s = feed(s, T0 + 5, { t: 34.9 });
+      expect(rack1(s)).toEqual([false, []]);
+      expect(s.events[0].type).toBe('room_hot_cleared');
+    }
+  });
+  it('does not reopen an alarm that is cleared in the log or was seen normal live', () => {
+    expect(rack1(load(feed(initialLiveState(), T0, { t: 35.3 }), [ev(T0 - 60, 'room_hot'), ev(T0 - 30, 'room_hot_cleared')]))[0]).toBe(false);
+    let s = feed(initialLiveState(), T0, { t: 34.8 });
+    s = feed(s, T0 + 5, { t: 35.1 });
+    expect(rack1(load(s, [ev(T0 - 60, 'room_hot')]))[0]).toBe(false);
+  });
+  it('an unreadable sensor does not close the alarm', () => {
+    const s = feed(initialLiveState(), T0, { t: 0 });
+    expect(openHotRooms([ev(T0 - 60, 'room_hot')], s.readings)).toEqual([true, false, false]);
+  });
+  it('raises on a running fan or 36 C without stored events, also when loading failed', () => {
+    const failed = liveReducer(initialLiveState(), { type: 'history', events: null });
+    expect(failed.history).toBe('failed');
+    expect(rack1(feed(failed, T0, { t: 31, k: 1 }))[0]).toBe(true);
+    expect(rack1(feed(failed, T0, { t: 36 }))[0]).toBe(true);
+    expect(rack1(feed(failed, T0, { t: 35.9 }))[0]).toBe(false);
+  });
+  it('lists an alarm once when the page opens during it', () => {
+    let s = load(feed(initialLiveState(), T0, { t: 37 }), [ev(T0 - 60, 'room_hot')]);
+    s = feed(s, T0 + 60, { t: 34 });
+    const h = alarmHistory(s.events).filter((r) => r.alarm === 'room_hot' && r.room === 1);
+    expect(h.map((r) => [r.phase, r.durationS])).toEqual([['cleared', 120], ['raised', 120]]);
   });
 });
 

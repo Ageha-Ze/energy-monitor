@@ -1,9 +1,11 @@
 // Pure live-state logic: normalize + dedup + order buffer, live events, link status, frozen detection, stats.
 import {
   FROZEN_MIN_SPAN_S,
+  HOT_OFF_C,
   STALE_AFTER_S,
   deriveEvents,
   isFrozen,
+  isSensorBad,
   normalizeGatewayRaw,
   type EventState,
   type Reading,
@@ -14,7 +16,9 @@ export { STALE_AFTER_S };
 /** How much live history (by ts, seconds) the browser keeps for sparklines. */
 export const LIVE_BUFFER_SPAN_S = 1800;
 export const LIVE_BUFFER_MAX = 600;
-export const EVENT_BUFFER_MAX = 300;
+export const EVENT_BUFFER_MAX = 800;
+/** Alarm history shown on the Alarm page, and how far back stored events are loaded. */
+export const EVENT_SPAN_S = 24 * 3600;
 export const RAW_PREVIEW_MAX = 4096;
 
 export type BrokerState = 'idle' | 'connecting' | 'connected' | 'reconnecting' | 'offline' | 'error';
@@ -51,8 +55,10 @@ export interface LiveState {
   latestAdvancedAtMs: number | null;
   /** Browser clock of the previous new reading, for interval stats. */
   lastArrivalMs: number | null;
-  /** Live events, newest first. */
+  /** Stored events of the last 24 hours plus the live ones, newest first. */
   events: StoredEvent[];
+  /** Loading state of the stored events. */
+  history: 'loading' | 'ready' | 'failed';
   eventState: EventState | null;
   lastRaw: { text: string; truncated: boolean; atMs: number } | null;
   stats: LiveStats;
@@ -81,6 +87,7 @@ export function initialLiveState(): LiveState {
     latestAdvancedAtMs: null,
     lastArrivalMs: null,
     events: [],
+    history: 'loading',
     eventState: null,
     lastRaw: null,
     stats: initialStats(),
@@ -90,6 +97,8 @@ export function initialLiveState(): LiveState {
 export type LiveAction =
   | { type: 'message'; raw: string; nowMs: number; /** Backfill: no counters, no interval stats. */ silent?: boolean }
   | { type: 'broker'; state: BrokerState }
+  /** Stored events from the server, or null when they could not be loaded. */
+  | { type: 'history'; events: readonly StoredEvent[] | null }
   | { type: 'reset' };
 
 /** Key shared by live and stored events. */
@@ -130,6 +139,21 @@ export function insertReading(
   return { buffer: start > 0 ? next.slice(start) : next, duplicate: false, outOfOrder };
 }
 
+/**
+ * Racks whose alarm is still open in the event log: raised, and since then never seen below HOT_OFF_C with the fan off.
+ * Without this, a page opened while the rack cools down (35 to 36 C, fan off) would show it as normal.
+ */
+export function openHotRooms(events: readonly StoredEvent[], readings: readonly Reading[]): boolean[] {
+  return ([1, 2, 3] as const).map((n) => {
+    const last = events.find((e) => e.room === n && (e.type === 'room_hot' || e.type === 'room_hot_cleared'));
+    if (last?.type !== 'room_hot') return false;
+    return !readings.some((r) => {
+      const t = r[`t${n}`];
+      return r.ts > last.ts && r[`fan${n}`] !== 1 && t !== null && !isSensorBad(t) && t < HOT_OFF_C;
+    });
+  });
+}
+
 export function liveReducer(state: LiveState, action: LiveAction): LiveState {
   switch (action.type) {
     case 'reset':
@@ -138,6 +162,14 @@ export function liveReducer(state: LiveState, action: LiveAction): LiveState {
       if (state.broker === action.state) return state;
       // A broker outage is not a gateway gap: do not count it in interval stats.
       return { ...state, broker: action.state, lastArrivalMs: action.state === 'connected' ? state.lastArrivalMs : null };
+    case 'history': {
+      if (action.events === null) return state.history === 'ready' ? state : { ...state, history: 'failed' };
+      const events = mergeEvents(state.events, action.events).slice(0, EVENT_BUFFER_MAX);
+      if (state.eventState === null) return { ...state, events, history: 'ready' };
+      const open = openHotRooms(events, state.readings);
+      const hot = state.eventState.hot.map((h, i) => h || open[i]) as EventState['hot'];
+      return { ...state, events, history: 'ready', eventState: { ...state.eventState, hot } };
+    }
     case 'message':
       return reduceMessage(state, action);
   }
@@ -172,11 +204,13 @@ function reduceMessage(state: LiveState, action: Extract<LiveAction, { type: 'me
   let events = state.events;
   let eventState = state.eventState;
   if (advances) {
-    const d = deriveEvents(state.latest, reading, state.eventState);
+    // First reading after the stored events: continue the alarms that are still open there.
+    const seed = state.eventState ?? (state.history === 'ready' ? { hot: openHotRooms(state.events, []) as EventState['hot'] } : null);
+    const d = deriveEvents(state.latest, reading, seed);
     eventState = d.state;
     if (d.events.length > 0) {
       const stored: StoredEvent[] = d.events.map((e) => ({ ...e, received_at: Math.floor(nowMs / 1000) }));
-      events = [...stored, ...state.events].slice(0, EVENT_BUFFER_MAX);
+      events = mergeEvents(stored, state.events).filter((e) => e.ts >= reading.ts - EVENT_SPAN_S).slice(0, EVENT_BUFFER_MAX);
     }
   }
 
